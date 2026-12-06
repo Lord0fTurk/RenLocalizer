@@ -628,9 +628,14 @@ def test_cli_pseudo_transform_and_config_post_init(tmp_path: Path):
     assert clamped_cfg.translation_settings.ai_batch_format == "scene"
 
 
-def test_settings_page_visibility_and_two_way_qml_bindings(tmp_path: Path):
+def test_settings_page_visibility_and_two_way_qml_bindings(run_qml_check):
+    run_qml_check("_check_settings_page_bindings")
+
+
+def _check_settings_page_bindings(tmp_path: Path):
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
     os.environ["QML_DISABLE_DISK_CACHE"] = "1"
+    from PyQt6 import sip
     from PyQt6.QtCore import QUrl
     from PyQt6.QtQml import QQmlApplicationEngine, QQmlExpression
     from PyQt6.QtWidgets import QApplication
@@ -711,11 +716,10 @@ def test_settings_page_visibility_and_two_way_qml_bindings(tmp_path: Path):
         assert eval_settings("settingsLocalLlmUrlField.text") == "http://localhost:1234/v1"
     finally:
         root.hide()
-        engine.deleteLater()
-        developer_backend.deleteLater()
-        editor_backend.deleteLater()
-        backend.deleteLater()
-        app.processEvents()
+        sip.delete(engine)
+        sip.delete(developer_backend)
+        sip.delete(editor_backend)
+        sip.delete(backend)
 
 
 def test_developer_mode_setting_and_developer_backend(tmp_path: Path):

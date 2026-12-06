@@ -5,8 +5,11 @@ Ensures deterministic, headless Qt environment execution across CI and local run
 """
 
 import os
+import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 # Ensure project root is always in sys.path
 _PROJECT_ROOT = str(Path(__file__).resolve().parent.parent)
@@ -27,3 +30,31 @@ if sys.platform != "win32":
     os.environ.setdefault("QSG_RHI_BACKEND", "software")
     os.environ.setdefault("QML_DISABLE_DISK_CACHE", "1")
 
+
+
+@pytest.fixture
+def run_qml_check(request, tmp_path):
+    """Run a QML event loop without inheriting Qt objects from other tests."""
+    def run(check_name):
+        result = subprocess.run(
+            [
+                sys.executable, "-c",
+                "import runpy, sys; from pathlib import Path; "
+                "runpy.run_path(sys.argv[1])[sys.argv[2]](Path(sys.argv[3]))",
+                str(request.path), check_name, str(tmp_path),
+            ],
+            cwd=_PROJECT_ROOT,
+            env={
+                **os.environ,
+                "APPDATA": str(tmp_path),
+                "XDG_DATA_HOME": str(tmp_path),
+                "PYTHONFAULTHANDLER": "1",
+            },
+            capture_output=True, encoding="utf-8", errors="replace", timeout=60,
+        )
+        assert result.returncode == 0, (
+            f"QML check {check_name} exited with {result.returncode}. "
+            f"{result.stdout}{result.stderr}"
+        )
+
+    return run

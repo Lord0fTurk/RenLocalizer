@@ -127,7 +127,11 @@ def test_moved_files_can_reach_what_they_use_from_main_qml():
         sip.delete(backend)
 
 
-def test_opening_every_page_raises_nothing_in_python(monkeypatch):
+def test_opening_every_page_raises_nothing_in_python(run_qml_check):
+    run_qml_check("_check_page_navigation")
+
+
+def _check_page_navigation(_tmp_path: Path):
     """PyQt aborts the process when a slot called from QML raises. Opening a page
     runs that page's slots (the editor refreshes its language list, the toolbox
     lists tl folders...), so a renamed or moved backend member kills the app the
@@ -143,8 +147,10 @@ def test_opening_every_page_raises_nothing_in_python(monkeypatch):
     from PyQt6.QtWidgets import QApplication
 
     raised = []
-    monkeypatch.setattr(sys, "excepthook",
-                        lambda t, v, tb: raised.append("".join(traceback.format_exception(t, v, tb))))
+    def record_exception(exc_type, value, tb):
+        raised.append("".join(traceback.format_exception(exc_type, value, tb)))
+
+    sys.excepthook = record_exception
 
     app = QApplication.instance() or QApplication(sys.argv[:1])
     from src.backend.app_backend import AppBackend

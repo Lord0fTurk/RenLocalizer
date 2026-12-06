@@ -21,7 +21,9 @@ jobs:
         run: |
           python - <<'PYTHON'
           import os
-          from src.version import VERSION
+          from runpy import run_path
+
+          VERSION = run_path('src/version.py')['VERSION']
           tag = os.environ['GITHUB_REF_NAME']
           if tag not in (VERSION, f'v{VERSION}'):
               raise SystemExit(f'Release tag {tag!r} does not match application version {VERSION!r}')
