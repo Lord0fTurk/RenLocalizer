@@ -166,8 +166,8 @@ def test_opening_every_page_raises_nothing_in_python(monkeypatch):
     assert engine.rootObjects(), "Main.qml failed to load"
     root = engine.rootObjects()[0]
     try:
-        root.show()
-
+        # Exercise QML bindings and queued slots without starting a render loop.
+        # The source startup smoke test covers the visible window.
         def pump(seconds):
             end = time.time() + seconds
             while time.time() < end:
@@ -182,7 +182,6 @@ def test_opening_every_page_raises_nothing_in_python(monkeypatch):
             QQmlExpression(context, root, f"root.navIndex = 1; pageSettings.settingsSubTab = {sub}").evaluate()
             pump(0.2)
     finally:
-        root.hide()
         sip.delete(engine)
         sip.delete(developer_backend)
         sip.delete(editor_backend)
