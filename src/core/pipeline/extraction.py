@@ -599,7 +599,7 @@ def generate_all_strings_file(
         text = entry.get('text', '')
         # Strings the author marked with _() are translated whatever they
         # look like (Ren'Py's own rule); the code heuristics are for the rest.
-        if not text or (not entry.get('marked') and formatter._should_skip_translation(text)):
+        if not text or formatter.rejects_for_translation(text, marked=bool(entry.get('marked'))):
             skipped += 1
             continue
 
@@ -744,7 +744,7 @@ def generate_native_tlid_content(
         # Safety net: only filter non-dialogue text with _should_skip_translation.
         # Spoken character dialogue (who is present) must never be dropped by code pattern filters.
         # Strings marked with _() by the author skip the code heuristics too.
-        if not who and not entry.get('marked') and formatter._should_skip_translation(text):
+        if formatter.rejects_for_translation(text, speaker=who, marked=bool(entry.get('marked'))):
             skipped += 1
             continue
 

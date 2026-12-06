@@ -8,7 +8,6 @@ import os
 import logging
 import asyncio
 import json
-import re
 import time
 from typing import Optional, List, Dict, Any
 from pathlib import Path
@@ -153,6 +152,9 @@ class TranslationPipeline:
         self.game_exe_path: Optional[str] = None
         self.project_path: Optional[str] = None
         self.target_language: str = "turkish"
+        self.retranslate_from_scratch: bool = False
+        self._active_backup_dir: Optional[Path] = None
+        self._active_backup_tl_dir: Optional[Path] = None
         self.source_language: str = "en"
         self.engine: TranslationEngine = TranslationEngine.GOOGLE
         self.auto_unren: bool = True
@@ -398,9 +400,11 @@ class TranslationPipeline:
         include_deep_scan: bool = False,
         include_rpyc: Optional[bool] = None,
         is_tl_mode: bool = False,
+        retranslate_from_scratch: bool = False,
     ):
         """Pipeline ayarlarını yapılandır."""
         self.is_tl_mode = is_tl_mode
+        self.retranslate_from_scratch = bool(retranslate_from_scratch)
         self.include_deep_scan = include_deep_scan
         self._rpyc_explicit = include_rpyc is not None
         self.include_rpyc = bool(include_rpyc) if include_rpyc is not None else False
@@ -448,11 +452,70 @@ class TranslationPipeline:
         stage_label = self.config.get_log_text(f"stage_{stage.value}", stage.value.upper())
         self.log_message.emit("info", f"[{stage_label}] {message}")
 
+    def _resolve_active_tl_dir(self) -> Optional[Path]:
+        """Return the active tl/<lang> directory for backup/restore operations."""
+        if getattr(self, "is_tl_mode", False):
+            return Path(self.game_exe_path) if self.game_exe_path else None
+        if not self.project_path or not self.target_language:
+            return None
+        return Path(self.project_path) / "game" / "tl" / self.target_language
+
+    def _prepare_from_scratch_backup(self) -> None:
+        """Create a recoverable backup before a from-scratch retranslation run."""
+        self._active_backup_dir = None
+        self._active_backup_tl_dir = None
+        if not getattr(self, "retranslate_from_scratch", False):
+            return
+        tl_dir = self._resolve_active_tl_dir()
+        if not tl_dir:
+            return
+        from src.core.pipeline.backup import backup_tl_language_dir
+        from src.utils.path_manager import get_project_id
+
+        project_id = get_project_id(self.project_path or str(tl_dir))
+        data_dir = Path(getattr(self.config, "data_dir", "."))
+        backup_dir = backup_tl_language_dir(tl_dir, data_dir, project_id, self.target_language)
+        if backup_dir is not None:
+            self._active_backup_dir = backup_dir
+            self._active_backup_tl_dir = tl_dir
+            self.log_message.emit(
+                "info",
+                self.config.get_log_text(
+                    "log_from_scratch_backup",
+                    "Backed up existing translation to: {path}",
+                    path=str(backup_dir),
+                ),
+            )
+
+    def _restore_from_scratch_backup_if_needed(self) -> None:
+        """Restore the pre-run backup when a from-scratch run is cancelled or fails."""
+        if not self._active_backup_dir or not self._active_backup_tl_dir:
+            return
+        from src.core.pipeline.backup import restore_tl_backup
+
+        restored = restore_tl_backup(self._active_backup_dir, self._active_backup_tl_dir)
+        if not restored:
+            self.log_message.emit(
+                "error",
+                f"Could not finish restoring the translation. Backup available at: {self._active_backup_dir}",
+            )
+        else:
+            self.log_message.emit(
+                "info",
+                self.config.get_log_text(
+                    "log_from_scratch_restored",
+                    "Restored previous playable translation from backup.",
+                ),
+            )
+
     def run(self):
         self.is_running = True
         self.should_stop = False
         self._stop_reason = None
+        self._active_backup_dir = None
+        self._active_backup_tl_dir = None
         try:
+            self._prepare_from_scratch_backup()
             if getattr(self, "is_tl_mode", False):
                 result = self.translate_existing_tl(
                     tl_root_path=self.game_exe_path,
@@ -463,8 +526,11 @@ class TranslationPipeline:
                 )
             else:
                 result = self._run_pipeline()
+            if not result.success:
+                self._restore_from_scratch_backup_if_needed()
             self.finished.emit(result)
         except EngineUnavailableError as e:
+            self._restore_from_scratch_backup_if_needed()
             self.finished.emit(PipelineResult(
                 success=False,
                 message=e.message,
@@ -473,6 +539,7 @@ class TranslationPipeline:
             ))
         except Exception as e:
             self.logger.exception("Pipeline hatası")
+            self._restore_from_scratch_backup_if_needed()
             result = PipelineResult(
                 success=False,
                 message=f"Beklenmeyen hata: {str(e)}",
@@ -512,9 +579,13 @@ class TranslationPipeline:
         """
         entries: List[TranslationEntry] = []
         source_copies = 0
+        from_scratch = bool(getattr(self, "retranslate_from_scratch", False))
         for tl_file in tl_files:
             for e in tl_file.entries:
-                if e.needs_translation():
+                if from_scratch:
+                    e.translated_text = ""
+                    entries.append(e)
+                elif e.needs_translation():
                     entries.append(e)
                 elif e.is_source_copy():
                     e.translated_text = ""
@@ -1206,7 +1277,7 @@ class TranslationPipeline:
                 count=_source_copies,
             ))
 
-        use_native = getattr(self.config.translation_settings, 'output_mode', 'strings') == 'native'
+        use_native = getattr(self.config.translation_settings, 'output_mode', 'strings') in ('native', 'hybrid')
         if use_native:
             existing_texts = {e.original_text for e in all_entries}
             ui_injected = 0
@@ -1264,16 +1335,9 @@ class TranslationPipeline:
             if game_dir and os.path.isdir(game_dir):
                 self._create_language_init_file(str(game_dir))
                 lang_dir = os.path.join(tl_path, renpy_lang)
-                self._generate_strings_json(tl_files, lang_dir)
+                strings_saved = self._generate_strings_json(tl_files, lang_dir)
                 self._manage_runtime_hook()
-                # Native TLID mode intentionally writes no strings.json.
-                if os.path.isfile(os.path.join(lang_dir, "strings.json")):
-                    try:
-                        from src.core.exporter import export_strings_to_rpy
-                        if export_strings_to_rpy(str(game_dir), renpy_lang):
-                            self.log_message.emit("info", "Auto-exported translation strings to classic .rpy files.")
-                    except Exception as e:
-                        self.logger.warning(f"Auto-export to RPY failed: {e}")
+                self._export_saved_strings(game_dir, renpy_lang, strings_saved)
 
                 try:
                     self._write_translation_reports(lang_dir)
@@ -1354,16 +1418,9 @@ class TranslationPipeline:
             self._create_language_init_file(str(game_dir))
             lang_dir = os.path.join(tl_path, renpy_lang)
             report_dir = lang_dir
-            self._generate_strings_json(tl_files_updated, lang_dir, extra_translations=translations)
+            strings_saved = self._generate_strings_json(tl_files_updated, lang_dir, extra_translations=translations)
             self._manage_runtime_hook()
-            # Native TLID mode intentionally writes no strings.json.
-            if os.path.isfile(os.path.join(lang_dir, "strings.json")):
-                try:
-                    from src.core.exporter import export_strings_to_rpy
-                    if export_strings_to_rpy(str(game_dir), renpy_lang):
-                        self.log_message.emit("info", "Auto-exported translation strings to classic .rpy files.")
-                except Exception as e:
-                    self.logger.warning(f"Auto-export to RPY failed: {e}")
+            self._export_saved_strings(game_dir, renpy_lang, strings_saved)
 
         try:
             self._write_translation_reports(report_dir)
@@ -1588,6 +1645,15 @@ class TranslationPipeline:
                 progress_callback=lambda current, total, file_path: self._emit_scan_progress(
                     self.config.get_log_text('log_source_scan_progress'), current, total, file_path, step=50),
             )
+            try:
+                _usage = getattr(parser, 'last_usage_report', None)
+                if _usage:
+                    self.diagnostic_report.usage_policy = {
+                        'note': 'Lone words left out because the project uses them as code (names, keys, labels).',
+                        **_usage,
+                    }
+            except Exception:
+                self.logger.debug("Could not record usage policy report")
             source_texts = []
             for i, (file_path, entries) in enumerate(parse_results.items()):
                 for entry in entries:
@@ -1610,10 +1676,18 @@ class TranslationPipeline:
                 if before_len != after_len:
                     self.log_message.emit('debug', f'Removed {before_len - after_len} entries from initial game parse that belong to renpy/common to avoid duplicates')
 
-            # Scan renpy/common
+            # Scan renpy/common (opt-in, strictly filtered to player-facing _() strings)
+            _ENGINE_COMMON_SKIP_STEMS = frozenset({
+                '00build', '00updater', '00director', '00console', '00gltest',
+                '00iap', '00web', '00sync', '00test', '00lint', '00compat',
+                '00library', '00defaults', '00gl2', '00icon',
+            })
             renpy_dir = os.path.join(project_path, 'renpy')
             renpy_common = os.path.join(renpy_dir, 'common')
-            if os.path.isdir(renpy_common):
+            scan_engine_common = bool(
+                getattr(self.config.translation_settings, 'scan_engine_common', False)
+            )
+            if scan_engine_common and os.path.isdir(renpy_common):
                 self.log_message.emit("info", self.config.get_log_text('log_scanning_renpy_common', path=renpy_common))
                 from src.core.parser import RenPyParser
                 from src.utils.config import ConfigManager as LocalConfig
@@ -1622,29 +1696,16 @@ class TranslationPipeline:
                 temp_conf.translation_settings = copy.deepcopy(self.config.translation_settings)
                 temp_conf.translation_settings.translate_ui = True
                 temp_parser = RenPyParser(temp_conf)
-                try:
-                    common_results = temp_parser.parse_directory(renpy_common)
-                except Exception:
-                    common_results = parser.parse_directory(renpy_common)
-
-                for file_path, entries in common_results.items():
-                    valid_entries = []
+                for file_path in sorted(Path(renpy_common).rglob("*.rpy")):
+                    if file_path.stem.lower() in _ENGINE_COMMON_SKIP_STEMS:
+                        continue
+                    try:
+                        entries = temp_parser.extract_text_entries(file_path)
+                    except Exception:
+                        entries = parser.extract_text_entries(file_path)
                     for entry in entries:
-                        txt = entry.get('text', '')
-                        if entry.get('marked'):
-                            # Ren'Py's own _() strings ("{#weekday}Monday"): its
-                            # template includes them, the filters below would not.
-                            valid_entries.append(entry)
+                        if not (entry.get('marked') or entry.get('text_type') == 'renpy_func'):
                             continue
-                        if re.search(r'[\\#\[\](){}|*+^$]', txt):
-                            if re.search(r'\*\.\w+|\.\.\/|\\[a-z]', txt):
-                                continue
-                        if re.search(r'[{}]', txt) and len(txt) > 10:
-                            continue
-                        if txt.lower().strip() in parser.renpy_technical_terms:
-                            continue
-                        valid_entries.append(entry)
-                    for entry in valid_entries:
                         entry['file_path'] = str(file_path)
                         entry['is_engine_common'] = True
                         source_texts.append(entry)
@@ -1654,14 +1715,10 @@ class TranslationPipeline:
                         from src.core.rpyc_reader import extract_texts_from_rpyc_directory
                         rpyc_results = extract_texts_from_rpyc_directory(renpy_common)
                         for file_path, entries in rpyc_results.items():
+                            if os.path.splitext(os.path.basename(str(file_path)))[0].lower() in _ENGINE_COMMON_SKIP_STEMS:
+                                continue
                             for entry in entries:
-                                txt = entry.get('text', '')
-                                if not entry.get('marked') and re.search(r'[\\#\[\](){}|*+^$]', txt):
-                                    if re.search(r'\*\.\w+|\.\.\/|\\[a-z]', txt):
-                                        continue
-                                if not entry.get('marked') and re.search(r'[{}]', txt) and len(txt) > 10:
-                                    continue
-                                if txt.lower().strip() in parser.renpy_technical_terms:
+                                if not (entry.get('marked') or entry.get('text_type') == 'renpy_func'):
                                     continue
                                 patched = dict(entry)
                                 patched['file_path'] = str(file_path)
@@ -1671,6 +1728,8 @@ class TranslationPipeline:
                                 source_texts.append(patched)
                     except Exception as exc:
                         self.log_message.emit("warning", self.config.get_log_text('log_engine_common_scan_failed', error=str(exc)))
+            elif os.path.isdir(renpy_common):
+                self.logger.debug("Skipping renpy/common scan (scan_engine_common disabled)")
 
             if use_deep:
                 self._deep_scan_completed_in_generating = True
@@ -1679,7 +1738,6 @@ class TranslationPipeline:
             if use_rpyc:
                 try:
                     from src.utils.unrpyc_adapter import UnrpycAdapter
-                    from pathlib import Path
                     adapter = UnrpycAdapter()
                     if adapter.available:
                         _skip_dirs = {"tl", "renpy", "common", "cache", "__pycache__"}
@@ -1773,7 +1831,7 @@ class TranslationPipeline:
                     elif not existing.get('is_deep_scan') and entry.get('is_deep_scan'):
                         seen_map[text] = entry
 
-            use_native = getattr(self.config.translation_settings, 'output_mode', 'strings') == 'native'
+            use_native = getattr(self.config.translation_settings, 'output_mode', 'strings') in ('native', 'hybrid')
             if use_native:
                 self._native_ui_entries = [
                     e for e in seen_map.values()
@@ -1846,7 +1904,7 @@ class TranslationPipeline:
                 if self.should_stop:
                     return False
                 try:
-                    use_native2 = getattr(self.config.translation_settings, 'output_mode', 'strings') == 'native'
+                    use_native2 = getattr(self.config.translation_settings, 'output_mode', 'strings') in ('native', 'hybrid')
                     if use_native2:
                         content = generate_native_tlid_content(
                             entries, game_dir,
@@ -1958,7 +2016,10 @@ class TranslationPipeline:
         for entry in entries:
             if self._is_nontranslatable_identifier_entry(entry):
                 continue
-            if (formatter._should_skip_translation(entry.original_text)
+            # Spoken dialogue (a speaker is present) is never dropped by the code
+            # heuristics; the save step already follows that rule, so filtering it
+            # here only left such lines untranslated ("Ahhh...(thought)").
+            if (formatter.rejects_for_translation(entry.original_text, speaker=entry.character)
                     and entry.original_text not in self._get_marked_texts()):
                 continue
             filtered_entries.append(entry)
@@ -2030,11 +2091,22 @@ class TranslationPipeline:
             self.log_message.emit("info", "Using local project-specific cache.")
 
         os.makedirs(cache_dir, exist_ok=True)
-        self.translation_manager.load_cache(cache_file)
+        from_scratch = bool(getattr(self, "retranslate_from_scratch", False))
+        if from_scratch:
+            self.translation_manager.clear_cache()
+            self.log_message.emit(
+                "info",
+                self.config.get_log_text(
+                    "log_from_scratch_bypass",
+                    "From-scratch mode: bypassing existing translations, cache, and External TM.",
+                ),
+            )
+        else:
+            self.translation_manager.load_cache(cache_file)
 
         _external_tm = None
         _tm_hit_count = 0
-        if getattr(self.config.translation_settings, 'use_external_tm', False):
+        if getattr(self.config.translation_settings, 'use_external_tm', False) and not from_scratch:
             try:
                 import json as _json
                 tm_source_paths = _json.loads(
@@ -2092,6 +2164,12 @@ class TranslationPipeline:
                     loop.run_until_complete(detection_translator.close_session())
                 except Exception as e:
                     self.logger.warning(f"Smart online language detection failed: {e}")
+
+            if detected_lang and detected_lang.lower() == api_target_lang.lower():
+                self.logger.warning(
+                    f"Smart language detection matched target language ({detected_lang}); falling back to 'auto'"
+                )
+                detected_lang = None
 
             if detected_lang:
                 api_source_lang = detected_lang
@@ -2243,11 +2321,11 @@ class TranslationPipeline:
                     self.logger.debug("Diagnostic entry (existing translation) could not be recorded: %s", exc)
                 continue
 
-            # 3. TranslationManager Fast-Path Cache Check
+            # 3. TranslationManager Fast-Path Cache Check (skipped in from-scratch mode)
             _aggressive_retry = bool(
                 getattr(getattr(self.config, 'translation_settings', None), 'aggressive_retry_translation', False)
             )
-            cached_res = self.translation_manager.get_cached_translation(
+            cached_res = None if from_scratch else self.translation_manager.get_cached_translation(
                 entry.original_text, api_source_lang, api_target_lang, self.engine
             )
             if (
@@ -2807,7 +2885,7 @@ class TranslationPipeline:
                     if _seg_added:
                         self.emit_log("debug", f"[AtomicSegments] {_seg_added} individual segment translations registered from delimiter groups")
 
-                if current - last_checkpoint >= CACHE_CHECKPOINT_INTERVAL:
+                if not from_scratch and current - last_checkpoint >= CACHE_CHECKPOINT_INTERVAL:
                     last_checkpoint = current
                     self.translation_manager.save_cache(cache_file)
                     self.emit_log("debug", f"Checkpoint saved: {cache_file} (Progress: {current}/{total})")
@@ -2858,10 +2936,11 @@ class TranslationPipeline:
                 finally:
                     if _lock:
                         _lock.release()
-            try:
-                self.translation_manager.save_cache(cache_file)
-            except Exception as _fce:
-                self.logger.debug(f"Finally cache save notice: {_fce}")
+            if not (from_scratch and self.should_stop):
+                try:
+                    self.translation_manager.save_cache(cache_file)
+                except Exception as _fce:
+                    self.logger.debug(f"Finally cache save notice: {_fce}")
             try:
                 if loop.is_running():
                     pass
@@ -2875,6 +2954,16 @@ class TranslationPipeline:
 
         return translations
 
+    def _export_saved_strings(self, game_dir: str, language: str, count: int) -> None:
+        if not count:
+            return
+        from src.core.exporter import export_strings_to_rpy
+
+        if not export_strings_to_rpy(str(game_dir), language):
+            path = Path(game_dir) / "tl" / language / f"zz_rl_exported_{language}.rpy"
+            raise OSError(f"Could not export translation file: {path}")
+        self.log_message.emit("info", "Auto-exported translation strings to classic .rpy files.")
+
     # ---- _generate_strings_json delegation ----
 
     def _generate_strings_json(
@@ -2882,7 +2971,7 @@ class TranslationPipeline:
         tl_files: List[TranslationFile],
         lang_dir: str,
         extra_translations: Optional[Dict[str, str]] = None,
-    ) -> Optional[int]:
+    ) -> int:
         """Tüm çevirileri strings.json dosyasına aktarır (delegated to saving.generate_strings_json)."""
         return generate_strings_json(
             tl_files=tl_files,

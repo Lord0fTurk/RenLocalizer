@@ -481,6 +481,7 @@ def run_translate_command(args) -> int:
     # .rpa archives were never extracted (issue #20) and .rpyc never read.
     auto_unren = _flag_or(args, 'extract_rpa', getattr(config.app_settings, 'unren_auto_download', True))
     include_rpyc = _flag_or(args, 'rpyc', getattr(ts, 'enable_rpyc_reader', True))
+    ts.scan_engine_common = _flag_or(args, 'engine_common', getattr(ts, 'scan_engine_common', False))
     include_deep_scan = bool(getattr(args, 'deep_scan', False)) or bool(getattr(ts, 'enable_deep_scan', False))
     if include_deep_scan:
         ts.enable_deep_scan = True
@@ -524,6 +525,7 @@ def run_translate_command(args) -> int:
         include_deep_scan=include_deep_scan,
         include_rpyc=include_rpyc,
         is_tl_mode=is_tl_mode,
+        retranslate_from_scratch=bool(getattr(args, 'from_scratch', False)),
     )
 
     from src.core.translation_pipeline import PipelineWorker
@@ -793,10 +795,14 @@ def _add_translate_options(p: argparse.ArgumentParser, suppress: bool) -> None:
     p.add_argument("--lt-key", default=d(""), help="LibreTranslate/Custom API key")
     p.add_argument("--tl", action="store_true", default=d(False),
                    help="Translate an existing game/tl/<lang> folder in place (auto-detected for tl paths)")
+    p.add_argument("--from-scratch", action="store_true", default=d(False),
+                   help="Retranslate all lines from scratch (backs up existing tl/<lang> and bypasses cache/TM)")
     p.add_argument("--extract-rpa", action=argparse.BooleanOptionalAction, default=d(None),
                    help="Extract .rpa archives first (default: the app setting, normally on)")
     p.add_argument("--rpyc", action=argparse.BooleanOptionalAction, default=d(None),
                    help="Read compiled .rpyc scripts (default: the app setting)")
+    p.add_argument("--engine-common", action=argparse.BooleanOptionalAction, default=d(None),
+                   help="Scan player-facing _() strings in renpy/common (default: off)")
     p.add_argument("--language-init", action=argparse.BooleanOptionalAction, default=d(None),
                    help="Write game/zzz_<lang>_language.rpy so the game starts translated (default: the app setting, normally on)")
     p.add_argument("--deep-scan", "-d", action="store_true", default=d(False), help="Enable deep scanning")
@@ -839,15 +845,19 @@ def main() -> int:
                         help="Path to game executable, project directory, or translation file")
     _add_translate_options(parser, suppress=False)
     parser.add_argument("--version", action="version", version=f"RenLocalizer CLI v{VERSION}")
+    parser.add_argument("--check-update", action="store_true", help="Check GitHub for a newer release and exit")
 
     argv = sys.argv[1:]
     # "RenLocalizerCLI <game> -t ru" (no command): argparse would read <game>
     # as the command name and fail, so the documented short form never worked.
     if (argv and not any(a in ("translate", "pseudo", "activate-language") for a in argv)
             and any(not a.startswith("-") for a in argv)
-            and not any(a in ("-h", "--help", "--version") for a in argv)):
+            and not any(a in ("-h", "--help", "--version", "--check-update") for a in argv)):
         argv = ["translate"] + argv
     args = parser.parse_args(argv)
+
+    if getattr(args, "check_update", False):
+        return run_check_update_command()
 
     # Normalize legacy mode
     if args.command is None and hasattr(args, 'legacy_input_path') and args.legacy_input_path:
@@ -879,6 +889,30 @@ def main() -> int:
     if args.command == 'activate-language':
         return run_activate_language_command(args)
 
+    return 0
+
+
+def run_check_update_command() -> int:
+    """Checks GitHub Releases for a newer RenLocalizer version."""
+    from src.utils.update_checker import check_for_updates
+
+    print_banner()
+    print_section_header("UPDATE CHECK", "🔔")
+    print_key_value("Current Version", f"v{VERSION}", "📦")
+    result = check_for_updates(VERSION)
+    if result.error:
+        print_error(f"Update check failed: {result.error}")
+        return 1
+    if result.update_available:
+        print_success(f"New version available: {result.latest_version}")
+        print_key_value("Release Page", result.release_url, "🔗")
+        if result.asset_url:
+            size_mb = f" ({result.asset_size / (1024 * 1024):.1f} MB)" if result.asset_size else ""
+            print_key_value("Package", f"{result.asset_name}{size_mb}", "📥")
+            print_key_value("Download URL", result.asset_url, "⬇")
+        print_info("Run the RenLocalizer GUI to download and install this update automatically.")
+        return 0
+    print_success("You are running the latest version.")
     return 0
 
 

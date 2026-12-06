@@ -142,7 +142,9 @@ def export_strings_to_rpy(project_path: str, target_lang: str, skip_dynamic: boo
         if skipped_dynamic > 0:
             logger.info(f"Skipped {skipped_dynamic} dynamic texts (handled by micro hook)")
         if count > 0:
-            save_text_safely(Path(export_file_path), "\n".join(lines), encoding='utf-8-sig', newline='\n')
+            if not save_text_safely(Path(export_file_path), "\n".join(lines), encoding='utf-8-sig', newline='\n'):
+                logger.error("Could not write exported translation file: %s", export_file_path)
+                return False
             logger.info(f"Exported {count} unique strings to {export_file_path}")
         
         return True

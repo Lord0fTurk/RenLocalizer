@@ -10,6 +10,7 @@ Covers:
 import io
 import os
 import pickle
+import sys
 import zlib
 from pathlib import Path
 
@@ -149,7 +150,7 @@ class TestExtractArchive:
         escaped_file = tmp_path / "escaped_secret.txt"
 
         parser = RPAParser()
-        assert parser.extract_archive(rpa_path, out_dir) is True
+        assert parser.extract_archive(rpa_path, out_dir) is False
 
         # Malicious file outside out_dir must NOT exist
         assert not escaped_file.exists()
@@ -214,3 +215,41 @@ class TestArchiveDeobfuscation:
         assert ks1 == ks2
         assert len(ks1) == 64
 
+
+
+@pytest.mark.parametrize("blocked", [True, False])
+def test_native_game_extraction_only_removes_fully_extracted_archives(tmp_path, monkeypatch, blocked):
+    from src.utils.unrpa_adapter import UnrpaAdapter
+
+    archive = _build_rpa3(tmp_path, {"script.rpy": b"dialogue", "asset.txt": b"asset"})
+    original = archive.read_bytes()
+    if blocked:
+        (tmp_path / "asset.txt").mkdir()
+
+    monkeypatch.setattr("src.utils.unrpa_adapter._check_unrpa", lambda: False)
+    assert UnrpaAdapter().extract_game(tmp_path) is not blocked
+    assert (tmp_path / "script.rpy").read_bytes() == b"dialogue"
+    assert not list(tmp_path.glob("*.tmp"))
+    if blocked:
+        assert archive.read_bytes() == original
+    else:
+        assert not archive.exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Requires Windows file sharing")
+def test_native_extraction_preserves_locked_destination_and_archive(tmp_path, monkeypatch):
+    from src.utils.unrpa_adapter import UnrpaAdapter
+
+    archive = _build_rpa3(tmp_path, {"script.rpy": b"dialogue", "asset.txt": b"new"})
+    original = archive.read_bytes()
+    target = tmp_path / "asset.txt"
+    target.write_bytes(b"existing")
+    monkeypatch.setattr("src.utils.unrpa_adapter._check_unrpa", lambda: False)
+
+    with target.open("rb"):
+        assert not UnrpaAdapter().extract_game(tmp_path)
+
+    assert (tmp_path / "script.rpy").read_bytes() == b"dialogue"
+    assert target.read_bytes() == b"existing"
+    assert archive.read_bytes() == original
+    assert not list(tmp_path.glob("*.tmp"))

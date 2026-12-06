@@ -4,6 +4,77 @@ render_with_liquid: false
 
 # RenLocalizer Changelog
 
+#### [2.9.2] - 2026-11-29
+
+- Added Korean (한국어) interface localization contributed by [@leekmny](https://github.com/leekmny) in [#30](https://github.com/Lord0fTurk/RenLocalizer/pull/30), including system-language detection and localized source-language auto-detection.
+
+##### 🔎 Find and Retranslate Missed Lines
+
+> - **Missed in game:** With Developer Mode enabled when generating a patch, the runtime hook records unmatched text. The Developer page lists those entries and opens exact matches in the Translation Editor, which shows whether a line was empty, unchanged, or rejected by the syntax guard.
+> - **Retranslate line:** Ask the selected engine for a fresh translation of the selected line, bypassing the cache. Review the result in the editor before saving. Runtime entries with no exact match remain available for inspection.
+
+##### 💾 Patch Saving & RPA Archive Protection
+
+> - **Saving errors stop stale exports:** If `strings.json` cannot be written, the run reports the file path and stops before exporting old data. Failed runtime-hook writes and classic `.rpy` exports also report an error.
+> - **Failed RPA extraction preserves the archive:** The built-in extractor reports incomplete extraction as a failure and writes each output file atomically. If any archive is only partially extracted, the operation reports failure and keeps that archive. A failed write preserves the existing file at that destination. Windows regression tests cover a locked destination and a locked `strings.json`.
+
+##### 🔁 Retranslate From Scratch (with Automatic Backup & Rollback)
+
+> **(`core/pipeline/backup.py`, `core/pipeline/orchestrator.py`, `backend/app_backend.py`, `gui/qml/pages/DashboardPage.qml`, `cli_main.py`, `locales/*`, `tests/test_retranslate_from_scratch.py`)**
+> - **Opt-in "Retranslate from scratch" action:** When a game and target language already have an existing translation, users can now retranslate every line from scratch using the currently selected engine and model (via the new **Retranslate from scratch** button on the Translate page with confirmation dialog, or `--from-scratch` in the CLI), while keeping the regular incremental **Translate** action unchanged.
+> - **Cache & External TM bypass:** From-scratch runs bypass existing translations, cross-engine project cache, and External TM lookups while still deduplicating repeated strings within the same session.
+> - **Recoverable backup & automatic rollback:** Before starting, existing `tl/<lang>/` files are backed up outside `game/tl/` (under `data_dir/backups/<project>/<lang>/<timestamp>/`, keeping the latest 3 snapshots). If the run is cancelled or fails, the app restores saved files individually before cleaning up files added by the run. If a lock blocks restoration, the backup remains available and its path is shown in the log. The disk cache is left untouched.
+
+##### ✨ Hybrid Output Mode, Engine UI Control & UI/Glossary Fixes
+
+> **(`core/pipeline/saving.py`, `core/runtime_hook_template.py`, `core/parser.py`, `utils/config.py`, `backend/glossary_backend.py`, `gui/qml/components/Theme.qml`, `gui/qml/pages/DashboardPage.qml`, `GlossaryPage.qml`, `SettingsPage.qml`, `locales/*`)**
+> - **Hybrid Output Mode (`output_mode: "hybrid"`):** Hybrid is the default for new configurations. Saved output modes are preserved. Hybrid, Native TLID, and Standard are available on both the Translate and Settings pages. Hybrid writes all dialogues as fast Native TLID blocks while placing only non-dialogue UI/Python strings into a lightweight `strings.json` + runtime hook, avoiding large-JSON lag while still translating dynamic Python variables. Also fixed a critical bug in the main runtime hook where `{"translations": {...}, "dynamic": {...}}` in `strings.json` was not unwrapped before indexing (silently aborting hook loading), and added bullet-prefix fallback (`"- "`, `"• "`, `"* "`, etc.) so prefixed task/list items (`text _("- ") + task`) resolve cleanly.
+> - **Say Attribute & Parameterized Label Preservation in `.rpy` Native TLID (`core/parser.py`):** Preserved Ren'Py say image attributes (e.g. `MC shysmile "..."`, `MC happy @ blush "..."`) in `say_attrs` and recognized parameterized labels (`label foo():`, `label foo(a, b):`) during `.rpy` extraction so Native TLID hashes and generated dialogue lines match Ren'Py's runtime lookup.
+> - **Opt-in Ren'Py Engine UI Scan (`scan_engine_common`):** Scanning `renpy/common` is now **off by default** (saving ~1,200 engine strings per project) and strictly filtered when enabled to skip SDK/developer files (`00build`, `00updater`, `00director`, `00console`, etc.) and keep only player-facing `_()` system prompts. Exposed on both the Translate page (segmented pill) and Settings page, plus `--engine-common` / `--no-engine-common` in the CLI.
+> - **Glossary Page Fixes (`GlossaryPage.qml`, `GlossaryAddDialog.qml`, `backend/glossary_backend.py`):** Fixed the **Add Term** button (`ReferenceError: addGlossarySource is not defined`) so the modal opens cleanly, made both Source and Target cells editable inline with equal column widths, switched **Translate Empty** to batched translation with proxy forwarding and `isTranslating` guard, and wired toast notifications for Glossary actions.
+> - **UI Polish & Defaults:** Brightened `Theme.qml` text contrast (`textPrimary`/`textSecondary`/`textMuted`) to WCAG AA for small descriptions (especially Linux FreeType rendering), wrapped long `Existing translations` language lists on the Translate page so they never clip, and raised default `max_batch_size` from 100 to 250.
+
+##### 🔄 In-App Updates for Windows and Linux Portable
+
+> - **Windows ZIP:** The verified GitHub package is staged inside the installation folder. A helper holds the installation lock, keeps the previous package and waits for the expected version to render its window. If installation or startup fails, it restores the old package. If recovery is blocked, it keeps the backup and reports its location.
+> - **Linux portable tar.gz:** The writable x86-64 portable package can install verified updates in-app, preserving executable permissions, bundled links, and user data. The helper waits for running GUI and CLI instances to close and restores the previous package if the update cannot start.
+> - **Linux AppImage and macOS DMG:** The application checks for updates and opens the release in the browser for manual installation.
+> - **Update controls:** Download progress, cancellation before installation, **Skip This Version**, and the unsaved-editor warning remain available. A failed check reports an error. The CLI supports checking for updates with `--check-update`.
+> - **Upgrading from 2.9.1:** Install this release manually to get the new updater.
+> - **Release checks:** Publishing requires passing tests and a release tag that matches the app version. The Linux release job also launches the portable package after extracting it with the updater.
+
+##### 🛠 Placeholder Round-Trip & Batch Retry Fixes
+
+> **(`core/syntax_guard.py`, `core/translators/google.py`, `core/pipeline/orchestrator.py`, `core/pipeline/translating.py`, `tests/test_syntax_guard_padded_brackets.py`, `tests/test_syntax_guard_string_escapes.py`, `tests/test_google_parallel_batch_retry.py`)**
+> - **Variables written with padding were reverted to English.** Ren'Py accepts `[ count ]`, but the final cleanup after restoring placeholders stripped the padding from every bracket, so the guard saw `[count]` where the source had `[ count ]` and kept the original line even though the engine had changed nothing. Brackets the source itself padded now come back exactly as written; padding an engine adds is still removed. Found by running a real game through the pipeline with an engine that returns text untouched.
+> - **Spaced backslash escapes are repaired on restore without inflating batches.** Engines that turn `\n`, `\t`, or `\%` into `\ n`, `\ t`, or `\ %` are repaired after restore instead of wrapping every escape in a placeholder token, keeping Google batch sizes and retry rates low.
+> - **Google batch inflation/truncation checks compare against the raw source length** instead of the placeholder-shortened request text, avoiding false `Batch inflated fail, reverting` warnings on lines with long variable names.
+> - **Smart source-language detection ignores matches equal to the target language** and falls back to `auto` instead of sending identical source/target language codes.
+> - **A source line's leading and trailing whitespace is kept (`core/pipeline/translating.py`, `tests/test_edge_whitespace.py`).** Protecting a line for the engine strips it, so a string such as `"Version [v]\n"` (a real trailing newline) or one ending in an indent or space came back without it. The `new` text now gets the same edge whitespace as the source (and trims engine-added edge whitespace when the source has none), in the main path and for cache hits. Found by comparing source and output lines across a real game.
+> - **Google: lines the batch separator lost are retried in parallel** (at most 3 at a time) instead of one after another, so one slow line no longer holds up the rest of the batch. The retry of unchanged lines after a batch is still sequential.
+
+##### 🛠 Lines Silently Skipped Before Translation
+
+> **(`core/rpyc_reader.py`, `core/output_formatter.py`, `core/parser.py`, `core/pipeline/orchestrator.py`, `tests/test_dialogue_not_dropped_as_code.py`)**
+> - **Strings with variables, tags or `%s` read from Python code in `.rpyc` files were never translated.** The reader stored them as internal `⟦V000⟧` tokens that nothing turns back, and the "technical text" filter drops anything containing such a token. They are now stored as written (`[wife]`, `{b}`, `%s`) and go through the normal protect/restore path. In a data-driven test game 250 more lines are sent and none is blocked by the guard.
+> - **Dialogue with a thought in parentheses was treated as a function call.** `Ahhh...(thought)`, `Okay... (aside)` and `Wow (Why?)` matched the call patterns because the name allowed dots and a space before `(`. A call is now an identifier chain with `(` right after it.
+> - **Spoken dialogue is no longer filtered by the code heuristics when it is sent for translation.** The save step already followed that rule; the translate step did not, so lines such as those above stayed in English.
+> - **`?`, `*` and `[var]` / `{tag}` markup no longer count as code symbols**, so lines like `(Big sis????!!!!)` and short lines with several variables are kept.
+> - **Lines inside a creator-defined statement are strings, not dialogue (`core/parser.py`, `tests/test_custom_statement_bodies.py`).** Libraries add their own block statements (for example `phone discussion "x":` holding `"mc" "text"` lines). The parser took those lines for say statements and wrote `translate <id>` blocks with ids Ren'Py never generates, so ~100 lines of a test game stayed in English. A block opened by a statement that is not part of Ren'Py is now recognised by indentation and its text goes to `translate strings`, as in Ren'Py's own table. Real say statements next to it (`phone_ella "…"`, inside `if` or a menu choice) are unchanged.
+> - **Filter false rejects found with the new `scripts/measure_filter.py` (read-only tool that compares the filters with a game's own `tl` folder and names the rule behind each rejection).** The formatter dropped one-character navigation labels (`<`, `>`, `^`, `v`, arrows) that the parser keeps, and the acronym `POV`. Short CJK lines such as `啊！……` and `嗯~` were dropped as "junk" because ellipsis, fullwidth punctuation and a single CJK character did not count as text; one CJK / kana / Hangul character now counts as a word and general/CJK punctuation counts as normal text. The "few letters, many different characters" junk check no longer applies to texts of 8 characters or fewer. Lines like `[Ella], I..` are kept (a lone `I`, `a` or `A` next to a variable is an English word).
+> - **The experimental "Stateful Lexer" setting is removed** (`core/renpy_lexer.py`, the `enable_stateful_lexer` option, its switch in Settings and its text in all 9 languages). Measured on a test game it found no line the regex parser misses and added about 60 false entries (docstrings and code fragments of library files taken for dialogue). An old `config.json` that still holds the option loads normally; the value is ignored. The unused `TokenStream` stub and its parser pass went with it.
+> - **Dotted data keys such as `park.exercise.7.mc_leave` are skipped** instead of being sent as text (two or more dots, no spaces). A game with a key-value text table had about 190 of them translated for nothing.
+
+##### 🧱 Filter Internals & Fewer False Names
+
+> **(`core/text_filter.py`, `core/formatter_rules.py`, `core/parser_rules.py`, `core/call_rules.py`, `core/literal_usage.py`, `scripts/*`)**
+> - **Words the game itself uses as names are no longer sent for translation.** A lone lowercase word such as `bathroom` can be a button label or a key the code looks things up by. The extractor now reads the project's code once and leaves out a word used as a dictionary key, table index, `jump` / `SetVariable` argument, label, image or screen name, unless it is menu or interface text, dialogue or marked with `_()`. A word that is only compared (`state == "continue"`) stays translatable. On two test games this left out 6% and 2% of entries, none of them in the game's own translation table; about 2 seconds extra on a large game. Skipped words are listed under `usage_policy` in `diagnostic_<lang>.json` for bug reports.
+> - **Filters are rule registries with stable rule ids** (`fmt:…`, `parse:…`) instead of two very long functions; decisions are identical to before (0 differences on about 125,000 texts of two games). The parser filter caches its answers (a full run is about 3-6% faster), and the "dialogue and `_()` strings are never dropped by code heuristics" policy lives in one place.
+> - **Which call arguments are text now lives in one table (`core/call_rules.py`).** Rules with a dotted name (`ui.text`, `achievement.register`) could never match in the `.rpyc` extractor; they do now.
+> - **Removed two settings that did nothing** (`external_tm_match_mode`, `external_tm_fuzzy_threshold`). Old `config.json` files still load.
+> - **Three read-only tools** (`scripts/measure_filter.py`, `benchmark_filter.py`, `rule_contribution.py`) compare the filters with a game's own `tl` folder, time them and show what each rule decides.
+> - **Release checks:** Publishing requires passing tests and a release tag that matches the application version.
+
 #### [2.9.1] - 2026-11-18
 
 ##### 🧑‍💻 Developer Mode, Developer Inspection Page & User-Friendly Warnings

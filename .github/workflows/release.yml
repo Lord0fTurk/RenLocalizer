@@ -9,10 +9,32 @@ on:
   workflow_dispatch:
 
 jobs:
+  release-metadata:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Verify release tag matches application version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          python - <<'PYTHON'
+          import os
+          from src.version import VERSION
+          tag = os.environ['GITHUB_REF_NAME']
+          if tag not in (VERSION, f'v{VERSION}'):
+              raise SystemExit(f'Release tag {tag!r} does not match application version {VERSION!r}')
+          PYTHON
+
+  verify:
+    uses: ./.github/workflows/tests.yml
+
   # ============================================
   # Windows Build (unchanged — onedir zip)
   # ============================================
   build-windows:
+    needs: [release-metadata, verify]
     runs-on: windows-latest
     steps:
       - name: Checkout code
@@ -48,6 +70,7 @@ jobs:
   # Linux Build → AppImage
   # ============================================
   build-linux:
+    needs: [release-metadata, verify]
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout code
@@ -176,6 +199,18 @@ jobs:
           tar -czvf ../RenLocalizer-Linux-x64.tar.gz RenLocalizer
           cd ..
 
+      - name: Smoke test Linux package extracted by the updater
+        run: |
+          portable_dir="$(mktemp -d)"
+          python - "$portable_dir/RenLocalizer" <<'PYTHON'
+          import sys
+          from pathlib import Path
+          from src.utils.updater.staging import unpack_portable_tar
+
+          unpack_portable_tar(Path("RenLocalizer-Linux-x64.tar.gz"), Path(sys.argv[1]))
+          PYTHON
+          RENLOCALIZER_QT_SMOKE_TEST=1 xvfb-run -a "$portable_dir/RenLocalizer/RenLocalizer.sh"
+
       - name: Upload artifact (AppImage)
         uses: actions/upload-artifact@v4
         with:
@@ -192,6 +227,7 @@ jobs:
   # macOS Build → .app bundle → DMG
   # ============================================
   build-macos:
+    needs: [release-metadata, verify]
     runs-on: macos-15
     steps:
       - name: Checkout code
@@ -291,6 +327,7 @@ jobs:
   # Create GitHub Release
   # ============================================
   release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: [build-windows, build-linux, build-macos]
     runs-on: ubuntu-latest
     permissions:

@@ -371,6 +371,62 @@ Item {
                         onToggled: appBackend.developerMode = checked
                     }
                 }
+
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 16
+                    ColumnLayout {
+                        Layout.fillWidth: true; spacing: 2
+                        IconLabel { alignment: Qt.AlignLeft; glyph: Icons.rocket; text: appBackend.uiTrigger, appBackend.getTextWithDefault("check_updates_startup_label", "Açılışta Güncellemeleri Denetle"); color: Theme.txt; font.bold: true; font.pixelSize: 13 }
+                        Label { text: appBackend.uiTrigger, appBackend.getTextWithDefault("check_updates_startup_tooltip", "Uygulama açılırken GitHub üzerinden yeni sürüm olup olmadığını kontrol eder."); color: Theme.txt2; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                    }
+                    RlSwitch {
+                        checked: appBackend.checkForUpdatesOnStartup
+                        onToggled: appBackend.checkForUpdatesOnStartup = checked
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 16
+                    ColumnLayout {
+                        Layout.fillWidth: true; spacing: 2
+                        Label {
+                            text: appBackend.uiTrigger, appBackend.getTextWithDefault("app_updates_title", "Uygulama Güncellemeleri")
+                            color: Theme.txt; font.bold: true; font.pixelSize: 13
+                        }
+                        Label {
+                            text: appBackend.uiTrigger, appBackend.updateHasNewVersion
+                                ? (appBackend.getTextWithDefault("update_available_badge", "Yeni sürüm mevcut: {version}").replace("{version}", appBackend.updateLatestVersion))
+                                : (appBackend.getTextWithDefault("current_version_label", "Mevcut sürüm: v{version}").replace("{version}", appBackend.version))
+                            color: appBackend.updateHasNewVersion ? Theme.accent : Theme.txt2
+                            font.pixelSize: 11
+                            font.bold: appBackend.updateHasNewVersion
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                    }
+                    Button {
+                        Layout.preferredHeight: 34
+                        Layout.preferredWidth: Math.max(150, implicitContentWidth + 24)
+                        onClicked: appBackend.openUpdateDialogFromSettings()
+                        background: Rectangle {
+                            radius: 8
+                            color: appBackend.updateHasNewVersion
+                                ? (parent.hovered ? Theme.accentHover : Theme.accent)
+                                : (parent.hovered ? Theme.cardHover : Theme.input)
+                            border.color: appBackend.updateHasNewVersion ? "transparent" : Theme.cardBorder
+                            border.width: 1
+                        }
+                        contentItem: IconLabel {
+                            glyph: Icons.download
+                            text: appBackend.uiTrigger, appBackend.updateHasNewVersion
+                                ? appBackend.getTextWithDefault("update_now_btn", "Şimdi Güncelle")
+                                : appBackend.getTextWithDefault("check_updates_now_btn", "Güncellemeleri Denetle")
+                            color: appBackend.updateHasNewVersion ? Theme.textOnAccent : Theme.txt
+                            font.bold: appBackend.updateHasNewVersion
+                            font.pixelSize: 12
+                        }
+                    }
+                }
             }
         }
 
@@ -424,7 +480,31 @@ Item {
                             }
                         }
 
-                        // Buton 2: Native TLID Modu
+                        // Buton 2: Hibrit Modu
+                        Button {
+                            id: btnHybridMode
+                            Layout.fillWidth: true; height: 48
+                            onClicked: appBackend.outputMode = "hybrid"
+
+                            background: Rectangle {
+                                radius: 10
+                                color: appBackend.outputMode === "hybrid" ? Theme.cardHover : (btnHybridMode.hovered ? Theme.surfaceHover : Theme.surfaceControl)
+                                border.color: appBackend.outputMode === "hybrid" ? Theme.txtDim : Theme.borderControl
+                                border.width: appBackend.outputMode === "hybrid" ? 2 : 1
+                                Behavior on color { ColorAnimation { duration: 150 } }
+                            }
+
+                            contentItem: RowLayout {
+                                anchors.centerIn: parent; spacing: 8
+                                Item { Layout.fillWidth: true }
+                                Label { text: appBackend.outputMode === "hybrid" ? "●" : "○"; color: appBackend.outputMode === "hybrid" ? Theme.txt : Theme.txtDim; font.pixelSize: 16 }
+                                Icon { glyph: Icons.sparkles; size: 14; color: appBackend.outputMode === "hybrid" ? Theme.txt : Theme.txt2 }
+                                Label { text: appBackend.uiTrigger, appBackend.getTextWithDefault("mode_hybrid_btn", "Hybrid"); color: Theme.txt; font.bold: appBackend.outputMode === "hybrid"; font.pixelSize: 12 }
+                                Item { Layout.fillWidth: true }
+                            }
+                        }
+
+                        // Buton 3: Native TLID Modu
                         Button {
                             id: btnNativeMode
                             Layout.fillWidth: true; height: 48
@@ -460,7 +540,9 @@ Item {
                                 id: descLabel; Layout.fillWidth: true; wrapMode: Text.WordWrap
                                 text: appBackend.outputMode === "native" ?
                                       (appBackend.uiTrigger, appBackend.getTextWithDefault("desc_native_mode", "Ren'Py built-in translate blocks for dialogues + auto-export translate strings: for UI. Zero Python scripts during gameplay — pure native speed. Works for ~90% of games. Known limitation: Python {variable} texts and runtime-concatenated strings may not be captured. Switch to Standard if you see untranslated screen elements.")) :
-                                      (appBackend.uiTrigger, appBackend.getTextWithDefault("desc_strings_mode", "Full runtime hook with O(1) lookup, MRU cache, screen harvesting, template matching, RTL. Handles ALL text types including dynamic and concatenated strings. Slightly higher memory (~3 MB). Recommended for complex screen UIs or when Native TLID misses text."))
+                                      (appBackend.outputMode === "hybrid" ?
+                                          (appBackend.uiTrigger, appBackend.getTextWithDefault("desc_hybrid_mode", "Native TLID for dialogues + lightweight strings.json for Python/UI text only. Fast with full coverage.")) :
+                                          (appBackend.uiTrigger, appBackend.getTextWithDefault("desc_strings_mode", "Full runtime hook with O(1) lookup, MRU cache, screen harvesting, template matching, RTL. Handles ALL text types including dynamic and concatenated strings. Slightly higher memory (~3 MB). Recommended for complex screen UIs or when Native TLID misses text.")))
                                 color: Theme.txt2; font.pixelSize: 11
                             }
                         }
@@ -668,16 +750,17 @@ Item {
                         RlSwitch { checked: appBackend.enableRpycReader; onToggled: appBackend.enableRpycReader = checked }
                     }
 
-                    // Switch 4: Stateful Lexer
+                    // Switch 4: Ren'Py Engine Common UI
                     RowLayout {
                         Layout.fillWidth: true; Layout.preferredWidth: 1; spacing: 10
                         ColumnLayout {
                             Layout.fillWidth: true
-                            Label { text: appBackend.uiTrigger, appBackend.getTextWithDefault("stateful_lexer_title", "Stateful Lexer Engine (Experimental)"); color: Theme.txt; font.bold: true; font.pixelSize: 13 }
-                            Label { text: appBackend.uiTrigger, appBackend.getTextWithDefault("stateful_lexer_desc", "State-machine parser for script parsing. Enable to test stateful lexer pass."); color: Theme.txt2; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                            Label { text: appBackend.uiTrigger, appBackend.getTextWithDefault("engine_common_title", "Translate Ren'Py engine UI (renpy/common)"); color: Theme.txt; font.bold: true; font.pixelSize: 13 }
+                            Label { text: appBackend.uiTrigger, appBackend.getTextWithDefault("engine_common_desc", "Off by default to skip ~1,200 engine strings. When enabled, scans only player-facing _() system prompts."); color: Theme.txt2; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                         }
-                        RlSwitch { checked: appBackend.enableStatefulLexer; onToggled: appBackend.enableStatefulLexer = checked }
+                        RlSwitch { checked: appBackend.scanEngineCommon; onToggled: appBackend.scanEngineCommon = checked }
                     }
+
                 }
             }
         }

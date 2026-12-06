@@ -71,7 +71,7 @@ class DeveloperBackend(QObject):
     @pyqtSlot(str)
     def setCategoryFilter(self, category: str) -> None:
         cat = (category or "all").strip().lower()
-        if cat not in ("all", "blocked", "warnings", "files"):
+        if cat not in ("all", "blocked", "warnings", "files", "runtime"):
             cat = "all"
         if cat != self._category:
             self._category = cat
@@ -117,8 +117,35 @@ class DeveloperBackend(QObject):
         guard_data = read_json_safely(guard_file) if os.path.isfile(guard_file) else None
 
         self._build_items(diag_data, guard_data, game_dir, lang_dir)
+        self._append_runtime_items(Path(diag_dir) / "runtime_missed_strings.jsonl")
         self._apply_filter()
         self.stateChanged.emit()
+
+    def _append_runtime_items(self, path: Path) -> None:
+        from src.core.runtime_coverage import load_runtime_miss_log
+
+        seen: set[str] = set()
+        try:
+            entries = load_runtime_miss_log(path)
+        except (OSError, UnicodeError):
+            self.logger.warning("Could not read runtime misses from %s", path, exc_info=True)
+            return
+        for entry in entries:
+            text = str(entry.get("text") or entry.get("stripped") or "").strip()
+            if not text or text in seen:
+                continue
+            seen.add(text)
+            self._all_items.append({
+                "category": "runtime",
+                "badge": str(entry.get("reason") or entry.get("layer") or "runtime"),
+                "title": text,
+                "detail": str(entry.get("source_kind") or ""),
+                "filePath": "",
+                "fileRel": "",
+                "editorQuery": text,
+                "line": 0,
+            })
+        self._summary["totalItems"] = len(self._all_items)
 
     @pyqtSlot(str)
     def openInExternalEditor(self, path: str) -> None:

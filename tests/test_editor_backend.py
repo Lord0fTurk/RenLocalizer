@@ -209,3 +209,33 @@ def test_warning_follows_the_text_being_typed(editor):
     assert editor.problemFor("") == ""  # an empty slot is untranslated, not broken
     # Nothing is applied while typing: the row still has its stored translation.
     assert editor.selected["translated"] == "" and not editor.selected["modified"]
+
+def test_runtime_miss_does_not_select_a_partial_editor_match(editor):
+    editor.focusEntry("turkish", "Hello", "", True)
+    wait_idle(editor)
+    assert editor.rows
+    assert editor.selected == {}
+
+    editor.focusEntry("turkish", "Hello, [name]!", "", True)
+    assert editor.selected["original"] == "Hello, [name]!"
+
+
+def test_developer_lists_runtime_misses_from_active_language(editor):
+    from pathlib import Path
+
+    from src.backend.developer_backend import DeveloperBackend
+
+    path = Path(editor.fake_app._tool_game_dir()) / "tl" / ".diagnostics" / "turkish"
+    path.mkdir(parents=True)
+    records = [
+        '{"text":"Hello, [name]!","layer":"say_menu","source_kind":"dialogue"}',
+        '{"text":"Hello, [name]!","layer":"replace_text"}',
+        'incomplete record',
+    ]
+    (path / "runtime_missed_strings.jsonl").write_text(chr(10).join(records), encoding="utf-8")
+    backend = DeveloperBackend(editor.fake_app)
+    backend.refresh()
+    backend.setCategoryFilter("runtime")
+    assert len(backend.items) == 1
+    assert backend.items[0]["editorQuery"] == "Hello, [name]!"
+    assert backend.items[0]["badge"] == "say_menu"

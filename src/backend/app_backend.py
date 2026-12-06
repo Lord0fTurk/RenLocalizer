@@ -114,8 +114,20 @@ class AppBackend(QObject):
         str, str, str, arguments=["currentVersion", "latestVersion", "releaseUrl"]
     )
     updateCheckFinished = pyqtSignal(bool, str, arguments=["hasUpdate", "message"])
+    updateMetadataChanged = pyqtSignal()
+    updateDownloadProgress = pyqtSignal(
+        float, str, arguments=["progress", "statusText"]
+    )
+    updateDownloadStateChanged = pyqtSignal(
+        str, str, arguments=["state", "errorMessage"]
+    )
+    _updateReadyToApply = pyqtSignal(object)
+    updateBootNotification = pyqtSignal(
+        str, str, str, arguments=["event", "version", "error"]
+    )
     projectInfoChanged = pyqtSignal()
     resumeInfoChanged = pyqtSignal()
+    existingTranslationChanged = pyqtSignal()
     estimateChanged = pyqtSignal()
     # Internal: line counting thread -> GUI thread (generation, line count)
     _linesCounted = pyqtSignal(int, int)
@@ -133,10 +145,10 @@ class AppBackend(QObject):
     uiTriggerChanged = pyqtSignal()
     languageChanged = pyqtSignal(str)
     enableRpycReaderChanged = pyqtSignal()
+    scanEngineCommonChanged = pyqtSignal()
     enableDeepScanChanged = pyqtSignal()
     activateLanguageOnLaunchChanged = pyqtSignal()
     translateCharacterNamesChanged = pyqtSignal()
-    enableStatefulLexerChanged = pyqtSignal()
     enableDesktopNotificationsChanged = pyqtSignal()
     developerModeChanged = pyqtSignal()
     checkForUpdatesOnStartupChanged = pyqtSignal()
@@ -238,6 +250,11 @@ class AppBackend(QObject):
         self.llama_server = LlamaServerManager(log_callback=self.logMessage.emit)
         self._runtime_progress_pct: int = -1
         self._completion_stats_data: dict = {}
+        self._last_update_result = None
+        self._update_cancel_event = threading.Event()
+        self._update_in_progress: bool = False
+        self._update_health_checked = False
+        self._updateReadyToApply.connect(self._on_update_ready_to_apply)
         # A hard kill of a previous run never reached shutdown(); reclaim the
         # VRAM and port a surviving llama-server would still be holding.
         try:
@@ -266,10 +283,10 @@ class AppBackend(QObject):
         self.settings.on("enable_desktop_notifications", lambda: self.enableDesktopNotificationsChanged.emit())
         self.settings.on("developer_mode", lambda: self.developerModeChanged.emit())
         self.settings.on("rpyc_reader", lambda: self.enableRpycReaderChanged.emit())
+        self.settings.on("scan_engine_common", lambda: self.scanEngineCommonChanged.emit())
         self.settings.on("deep_scan", lambda: self.enableDeepScanChanged.emit())
         self.settings.on("activate_language_on_launch", lambda: self.activateLanguageOnLaunchChanged.emit())
         self.settings.on("translate_character_names", lambda: self.translateCharacterNamesChanged.emit())
-        self.settings.on("stateful_lexer", lambda: self.enableStatefulLexerChanged.emit())
         self.settings.on("selected_engine", lambda engine_str: self.selectedEngineChanged.emit(engine_str))
         self.settings.on("openai_api_key", lambda: self.openaiApiKeyChanged.emit())
         self.settings.on("openai_model", lambda: self.openaiModelChanged.emit())
@@ -674,6 +691,14 @@ class AppBackend(QObject):
         self.settings.set_enable_rpyc_reader(val)
         self.refreshProjectInfo()  # the project card warns about .rpyc-only games
 
+    @pyqtProperty(bool, notify=scanEngineCommonChanged)
+    def scanEngineCommon(self) -> bool:
+        return self.settings.get_scan_engine_common()
+
+    @scanEngineCommon.setter
+    def scanEngineCommon(self, val: bool) -> None:
+        self.settings.set_scan_engine_common(val)
+
     @pyqtProperty(bool, notify=enableDeepScanChanged)
     def enableDeepScan(self) -> bool:
         return self.settings.get_enable_deep_scan()
@@ -697,14 +722,6 @@ class AppBackend(QObject):
     @translateCharacterNames.setter
     def translateCharacterNames(self, val: bool) -> None:
         self.settings.set_translate_character_names(val)
-
-    @pyqtProperty(bool, notify=enableStatefulLexerChanged)
-    def enableStatefulLexer(self) -> bool:
-        return self.settings.get_enable_stateful_lexer()
-
-    @enableStatefulLexer.setter
-    def enableStatefulLexer(self, val: bool) -> None:
-        self.settings.set_enable_stateful_lexer(val)
 
     # ── AI Engine Settings Properties ────────────────────────────────────
 
@@ -1510,6 +1527,25 @@ class AppBackend(QObject):
         self._estimate_lines = max(0, count)   # 0 = counted, nothing found: no estimate
         self._refresh_estimate()
 
+    @pyqtProperty(bool, notify=existingTranslationChanged)
+    def hasExistingTranslation(self) -> bool:
+        """True when the selected game and target language already have `.rpy` files in `tl/<lang>`."""
+        from src.core.pipeline.backup import has_existing_tl_files
+
+        if self._tl_mode:
+            tl_dir = Path(self._tl_source_path) if self._tl_source_path else None
+        else:
+            if not self._project_path or not self._target_language:
+                return False
+            root = Path(self._project_path)
+            if root.is_file():
+                root = root.parent
+            if root.name.lower() == "game":
+                tl_dir = root / "tl" / self._target_language
+            else:
+                tl_dir = root / "game" / "tl" / self._target_language
+        return bool(tl_dir and has_existing_tl_files(tl_dir))
+
     @pyqtProperty("QVariantMap", notify=resumeInfoChanged)
     def resumeInfo(self) -> dict:
         """``{available, done, total}``: a stopped run of this game and language can be continued."""
@@ -1525,6 +1561,7 @@ class AppBackend(QObject):
         if info != self._resume_info:
             self._resume_info = info
             self.resumeInfoChanged.emit()
+        self.existingTranslationChanged.emit()
         self._refresh_estimate()
 
     @pyqtSlot()
@@ -1617,6 +1654,14 @@ class AppBackend(QObject):
     @pyqtSlot()
     def startTranslation(self) -> None:
         """Çeviri pipeline'ını başlatır (normal veya TL retranslation modu)."""
+        self._begin_translation(from_scratch=False)
+
+    @pyqtSlot()
+    def startTranslationFromScratch(self) -> None:
+        """Mevcut çeviriyi yedekleyip önbellek/TM atlayarak sıfırdan yeniden çevirir."""
+        self._begin_translation(from_scratch=True)
+
+    def _begin_translation(self, *, from_scratch: bool) -> None:
         if not self._project_path:
             self.logMessage.emit(
                 "error",
@@ -1629,6 +1674,7 @@ class AppBackend(QObject):
         if self._is_translating:
             return
 
+        self._retranslate_from_scratch = bool(from_scratch)
         self._is_translating = True
         self.translationStarted.emit()
         self._start_pipeline_translation()
@@ -1685,6 +1731,7 @@ class AppBackend(QObject):
                 include_deep_scan=self.config.translation_settings.enable_deep_scan,
                 include_rpyc=self.config.translation_settings.enable_rpyc_reader,
                 is_tl_mode=self._tl_mode,
+                retranslate_from_scratch=bool(getattr(self, "_retranslate_from_scratch", False)),
             )
 
             # The pipeline calls its listeners in the worker thread. Listen through
@@ -1964,6 +2011,33 @@ class AppBackend(QObject):
             self.logger.exception("[AppBackend] restartApplication error")
             self.logMessage.emit("error", f"❌ Restart failed: {exc}")
 
+    @pyqtProperty(bool, notify=updateMetadataChanged)
+    def updateCanAutoUpdate(self) -> bool:
+        return bool(self._last_update_result and self._last_update_result.can_auto_update)
+
+    @pyqtProperty(str, notify=updateMetadataChanged)
+    def updateAutoReason(self) -> str:
+        return str(self._last_update_result.auto_update_reason) if self._last_update_result else ""
+
+    @pyqtProperty(str, notify=updateMetadataChanged)
+    def updateLatestVersion(self) -> str:
+        return str(self._last_update_result.latest_version) if self._last_update_result else ""
+
+    @pyqtProperty(str, notify=updateMetadataChanged)
+    def updateReleaseUrl(self) -> str:
+        return str(self._last_update_result.release_url) if self._last_update_result else ""
+
+    @pyqtProperty(str, notify=updateMetadataChanged)
+    def updateAssetSizeMB(self) -> str:
+        if self._last_update_result and self._last_update_result.asset_size > 0:
+            mb = self._last_update_result.asset_size / (1024 * 1024)
+            return f"{mb:.1f} MB"
+        return ""
+
+    @pyqtProperty(bool, notify=updateMetadataChanged)
+    def updateHasNewVersion(self) -> bool:
+        return bool(self._last_update_result and self._last_update_result.update_available)
+
     @pyqtSlot(bool)
     def checkForUpdates(self, manual: bool = False) -> None:
         """Yeni güncellemeleri denetler (asenkron)."""
@@ -1981,7 +2055,27 @@ class AppBackend(QObject):
             from src.utils.update_checker import check_for_updates
 
             result = check_for_updates(self._version)
+            self._last_update_result = result
+            self.updateMetadataChanged.emit()
+
+            if result.error:
+                if manual:
+                    msg = self._t("log_update_check_failed", "Update check failed: {error}").replace("{error}", result.error)
+                    self.logMessage.emit("error", msg)
+                    self.updateCheckFinished.emit(False, msg)
+                else:
+                    self.logger.debug("[AppBackend] Startup update check failed: %s", result.error)
+                return
+
             if result.update_available:
+                skipped = (self.config.app_settings.skipped_update_version or "").strip()
+                if not manual and skipped and skipped == result.latest_version:
+                    self.logger.info(
+                        "[AppBackend] Skipping update dialog for user-ignored version %s",
+                        result.latest_version,
+                    )
+                    return
+
                 log_msg = self.config.get_ui_text(
                     "log_update_available", "Update available: {version}"
                 ).replace("{version}", result.latest_version)
@@ -2014,3 +2108,210 @@ class AppBackend(QObject):
                 self.updateCheckFinished.emit(False, f"Update Check Failed: {exc}")
             except RuntimeError:
                 pass
+
+    @pyqtSlot(str)
+    def skipUpdateVersion(self, version: str) -> None:
+        """Persists *version* as skipped so automatic startup checks stay quiet for it."""
+        clean = (version or "").strip()
+        if not clean:
+            return
+        self.config.app_settings.skipped_update_version = clean
+        self.config.save_config()
+        self.logMessage.emit(
+            "info",
+            self._t("update_skipped_log", "Skipped update {version}").replace("{version}", clean),
+        )
+
+    @pyqtSlot()
+    def openUpdateDialogFromSettings(self) -> None:
+        """Opens the update dialog for the latest cached release or checks now."""
+        res = self._last_update_result
+        if res is not None and res.update_available:
+            self.updateAvailable.emit(
+                res.current_version, res.latest_version, res.release_url
+            )
+            return
+        self.checkForUpdates(True)
+
+    @pyqtSlot()
+    def notifyStartupUpdateHealth(self) -> None:
+        """Marks a pending self-update healthy once the GUI has loaded and notifies the user."""
+        if self._update_health_checked:
+            return
+        self._update_health_checked = True
+        try:
+            from src.utils.updater.state import HEALTH_TOKEN_ENV, mark_update_healthy
+            from src.utils.updater.target import DIRECTORY_PACKAGES, resolve_update_target
+
+            target = resolve_update_target()
+            if target.kind not in DIRECTORY_PACKAGES:
+                return
+            event = mark_update_healthy(
+                target.install_path, target.install_path, running_version=self._version,
+                transaction_id=os.environ.pop(HEALTH_TOKEN_ENV, ""),
+            )
+            if event is not None:
+                self.updateBootNotification.emit(
+                    str(event.get("event") or ""),
+                    str(event.get("version") or ""),
+                    str(event.get("error") or ""),
+                )
+        except Exception as exc:
+            self.logger.debug("[AppBackend] notifyStartupUpdateHealth skipped: %s", exc)
+
+    @pyqtSlot()
+    def cancelAutoUpdate(self) -> None:
+        """Signals an in-progress update download to abort."""
+        self._update_cancel_event.set()
+
+    @pyqtSlot()
+    def startAutoUpdate(self) -> None:
+        """Starts downloading, verifying, and staging the latest update in a worker thread."""
+        if self._update_in_progress:
+            return
+        if self._is_translating:
+            self.updateDownloadStateChanged.emit(
+                "error",
+                self._t(
+                    "update_err_translating",
+                    "Cannot update while a translation is running. Stop it first.",
+                ),
+            )
+            return
+
+        res = self._last_update_result
+        if res is None or not res.update_available or not res.can_auto_update:
+            self.updateDownloadStateChanged.emit(
+                "error",
+                self._t(
+                    "update_err_unavailable",
+                    "Automatic update is unavailable for this installation.",
+                ),
+            )
+            return
+
+        from src.utils.updater.state import acquire_update_lock
+        from src.utils.updater.target import resolve_update_target
+
+        target = resolve_update_target()
+        if not target.can_auto_update:
+            self.updateDownloadStateChanged.emit("error", self._t("update_err_unavailable", "Automatic update is unavailable."))
+            return
+        if not acquire_update_lock(target.install_path):
+            self.updateDownloadStateChanged.emit(
+                "error",
+                self._t(
+                    "update_err_locked",
+                    "Another RenLocalizer update is already in progress.",
+                ),
+            )
+            return
+
+        self._update_in_progress = True
+        self._update_cancel_event.clear()
+        self.updateDownloadProgress.emit(0.0, "")
+        self.updateDownloadStateChanged.emit("downloading", "")
+        threading.Thread(
+            target=self._auto_update_worker, args=(res, target), daemon=True
+        ).start()
+
+    def _auto_update_worker(self, res, target) -> None:
+        from src.utils.downloader import DownloadCancelled
+        from src.utils.updater.staging import prepare_staged_update
+        from src.utils.updater.state import release_update_lock
+
+        def _on_progress(downloaded: int, total: int) -> None:
+            if total > 0:
+                ratio = max(0.0, min(1.0, downloaded / total))
+                dl_mb = downloaded / (1024 * 1024)
+                tot_mb = total / (1024 * 1024)
+                text = f"{dl_mb:.1f} / {tot_mb:.1f} MB ({int(ratio * 100)}%)"
+            else:
+                ratio = 0.0
+                text = f"{downloaded / (1024 * 1024):.1f} MB"
+            try:
+                self.updateDownloadProgress.emit(ratio, text)
+            except RuntimeError:
+                pass
+
+        def _on_status(stage: str) -> None:
+            try:
+                if stage in ("downloading", "extracting", "verifying_meta"):
+                    mapped = "verifying" if stage == "verifying_meta" else stage
+                    self.updateDownloadStateChanged.emit(mapped, "")
+            except RuntimeError:
+                pass
+
+        try:
+            payload_dir = prepare_staged_update(
+                res,
+                target,
+                progress_cb=_on_progress,
+                status_cb=_on_status,
+                cancel_event=self._update_cancel_event,
+            )
+            self.updateDownloadProgress.emit(1.0, "100%")
+            self._updateReadyToApply.emit(
+                {
+                    "payload_dir": payload_dir,
+                    "target": target,
+                    "version": res.latest_version,
+                }
+            )
+        except DownloadCancelled:
+            release_update_lock(target.install_path)
+            self._update_in_progress = False
+            try:
+                self.updateDownloadStateChanged.emit("cancelled", "")
+            except RuntimeError:
+                pass
+        except Exception as exc:
+            release_update_lock(target.install_path)
+            self._update_in_progress = False
+            self.logger.exception("[AppBackend] Auto-update staging failed")
+            try:
+                self.updateDownloadStateChanged.emit("error", str(exc))
+            except RuntimeError:
+                pass
+
+    @pyqtSlot(object)
+    def _on_update_ready_to_apply(self, info: dict) -> None:
+        """Runs on GUI thread: stops child servers, spawns apply helper, and quits."""
+        from PyQt6.QtWidgets import QApplication
+        from src.utils.updater.apply import launch_apply_helper
+        from src.utils.updater.state import release_update_lock
+
+        payload_dir: Path = info["payload_dir"]
+        target = info["target"]
+        version: str = info["version"]
+        relaunch_args = [
+            a for a in sys.argv[1:] if not a.startswith("--apply-update")
+        ]
+
+        if self._update_cancel_event.is_set():
+            release_update_lock(target.install_path)
+            self._update_in_progress = False
+            self.updateDownloadStateChanged.emit("cancelled", "")
+            return
+        if self._is_translating:
+            release_update_lock(target.install_path)
+            self._update_in_progress = False
+            self.updateDownloadStateChanged.emit(
+                "error", self._t("update_err_translating", "Cannot update while a translation is running.")
+            )
+            return
+        try:
+            self.updateDownloadStateChanged.emit("applying", "")
+            self.shutdown()
+            launch_apply_helper(
+                payload_dir, target, target_version=version, previous_version=self._version, relaunch_args=relaunch_args
+            )
+            release_update_lock(target.install_path)
+            app = QApplication.instance()
+            if app is not None:
+                app.quit()
+        except Exception as exc:
+            release_update_lock(target.install_path)
+            self._update_in_progress = False
+            self.logger.exception("[AppBackend] Failed to launch update helper")
+            self.updateDownloadStateChanged.emit("error", str(exc))

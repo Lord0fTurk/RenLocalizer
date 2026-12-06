@@ -434,13 +434,12 @@ def manage_runtime_hook(project_path: str, target_language: str, config, log_emi
     if not project_path:
         return
 
+    game_dir = Path(project_path) / "game"
+    hook_filename = "zzz_renlocalizer_runtime.rpy"
+    hook_path = game_dir / hook_filename
     try:
-        game_dir = Path(project_path) / "game"
         if not game_dir.exists():
             return
-
-        hook_filename = "zzz_renlocalizer_runtime.rpy"
-        hook_path = game_dir / hook_filename
 
         for old in game_dir.glob("*_renlocalizer_*.rpy"):
             if old.name != hook_filename:
@@ -452,9 +451,11 @@ def manage_runtime_hook(project_path: str, target_language: str, config, log_emi
         reverse_lang_map = {v.lower(): k for k, v in RENPY_TO_API_LANG.items()}
         renpy_lang = reverse_lang_map.get(target_lang.lower(), target_lang)
 
-        use_native = getattr(config.translation_settings, 'output_mode', 'strings') == 'native'
+        output_mode = getattr(config.translation_settings, 'output_mode', 'strings')
+        use_native_only = output_mode == 'native'
+        use_native_tlid = output_mode in ('native', 'hybrid')
 
-        if use_native:
+        if use_native_only:
             if hook_path.exists():
                 os.remove(hook_path)
             hook_pyc_rm = game_dir / (hook_filename + "c")
@@ -471,9 +472,10 @@ def manage_runtime_hook(project_path: str, target_language: str, config, log_emi
                     config.translation_settings,
                     "runtime_string_diagnostics",
                     False,
-                ),
+                ) or getattr(getattr(config, 'app_settings', None), 'developer_mode', False),
             )
-            save_text_safely(hook_path, content, encoding="utf-8")
+            if not save_text_safely(hook_path, content, encoding="utf-8"):
+                raise OSError(f"Could not write runtime hook: {hook_path}")
             hook_pyc_std = game_dir / (hook_filename + "c")
             if hook_pyc_std.exists():
                 try:
@@ -492,10 +494,10 @@ def manage_runtime_hook(project_path: str, target_language: str, config, log_emi
                     logger.debug("Failed to remove .rpyc hook file (duplicate rm)")
             log_emit('info', config.get_ui_text("log_hook_removed").replace("{filename}", hook_filename))
 
-        manage_numbered_choice_hook(game_dir, use_native, log_emit)
+        manage_numbered_choice_hook(game_dir, use_native_tlid, log_emit)
 
     except Exception as e:
-        logger.warning(f"Failed to manage runtime hook: {e}")
+        raise OSError(f"Could not update runtime hook {hook_path}: {e}") from e
 
 
 def manage_numbered_choice_hook(game_dir: Path, enabled: bool, log_emit) -> None:
@@ -721,6 +723,8 @@ def _extract_raw_mapping(
     tl_files: List[Any],
     extra_translations: Optional[Dict[str, str]] = None,
     logger_obj: Optional[logging.Logger] = None,
+    *,
+    strings_only: bool = False,
 ) -> Tuple[Dict[str, str], int, Dict[str, int], List[Dict[str, Any]]]:
     """Extracts raw mappings from tl_files and extra_translations, filtering corruptions."""
     mapping: Dict[str, str] = {}
@@ -771,14 +775,27 @@ def _extract_raw_mapping(
         if source_file and len(skipped_samples) < 200:
             mapping_sources.setdefault(orig, []).append({'file': source_file, 'line': line_num})
 
+    dialogue_originals = set()
+    string_originals = set()
     for tfile in tl_files:
         s_file = os.path.basename(tfile.file_path) if getattr(tfile, 'file_path', None) else None
         for entry in getattr(tfile, 'entries', []):
+            if strings_only:
+                if getattr(entry, 'entry_type', '') != 'string':
+                    if entry.original_text:
+                        dialogue_originals.add(entry.original_text.strip())
+                    continue
+                if entry.original_text:
+                    string_originals.add(entry.original_text.strip())
             if entry.original_text and entry.translated_text:
                 _try_add(entry.original_text, entry.translated_text, s_file, getattr(entry, 'line_number', None))
 
     if extra_translations:
         for orig, trans in extra_translations.items():
+            if strings_only:
+                orig_s = (orig or '').strip()
+                if orig_s in dialogue_originals and orig_s not in string_originals:
+                    continue
             _try_add(orig, trans)
 
     return mapping, skipped_corrupt, skipped_reason_counts, skipped_samples
@@ -996,7 +1013,8 @@ def _save_strings_json(
         dynamic_entries = {}
     payload = {"translations": mapping, "dynamic": dynamic_entries}
     json_path = os.path.join(lang_dir, "strings.json")
-    save_json_safely(Path(json_path), payload, indent=2)
+    if not save_json_safely(Path(json_path), payload, indent=2):
+        raise OSError(f"Could not write translation file: {json_path}")
     if log_emit and config and hasattr(config, 'get_log_text'):
         dyn_msg = f" ({len(dynamic_entries)} dynamic)" if dynamic_entries else ""
         log_msg = config.get_log_text('log_strings_json_generated', count=len(mapping)) + dyn_msg
@@ -1015,7 +1033,7 @@ def generate_strings_json(
     log_emit: Optional[Callable[[str, str], None]] = None,
     config: Optional[Any] = None,
     logger_override: Optional[logging.Logger] = None,
-) -> Optional[int]:
+) -> int:
     """Coordinates the generation, synthesis, and saving of strings.json."""
     active_logger = logger_override or logger
     ts = getattr(config, 'translation_settings', None) if config else None
@@ -1030,22 +1048,18 @@ def generate_strings_json(
                 os.remove(stale_json)
                 if log_emit and config and hasattr(config, 'get_log_text'):
                     log_emit('info', config.get_log_text('log_stale_strings_json_removed', 'Removed unneeded strings.json for Native TLID mode'))
-            except Exception as ex:
-                active_logger.debug(f"Failed to remove stale strings.json: {ex}")
+            except OSError as exc:
+                raise OSError(f"Could not remove outdated translation file: {stale_json}") from exc
         return 0
 
-    try:
-        mapping, skipped_corrupt, skipped_counts, skipped_samples = _extract_raw_mapping(
-            tl_files, extra_translations, active_logger
-        )
-        _expand_delimiter_segments(mapping, active_logger)
-        _expand_tag_stripped_variants(mapping, active_logger)
-        _expand_synthesized_variants(mapping, is_aggressive, record_guard_event, diagnostic_report, active_logger)
-        _expand_runtime_observed_variants(mapping, lang_dir, is_aggressive, record_guard_event, diagnostic_report, active_logger)
-        _write_skipped_corruption_report(lang_dir, skipped_corrupt, skipped_counts, skipped_samples, active_logger)
-        if mapping:
-            return _save_strings_json(mapping, lang_dir, log_emit, config)
-        return 0
-    except Exception as e:
-        active_logger.warning(f"Failed to generate strings.json: {e}")
-        return None
+    mapping, skipped_corrupt, skipped_counts, skipped_samples = _extract_raw_mapping(
+        tl_files, extra_translations, active_logger, strings_only=(output_mode == 'hybrid')
+    )
+    _expand_delimiter_segments(mapping, active_logger)
+    _expand_tag_stripped_variants(mapping, active_logger)
+    _expand_synthesized_variants(mapping, is_aggressive, record_guard_event, diagnostic_report, active_logger)
+    _expand_runtime_observed_variants(mapping, lang_dir, is_aggressive, record_guard_event, diagnostic_report, active_logger)
+    _write_skipped_corruption_report(lang_dir, skipped_corrupt, skipped_counts, skipped_samples, active_logger)
+    if mapping:
+        return _save_strings_json(mapping, lang_dir, log_emit, config)
+    return 0

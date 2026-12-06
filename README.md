@@ -12,7 +12,8 @@
 
 <p align="center">
   <a href="https://github.com/Lord0fTurk/RenLocalizer/releases/latest/download/RenLocalizer-Windows-x64.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Windows-Download-06B6D4?style=for-the-badge&logo=windows&logoColor=white"></a>
-  <a href="https://github.com/Lord0fTurk/RenLocalizer/releases/latest/download/RenLocalizer-Linux-x64.AppImage"><img alt="Download for Linux" src="https://img.shields.io/badge/Linux-Download-06B6D4?style=for-the-badge&logo=linux&logoColor=white"></a>
+  <a href="https://github.com/Lord0fTurk/RenLocalizer/releases/latest/download/RenLocalizer-Linux-x64.AppImage"><img alt="Download Linux AppImage" src="https://img.shields.io/badge/Linux-AppImage-06B6D4?style=for-the-badge&logo=linux&logoColor=white"></a>
+  <a href="https://github.com/Lord0fTurk/RenLocalizer/releases/latest/download/RenLocalizer-Linux-x64.tar.gz"><img alt="Download Linux portable tar.gz" src="https://img.shields.io/badge/Linux-Portable%20tar.gz-06B6D4?style=for-the-badge&logo=linux&logoColor=white"></a>
   <a href="https://github.com/Lord0fTurk/RenLocalizer/releases/latest/download/RenLocalizer-macOS-arm64.dmg"><img alt="Download for macOS (Apple Silicon)" src="https://img.shields.io/badge/macOS%20(Apple%20Silicon)-Download-06B6D4?style=for-the-badge&logo=apple&logoColor=white"></a>
 </p>
 
@@ -39,7 +40,7 @@
 
 ## How it works
 
-No setup and no programming. Download, unzip, run.
+Download the package for your platform and run RenLocalizer. On Linux, launch the AppImage directly or extract the portable `.tar.gz` and run `RenLocalizer.sh`.
 
 <table>
   <tr>
@@ -144,6 +145,16 @@ Most translation tools treat a Ren'Py script like plain text, and the game crash
 ---
 
 ## Questions
+
+### How do I update RenLocalizer?
+
+| Package | Update method |
+| :--- | :--- |
+| Windows x64 ZIP | Install updates from inside RenLocalizer. |
+| Linux x64 portable `.tar.gz` | Install updates from inside RenLocalizer when the extracted folder is writable. |
+| Linux AppImage and macOS DMG | RenLocalizer opens the release page so you can download and install the new package manually. |
+
+Install RenLocalizer 2.9.2 manually when upgrading from 2.9.1. For in-app updates, RenLocalizer verifies the download and restores the previous version if the new version fails to start.
 
 <details>
 <summary><b>The game still starts in English.</b></summary>

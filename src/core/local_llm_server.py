@@ -17,7 +17,6 @@ Nothing here downloads models — the user supplies the ``.gguf`` file.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import os
@@ -26,17 +25,22 @@ import shutil
 import socket
 import subprocess
 import sys
-import tarfile
 import tempfile
 import threading
 import time
 import urllib.error
 import urllib.request
-import zipfile
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, Optional, Tuple
 
+from src.utils.downloader import (
+    DownloadError,
+    ReleaseAsset,
+    download_verified as _shared_download_verified,
+    fetch_github_release,
+    parse_release_assets,
+    safe_extract as _shared_safe_extract,
+)
 from src.utils.net import build_ssl_context, urlopen_direct
 
 from src.core.constants import (
@@ -265,14 +269,7 @@ def _linux_pdeathsig():
         pass
 
 
-@dataclass(frozen=True)
-class RuntimeAsset:
-    """One downloadable llama.cpp release archive."""
-
-    name: str
-    url: str
-    size: int
-    sha256: str
+RuntimeAsset = ReleaseAsset
 
 
 def current_platform_key() -> str:
@@ -331,57 +328,28 @@ def find_server_binary(directory: Path) -> Optional[Path]:
 def _fetch_release_assets(build: str, timeout: int = 20) -> Dict[str, RuntimeAsset]:
     """Reads the pinned release's asset table (name -> RuntimeAsset) from GitHub."""
     url = LLAMACPP_RELEASE_API.format(build=build)
-    request = urllib.request.Request(
-        url, headers={"User-Agent": _USER_AGENT, "Accept": "application/vnd.github+json"}
-    )
     try:
-        with urllib.request.urlopen(request, timeout=timeout, context=build_ssl_context()) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-    except (urllib.error.URLError, OSError, ValueError) as exc:
+        payload = fetch_github_release(url, user_agent=_USER_AGENT, timeout=timeout)
+    except DownloadError as exc:
         raise LlamaServerError(f"Could not read llama.cpp release {build}: {exc}") from exc
-
-    assets: Dict[str, RuntimeAsset] = {}
-    for item in payload.get("assets", []):
-        digest = str(item.get("digest") or "")
-        assets[item.get("name", "")] = RuntimeAsset(
-            name=item.get("name", ""),
-            url=item.get("browser_download_url", ""),
-            size=int(item.get("size") or 0),
-            sha256=digest.split("sha256:", 1)[-1] if digest.startswith("sha256:") else "",
-        )
-    return assets
+    return parse_release_assets(payload)
 
 
 def _download_verified(asset: RuntimeAsset, dest: Path,
                        progress_cb: Optional[Callable[[int, int], None]] = None) -> None:
     """Downloads *asset* to *dest*, aborting unless the SHA256 digest matches."""
-    if not asset.url:
-        raise LlamaServerError(f"Release asset {asset.name} has no download URL")
-
-    request = urllib.request.Request(asset.url, headers={"User-Agent": _USER_AGENT})
-    digest = hashlib.sha256()
-    downloaded = 0
     try:
-        with urllib.request.urlopen(request, timeout=60, context=build_ssl_context()) as response, open(dest, "wb") as out:
-            total = int(response.headers.get("Content-Length") or asset.size or 0)
-            while True:
-                chunk = response.read(262144)
-                if not chunk:
-                    break
-                out.write(chunk)
-                digest.update(chunk)
-                downloaded += len(chunk)
-                if progress_cb:
-                    progress_cb(downloaded, total)
-    except (urllib.error.URLError, OSError) as exc:
-        dest.unlink(missing_ok=True)
-        raise LlamaServerError(f"Download of {asset.name} failed: {exc}") from exc
-
-    if asset.sha256 and digest.hexdigest() != asset.sha256:
-        dest.unlink(missing_ok=True)
-        raise LlamaServerError(
-            f"Checksum mismatch for {asset.name} — the download was discarded."
+        _shared_download_verified(
+            asset.url,
+            dest,
+            expected_sha256=asset.sha256,
+            expected_size=asset.size,
+            asset_name=asset.name,
+            user_agent=_USER_AGENT,
+            progress_cb=progress_cb,
         )
+    except DownloadError as exc:
+        raise LlamaServerError(str(exc)) from exc
 
 
 #: Written once an archive has been fully extracted, so an interrupted
@@ -396,27 +364,7 @@ def _is_complete_runtime(directory: Path) -> bool:
 
 def _safe_extract(archive: Path, target_dir: Path) -> None:
     """Extracts *archive* into *target_dir*, refusing entries that escape it."""
-    target_dir.mkdir(parents=True, exist_ok=True)
-    resolved_target = target_dir.resolve()
-
-    def _is_inside(member_name: str) -> bool:
-        destination = (target_dir / member_name).resolve()
-        return destination == resolved_target or destination.is_relative_to(resolved_target)
-
-    if archive.suffix.lower() == ".zip":
-        with zipfile.ZipFile(archive) as zf:
-            members = [m for m in zf.namelist() if _is_inside(m)]
-            skipped = len(zf.namelist()) - len(members)
-            zf.extractall(target_dir, members=members)
-    else:
-        with tarfile.open(archive) as tf:
-            members = [m for m in tf.getmembers() if _is_inside(m.name)]
-            skipped = len(tf.getmembers()) - len(members)
-            tf.extractall(target_dir, members=members)
-    if skipped:
-        logger.warning(
-            "Skipped %d archive entries that pointed outside the runtime directory", skipped
-        )
+    _shared_safe_extract(archive, target_dir, strip_top_dir=False)
 
     if sys.platform != "win32":
         binary = find_server_binary(target_dir)

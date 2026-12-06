@@ -41,6 +41,8 @@ import io
 import traceback
 import binascii
 import sys
+from src.core.call_rules import BUILTIN_TABLE, KIND_FSTRING, call_names
+from src.core.literal_usage import scan_rpyc_nodes
 from src.core.deep_extraction import (
     DeepExtractionConfig,
     FStringReconstructor,
@@ -1420,6 +1422,7 @@ class ASTTextExtractor:
         self.seen_map: Dict[tuple, ExtractedText] = {}
         self.current_file: str = ""
         self.config_manager = config_manager
+        self.usage = None  # a literal_usage.UsageIndex the caller wants filled while reading
         # Copy whitelist from parser for context-aware extraction
         self.DATA_KEY_WHITELIST = DATA_KEY_WHITELIST
         # Instantiate parser once for performance (placeholder preservation, etc.)
@@ -1469,6 +1472,8 @@ class ASTTextExtractor:
         
         try:
             ast_nodes = read_rpyc_file(file_path)
+            if self.usage is not None:
+                scan_rpyc_nodes(ast_nodes, self.usage)  # where else is each string used?
             self._walk_nodes(ast_nodes)
             self._merge_marked_strings(ast_nodes)
         except RpycReadError as e:
@@ -1566,6 +1571,14 @@ class ASTTextExtractor:
         """Add extracted text if it's meaningful."""
         if not text or not text.strip():
             return
+
+        # Callers pass `preserve_placeholders()` output (⟦V000⟧ tokens). Nothing
+        # downstream restores those, and the pipeline protects the raw [var],
+        # {tag} and %s itself, so a tokenised text was dropped as "technical"
+        # and never translated. Store the text as written, like the .rpy parser.
+        if placeholder_map:
+            for _token in reversed(list(placeholder_map)):
+                text = text.replace(_token, placeholder_map[_token])
 
         visible_text = self.parser._normalize_inline_text_candidate(text)
         analysis_text = visible_text if visible_text else text
@@ -2713,24 +2726,15 @@ class ASTTextExtractor:
                     self.context_stack.pop()
 
             def visit_Call(self, node):
-                # Handle _("text") and others
-                func_name = ""
-                if isinstance(node.func, ast.Name):
-                    func_name = node.func.id
-                elif isinstance(node.func, ast.Attribute):
-                    # Handle renpy.notify, renpy.input etc.
-                    if isinstance(node.func.value, ast.Name) and node.func.value.id == 'renpy':
-                        func_name = f"renpy.{node.func.attr}"
-                    else:
-                        func_name = node.func.attr
-                
+                dotted, last = call_names(node)
+
                 # Tier-3 Blacklist: Skip all arguments from these calls FIRST
-                if func_name in DeepExtractionConfig.TIER3_BLACKLIST_CALLS:
+                if dotted in DeepExtractionConfig.TIER3_BLACKLIST_CALLS or last in DeepExtractionConfig.TIER3_BLACKLIST_CALLS:
                     return  # Don't generic_visit into blacklisted call args
 
                 # Character("Name", ...): keep the display name out unless the
                 # user opted in; still visit the other arguments.
-                if func_name.endswith('Character') and not translate_names:
+                if dotted.endswith('Character') and not translate_names:
                     for arg in node.args[1:]:
                         self.visit(arg)
                     for kw in node.keywords:
@@ -2738,89 +2742,15 @@ class ASTTextExtractor:
                             self.visit(kw.value)
                     return
 
-                # 1. Functions where ALL arguments are potential text (Translation functions)
-                if func_name in ('_', '__', 'p'):
-                    for arg in node.args:
-                        if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
-                            add_text_val(arg.value, getattr(node, 'lineno', 0), self._get_context(), 'call_arg')
-                        elif isinstance(arg, ast.JoinedStr):
-                            self.visit_JoinedStr(arg)
-
-                # 2. Functions where the FIRST argument is text
-                elif func_name in ('notify', 'renpy.notify', 'Confirm', 'Notify', 'MouseTooltip', 'ui.text', 'ui.textbutton', 'ui.label'):
-                    if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
-                        add_text_val(node.args[0].value, getattr(node, 'lineno', 0), f"call:{func_name}", 'ui_arg')
-
-                # 3. renpy.input / input (prompt is 1st arg or 'prompt' kwarg)
-                elif func_name in ('input', 'renpy.input'):
-                    # Check first arg
-                    if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
-                        add_text_val(node.args[0].value, getattr(node, 'lineno', 0), "input_prompt", 'ui_arg')
-                    # Check 'prompt' kwarg
-                    for kw in node.keywords:
-                        if kw.arg == 'prompt' and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
-                            add_text_val(kw.value.value, getattr(node, 'lineno', 0), "input_prompt", 'ui_arg')
-
-                # 4. renpy.say (who, what, ...) -> 'what' is the 2nd argument
-                elif func_name == 'renpy.say':
-                    if len(node.args) >= 2 and isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str):
-                        add_text_val(node.args[1].value, getattr(node, 'lineno', 0), "say_what", 'dialogue')
-
-                # 5. achievement.register(key, title="...", description="...")
-                elif func_name == 'achievement.register':
-                    for kw in node.keywords:
-                        if kw.arg in ('title', 'description') and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
-                            add_text_val(kw.value.value, getattr(node, 'lineno', 0), f"achievement_{kw.arg}", 'ui_string')
-
-                # 6. Tooltip("Text")
-                elif func_name == 'Tooltip':
-                     if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
-                        add_text_val(node.args[0].value, getattr(node, 'lineno', 0), "tooltip", 'ui_string')
-
-                # ============================================================
-                # V2.7.1: DEEP EXTRACTION — Extended API Call Coverage
-                # Only active when deep_extraction_extended_api is enabled
-                # ============================================================
-
-                elif is_deep_enabled('deep_extraction_extended_api') and func_name == 'QuickSave':
-                    for kw in node.keywords:
-                        if kw.arg == 'message' and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
-                            add_text_val(kw.value.value, getattr(node, 'lineno', 0), "QuickSave.message", 'ui_string')
-
-                # 8. CopyToClipboard("Link copied")
-                elif is_deep_enabled('deep_extraction_extended_api') and func_name == 'CopyToClipboard':
-                    if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
-                        add_text_val(node.args[0].value, getattr(node, 'lineno', 0), "CopyToClipboard", 'ui_string')
-
-                # 9. FilePageNameInputValue(pattern="Page {}", auto="Auto", quick="Quick")
-                elif is_deep_enabled('deep_extraction_extended_api') and func_name == 'FilePageNameInputValue':
-                    for kw in node.keywords:
-                        if kw.arg in ('pattern', 'auto', 'quick') and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
-                            add_text_val(kw.value.value, getattr(node, 'lineno', 0), f"FilePageName.{kw.arg}", 'ui_string')
-
-                # 10. narrator("text") — direct character proxy call
-                elif is_deep_enabled('deep_extraction_extended_api') and func_name == 'narrator':
-                    if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
-                        add_text_val(node.args[0].value, getattr(node, 'lineno', 0), "narrator", 'dialogue')
-
-                # 11. renpy.display_notify(message)
-                elif is_deep_enabled('deep_extraction_extended_api') and func_name == 'renpy.display_notify':
-                    if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
-                        add_text_val(node.args[0].value, getattr(node, 'lineno', 0), "display_notify", 'ui_arg')
-
-                # 12. renpy.display_menu([("Option A", "a"), ...]) — extract captions
-                elif is_deep_enabled('deep_extraction_extended_api') and func_name == 'renpy.display_menu':
-                    if node.args and isinstance(node.args[0], ast.List):
-                        for elt in node.args[0].elts:
-                            if isinstance(elt, ast.Tuple) and elt.elts:
-                                first = elt.elts[0]
-                                if isinstance(first, ast.Constant) and isinstance(first.value, str):
-                                    add_text_val(first.value, getattr(node, 'lineno', 0), "display_menu.caption", 'menu_choice')
-
-                # 13. renpy.confirm("Are you sure?")
-                elif is_deep_enabled('deep_extraction_extended_api') and func_name == 'renpy.confirm':
-                    if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
-                        add_text_val(node.args[0].value, getattr(node, 'lineno', 0), "renpy.confirm", 'ui_arg')
+                # Which arguments are text is decided by the call rule table
+                # (call_rules.BUILTIN_RULES), not by a list kept here.
+                lineno = getattr(node, 'lineno', 0)
+                for text_arg in BUILTIN_TABLE.text_args(node, extended=is_deep_enabled('deep_extraction_extended_api')):
+                    if text_arg.kind == KIND_FSTRING:
+                        self.visit_JoinedStr(text_arg.node)
+                    else:
+                        add_text_val(text_arg.node.value, lineno, text_arg.context or self._get_context(),
+                                     text_arg.text_type)
 
                 self.generic_visit(node)
 
@@ -2907,7 +2837,8 @@ class ASTTextExtractor:
 
 def extract_texts_from_rpyc(
     file_path: Union[str, Path],
-    config_manager: Any = None
+    config_manager: Any = None,
+    usage: Any = None,
 ) -> List[Dict[str, Any]]:
     """
     Extract translatable texts from a .rpyc file.
@@ -2920,6 +2851,7 @@ def extract_texts_from_rpyc(
         List of dicts with text, line_number, text_type, etc.
     """
     extractor = ASTTextExtractor(config_manager)
+    extractor.usage = usage
     results = extractor.extract_from_file(file_path)
     
     return [
@@ -2948,7 +2880,8 @@ def extract_texts_from_rpyc(
 def extract_texts_from_rpyc_directory(
     directory: Union[str, Path],
     recursive: bool = True,
-    config_manager: Any = None
+    config_manager: Any = None,
+    usage: Any = None,
 ) -> Dict[Path, List[Dict[str, Any]]]:
     """
     Extract translatable texts from all .rpyc files in a directory.
@@ -3001,7 +2934,7 @@ def extract_texts_from_rpyc_directory(
 
     for rpyc_file in rpyc_files:
         try:
-            texts = extract_texts_from_rpyc(rpyc_file, config_manager=config_manager)
+            texts = extract_texts_from_rpyc(rpyc_file, config_manager=config_manager, usage=usage)
             results[rpyc_file] = texts
             logger.debug(f"Extracted {len(texts)} texts from {rpyc_file}")
         except Exception as e:

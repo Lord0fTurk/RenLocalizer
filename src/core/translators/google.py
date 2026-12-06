@@ -2038,13 +2038,21 @@ class GoogleTranslator(BaseTranslator):
                     self.logger.info(
                         f"Batch-sep: {len(failed_indices)} integrity failures, retrying individually..."
                     )
-                    for idx in failed_indices:
-                        try:
-                            retry = await self._translate_single_google(batch[idx])
-                            if retry.success and retry.confidence > 0.0:
-                                result[idx] = retry
-                        except Exception:
-                            pass  # Keep original reverted text
+                    # Retried in parallel (bounded): one slow single used to hold up
+                    # every other failed line behind it. Each line owns its result
+                    # slot, so there is no shared state to guard.
+                    retry_gate = asyncio.Semaphore(3)
+
+                    async def _retry_one(idx: int) -> None:
+                        async with retry_gate:
+                            try:
+                                retry = await self._translate_single_google(batch[idx])
+                                if retry.success and retry.confidence > 0.0:
+                                    result[idx] = retry
+                            except Exception:
+                                pass  # Keep original reverted text
+
+                    await asyncio.gather(*(_retry_one(idx) for idx in failed_indices))
                     recovered = sum(
                         1 for idx in failed_indices if result[idx].confidence > 0.0
                     )
@@ -2388,9 +2396,16 @@ class GoogleTranslator(BaseTranslator):
                                         restored, placeholders
                                     )
 
+                                _meta = (
+                                    req.metadata
+                                    if isinstance(req.metadata, dict)
+                                    else {}
+                                )
+                                _orig = _meta.get("original_text", req.text)
+
                                 # Truncation check - çeviri orijinalin %30'undan kısa mı?
                                 # Bu, Google'ın metni kestiğini gösterir
-                                original_len = len(req.text)
+                                original_len = len(_orig)
                                 restored_len = len(restored)
                                 is_truncated = original_len > 20 and restored_len < (
                                     original_len * 0.3
@@ -2413,12 +2428,6 @@ class GoogleTranslator(BaseTranslator):
                                             "inflated" if is_inflated else "integrity"
                                         )
                                     )
-                                    _meta = (
-                                        req.metadata
-                                        if isinstance(req.metadata, dict)
-                                        else {}
-                                    )
-                                    _orig = _meta.get("original_text", req.text)
 
                                     if missing and not is_truncated and not is_inflated:
                                         # v3.5: Token tamamen silinmişse enjeksiyon dene
@@ -2505,8 +2514,13 @@ class GoogleTranslator(BaseTranslator):
                                 restored, placeholders
                             )
 
+                        _meta = (
+                            req.metadata if isinstance(req.metadata, dict) else {}
+                        )
+                        _orig = _meta.get("original_text", req.text)
+
                         # Truncation check
-                        original_len = len(req.text)
+                        original_len = len(_orig)
                         restored_len = len(restored)
                         is_truncated = original_len > 20 and restored_len < (
                             original_len * 0.3
@@ -2524,10 +2538,6 @@ class GoogleTranslator(BaseTranslator):
                                 if is_truncated
                                 else ("inflated" if is_inflated else "integrity")
                             )
-                            _meta = (
-                                req.metadata if isinstance(req.metadata, dict) else {}
-                            )
-                            _orig = _meta.get("original_text", req.text)
 
                             if missing and not is_truncated and not is_inflated:
                                 # v3.5: Token tamamen silinmişse enjeksiyon dene

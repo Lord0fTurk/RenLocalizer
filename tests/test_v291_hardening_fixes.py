@@ -47,7 +47,6 @@ def test_settings_save_preserves_deepseek_and_advanced_fields(tmp_path: Path):
     cfg.translation_settings.selected_engine = "deepseek"
     cfg.translation_settings.activate_language_on_launch = False
     cfg.translation_settings.translate_character_names = True
-    cfg.translation_settings.enable_stateful_lexer = True
     cfg.translation_settings.ai_model_profile = "hy_mt2"
     cfg.translation_settings.ai_batch_format = "json"
     cfg.translation_settings.ai_scene_batch_size = 25
@@ -62,7 +61,6 @@ def test_settings_save_preserves_deepseek_and_advanced_fields(tmp_path: Path):
     assert ts.selected_engine == "deepseek"
     assert ts.activate_language_on_launch is False
     assert ts.translate_character_names is True
-    assert ts.enable_stateful_lexer is True
     assert ts.ai_model_profile == "hy_mt2"
     assert ts.ai_batch_format == "json"
     assert ts.ai_scene_batch_size == 25

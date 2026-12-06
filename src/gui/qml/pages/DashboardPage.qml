@@ -261,7 +261,7 @@ Item {
                         Label {
                             visible: !pageDashboard.hasProject
                             Layout.fillWidth: true
-                            text: appBackend.uiTrigger, appBackend.getTextWithDefault("dash_drop_hint", "Drop the game folder or its .exe here, or paste the path")
+                            text: appBackend.uiTrigger, appBackend.getTextWithDefault("dash_drop_hint", "Drop the game folder, its .exe, or a tl/<lang> folder here, or paste the path")
                             color: Theme.txt2; font.pixelSize: 13; wrapMode: Text.WordWrap
                         }
 
@@ -389,6 +389,16 @@ Item {
                             }
                         }
 
+                        Label {
+                            Layout.fillWidth: true
+                            font.pixelSize: 12
+                            wrapMode: Text.WordWrap
+                            color: (pageDashboard.info && pageDashboard.info.tl_mode) ? Theme.accent : Theme.txtDim
+                            text: appBackend.uiTrigger, (pageDashboard.info && pageDashboard.info.tl_mode)
+                                ? appBackend.getTextWithDefault("dash_tl_mode_active", "TL Mode active — skips the game parser and translates only empty entries in this tl/<lang> folder.")
+                                : appBackend.getTextWithDefault("dash_tl_hint", "Tip: Select a game/tl/<lang> folder directly to translate existing tl files without parsing the whole game.")
+                        }
+
                         // Facts about the selected game.
                         Flow {
                             id: factsFlow
@@ -402,8 +412,6 @@ Item {
                                 if (i.rpy) out.push([".rpy", String(i.rpy)])
                                 if (i.rpyc) out.push([".rpyc", String(i.rpyc)])
                                 if (i.rpa) out.push([".rpa", String(i.rpa)])
-                                if (i.tl_languages && i.tl_languages.length)
-                                    out.push([appBackend.getTextWithDefault("project_existing_translations", "Existing translations"), i.tl_languages.join(", ")])
                                 return out
                             }
                             Repeater {
@@ -413,6 +421,24 @@ Item {
                                     Label { text: modelData[0]; color: Theme.txtDim; font.pixelSize: 12 }
                                     Label { text: modelData[1]; color: Theme.txt2; font.pixelSize: 12 }
                                 }
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+                            visible: pageDashboard.hasProject && !pageDashboard.info.tl_mode
+                                     && !!pageDashboard.info.tl_languages && pageDashboard.info.tl_languages.length > 0
+                            Label {
+                                text: appBackend.uiTrigger, appBackend.getTextWithDefault("project_existing_translations", "Existing translations")
+                                color: Theme.txtDim; font.pixelSize: 12
+                                Layout.alignment: Qt.AlignTop
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                color: Theme.txt2; font.pixelSize: 12
+                                text: (pageDashboard.info && pageDashboard.info.tl_languages) ? pageDashboard.info.tl_languages.join(", ") : ""
                             }
                         }
 
@@ -487,7 +513,8 @@ Item {
                                 ComboBox {
                                     id: sourceLangCombo
                                     implicitHeight: pageDashboard.wide ? 48 : 34; implicitWidth: contentItem.implicitWidth; padding: 0
-                                    model: appBackend.getSourceLanguages()
+                                    model: appBackend.uiTrigger, appBackend.getSourceLanguages()
+                                    onModelChanged: syncSourceLanguage()
                                     textRole: "name"; valueRole: "code"
                                     function syncSourceLanguage() {
                                         var src = appBackend.getSourceLanguage() || "auto"
@@ -1363,6 +1390,7 @@ Item {
                                     Repeater {
                                         model: [
                                             { mode: "native", key: "mode_native_btn", fallback: "Native TLID" },
+                                            { mode: "hybrid", key: "mode_hybrid_btn", fallback: "Hybrid" },
                                             { mode: "strings", key: "mode_strings_btn", fallback: "Standard (strings.json)" }
                                         ]
                                         delegate: Button {
@@ -1396,8 +1424,65 @@ Item {
                                 wrapMode: Text.WordWrap
                                 color: Theme.txt2; font.pixelSize: 12
                                 text: appBackend.uiTrigger, appBackend.outputMode === "native"
-                                    ? appBackend.getTextWithDefault("output_mode_hint", "If part of the game's interface stays untranslated, switch to Standard and translate again.")
-                                    : appBackend.getTextWithDefault("desc_strings_mode", "")
+                                    ? appBackend.getTextWithDefault("output_mode_hint", "Fastest native mode. If interface or quest texts stay untranslated, try Hybrid first.")
+                                    : (appBackend.outputMode === "hybrid"
+                                        ? appBackend.getTextWithDefault("desc_hybrid_mode", "Native TLID for dialogues + lightweight strings.json for Python/UI text only. Fast with full coverage.")
+                                        : appBackend.getTextWithDefault("desc_strings_mode", ""))
+                            }
+                        }
+                    }
+
+                    // ── Engine UI ────────────────────────────────────────
+                    FieldRow {
+                        label: appBackend.uiTrigger, appBackend.getTextWithDefault("dash_engine_ui", "Engine UI")
+                        enabled: !isTranslating
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 14
+                            Rectangle {
+                                implicitWidth: engineUiRow.implicitWidth + 6; implicitHeight: 36
+                                radius: 6; color: Theme.input
+                                border.color: Theme.borderControl; border.width: 1
+                                Layout.alignment: Qt.AlignTop
+                                Row {
+                                    id: engineUiRow
+                                    anchors.centerIn: parent
+                                    Repeater {
+                                        model: [
+                                            { value: false, key: "dash_engine_ui_off", fallback: "Off" },
+                                            { value: true,  key: "dash_engine_ui_on",  fallback: "On" }
+                                        ]
+                                        delegate: Button {
+                                            id: engineUiButton
+                                            readonly property bool active: appBackend.scanEngineCommon === modelData.value
+                                            implicitHeight: 30
+                                            topInset: 0; bottomInset: 0; leftInset: 0; rightInset: 0
+                                            leftPadding: 14; rightPadding: 14; topPadding: 0; bottomPadding: 0
+                                            text: appBackend.uiTrigger, appBackend.getTextWithDefault(modelData.key, modelData.fallback)
+                                            onClicked: appBackend.scanEngineCommon = modelData.value
+                                            background: Rectangle {
+                                                radius: 5
+                                                color: engineUiButton.active ? Theme.cardHover : "transparent"
+                                                border.color: engineUiButton.visualFocus ? Theme.accent : "transparent"
+                                                border.width: 1
+                                            }
+                                            contentItem: Label {
+                                                text: engineUiButton.text
+                                                color: engineUiButton.active ? Theme.txt : Theme.txt2
+                                                font.pixelSize: 13
+                                                font.weight: engineUiButton.active ? Font.DemiBold : Font.Normal
+                                                horizontalAlignment: Text.AlignHCenter
+                                                verticalAlignment: Text.AlignVCenter
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                color: Theme.txt2; font.pixelSize: 12
+                                text: appBackend.uiTrigger, appBackend.getTextWithDefault("dash_engine_ui_hint", "Also translate Ren'Py system prompts (renpy/common).")
                             }
                         }
                     }
@@ -1553,6 +1638,15 @@ Item {
                     RunButton { Layout.topMargin: 24; Layout.fillWidth: true }
 
                     QuietButton {
+                        visible: !isTranslating && pageDashboard.hasPath && appBackend.hasExistingTranslation
+                        Layout.topMargin: 10; Layout.fillWidth: true
+                        implicitHeight: 38
+                        glyph: Icons.refreshCw
+                        text: appBackend.uiTrigger, appBackend.getTextWithDefault("dash_retranslate_scratch", "Retranslate from scratch")
+                        onClicked: fromScratchDialog.open()
+                    }
+
+                    QuietButton {
                         visible: pageDashboard.finished
                         Layout.topMargin: 10; Layout.fillWidth: true
                         implicitHeight: 40
@@ -1614,6 +1708,66 @@ Item {
                     }
                 }
             }
+        }
+    }
+
+    Dialog {
+        id: fromScratchDialog
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        width: Math.min(440, parent ? parent.width - 48 : 440)
+        padding: 22
+        title: appBackend.uiTrigger, appBackend.getTextWithDefault("dash_retranslate_scratch_title", "Retranslate from scratch?")
+        background: Rectangle {
+            radius: 10
+            color: Theme.bg
+            border.color: Theme.borderControl
+            border.width: 1
+        }
+        header: Label {
+            text: fromScratchDialog.title
+            color: Theme.txt
+            font.pixelSize: 16
+            font.weight: Font.DemiBold
+            leftPadding: 22; rightPadding: 22; topPadding: 20; bottomPadding: 4
+        }
+        contentItem: Label {
+            text: appBackend.uiTrigger, appBackend.getTextWithDefault(
+                "dash_retranslate_scratch_body",
+                "This will back up the existing translation, bypass the cache and External TM, and retranslate every line using the currently selected engine and model.\n\nIf you cancel or an error occurs, the previous playable translation will be restored automatically."
+            )
+            color: Theme.txt2
+            font.pixelSize: 13
+            wrapMode: Text.WordWrap
+        }
+        footer: RowLayout {
+            spacing: 10
+            Item { Layout.fillWidth: true }
+            QuietButton {
+                implicitHeight: 36
+                text: appBackend.uiTrigger, appBackend.getTextWithDefault("btn_cancel", "Cancel")
+                onClicked: fromScratchDialog.close()
+            }
+            Button {
+                implicitHeight: 36
+                leftPadding: 16; rightPadding: 16
+                text: appBackend.uiTrigger, appBackend.getTextWithDefault("dash_retranslate_scratch_confirm", "Retranslate")
+                onClicked: {
+                    fromScratchDialog.close()
+                    appBackend.startTranslationFromScratch()
+                }
+                background: Rectangle {
+                    radius: 7
+                    color: parent.hovered ? Theme.accentHover : Theme.accent
+                }
+                contentItem: Label {
+                    text: parent.text
+                    color: Theme.textOnAccent
+                    font.pixelSize: 13; font.weight: Font.DemiBold
+                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                }
+            }
+            Item { width: 12 }
         }
     }
 }

@@ -13,6 +13,8 @@ import pickle
 import zlib
 import hashlib
 import logging
+import os
+import tempfile
 from pathlib import Path
 from typing import Dict, Tuple, Optional, BinaryIO
 
@@ -216,7 +218,7 @@ class RPAParser:
             if index is None:
                 self.logger.error(f"Failed to decompress or parse RPA index at offset {offset:#x}")
                 return False
-            return self._extract_files(f, index, output_dir, key)
+            return self._extract_files(f, index, output_dir, key, data_end=offset)
         except Exception as e:
             self.logger.error(f"RPA-3.0 extraction error: {e}")
             return False
@@ -245,7 +247,7 @@ class RPAParser:
             except Exception:
                 f.seek(offset)
                 index = _safe_loads_rpa_index(f.read())
-            return self._extract_files(f, index, output_dir, key=0)
+            return self._extract_files(f, index, output_dir, key=0, data_end=offset)
         except Exception as e:
             self.logger.error(f"RPA-2.0 extraction error: {e}")
             return False
@@ -263,7 +265,7 @@ class RPAParser:
             return False
         return self._extract_rpa2_parsed(f, offset, output_dir)
     
-    def _extract_files(self, f: BinaryIO, index: Dict, output_dir: Path, key: int = 0) -> bool:
+    def _extract_files(self, f: BinaryIO, index: Dict, output_dir: Path, key: int = 0, *, data_end: int) -> bool:
         """Extract files from index to output directory."""
         output_dir.mkdir(parents=True, exist_ok=True)
         
@@ -277,9 +279,9 @@ class RPAParser:
                     filename = filename.decode('utf-8')
                 
                 # Get file info - format: [(offset, length, prefix), ...]
-                if not data_list:
-                    continue
-                
+                if len(data_list) != 1:
+                    raise ValueError("Expected one data record per file")
+
                 file_data = data_list[0]
                 
                 if len(file_data) >= 2:
@@ -287,8 +289,8 @@ class RPAParser:
                     length = file_data[1] ^ key
                     prefix = file_data[2] if len(file_data) > 2 else b''
                 else:
-                    continue
-                
+                    raise ValueError("Incomplete file record")
+
                 # Handle prefix (may be bytes or string)
                 if isinstance(prefix, str):
                     prefix = prefix.encode('latin-1')
@@ -311,10 +313,21 @@ class RPAParser:
                     self.logger.warning(f"Skipping malformed RPA entry (prefix longer than length): {filename}")
                     errors += 1
                     continue
-                content = prefix + f.read(read_len)
-                
-                with open(out_path, 'wb') as out_f:
-                    out_f.write(content)
+                if offset + read_len > data_end:
+                    raise ValueError("File data extends past the archive body")
+                content = f.read(read_len)
+                if len(content) != read_len:
+                    raise OSError("Unexpected end of archive")
+
+                temporary = tempfile.NamedTemporaryFile(dir=out_path.parent, suffix=".tmp", delete=False)
+                temp_path = Path(temporary.name)
+                try:
+                    with temporary:
+                        temporary.write(prefix)
+                        temporary.write(content)
+                    os.replace(temp_path, out_path)
+                finally:
+                    temp_path.unlink(missing_ok=True)
                 
                 extracted += 1
                 
@@ -323,7 +336,7 @@ class RPAParser:
                 errors += 1
         
         self.logger.info(f"Extracted {extracted} files ({errors} errors)")
-        return extracted > 0
+        return extracted > 0 and errors == 0
 
 
 # Convenience function

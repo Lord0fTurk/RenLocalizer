@@ -5,6 +5,7 @@ Ren'Py oyunları için güçlü, tek pencereli çeviri aracı.
 Google Translate ve yapay zeka motorlarıyla otomatik çeviri sunar.
 """
 
+import logging
 import os
 import sys
 import warnings
@@ -14,6 +15,12 @@ import stat
 import faulthandler
 from pathlib import Path
 from types import TracebackType
+
+# Fast-path: staged self-update helper mode (must run before Qt/crash-log init).
+if "--apply-update" in sys.argv:
+    from src.utils.updater.apply import run_apply_helper_cli
+
+    sys.exit(run_apply_helper_cli(sys.argv[1:]))
 
 # Enable native crash fault handler to capture C/C++ access violations.
 # The install dir may be read-only for standard users (Program Files), and a
@@ -235,6 +242,32 @@ def _setup_qt_env() -> None:
 
 
 # ── Ana fonksiyon ─────────────────────────────────────────────────────────
+def _update_blocks_startup(install_path: Path, logger: logging.Logger) -> bool:
+    from src.utils.updater.state import HEALTH_TOKEN_ENV, check_boot_health_on_startup, update_is_active
+
+    state = check_boot_health_on_startup(install_path)
+    if (update_is_active(state) and state.status != "prepared"
+            and os.environ.get(HEALTH_TOKEN_ENV) != state.transaction_id):
+        logger.warning("Update confirmation is pending. Recovery backup: %s", state.backup_dir)
+        return True
+    return False
+
+
+def _main_with_linux_runtime_lock() -> int:
+    from src.utils.updater.state import linux_runtime_lock
+    from src.utils.updater.target import resolve_update_target
+
+    target = resolve_update_target()
+    if target.kind != "linux_targz" or not target.can_auto_update:
+        return main()
+    try:
+        with linux_runtime_lock(target.install_path):
+            return main()
+    except TimeoutError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+
+
 def main() -> int:
     print("=" * 60)
     print(f"RenLocalizer ({VERSION}) Starting...")
@@ -256,6 +289,12 @@ def main() -> int:
 
     logger = setup_logger()
     logger.info("RenLocalizer starting, version: %s", VERSION)
+    if getattr(sys, "frozen", False):
+        from src.utils.updater.target import DIRECTORY_PACKAGES, resolve_update_target
+
+        update_target = resolve_update_target()
+        if update_target.kind in DIRECTORY_PACKAGES and _update_blocks_startup(update_target.install_path, logger):
+            return 1
     ensure_executable_permissions(WORK_DIR, logger)
 
     # Manual escape hatch for machines where even the automatic chain fails
@@ -450,6 +489,17 @@ def main() -> int:
         if hasattr(root_window, "sceneGraphError"):
             root_window.sceneGraphError.connect(_on_scene_graph_error)
 
+        first_frame_seen = False
+
+        def _confirm_update_after_first_frame() -> None:
+            nonlocal first_frame_seen
+            if first_frame_seen:
+                return
+            first_frame_seen = True
+            root_window.frameSwapped.disconnect(_confirm_update_after_first_frame)
+            QTimer.singleShot(750, lambda: None if graphics_failed[0] else backend.notifyStartupUpdateHealth())
+
+        root_window.frameSwapped.connect(_confirm_update_after_first_frame, Qt.ConnectionType.QueuedConnection)
         root_window.show()
         app.processEvents()
         splash.close()
@@ -561,6 +611,8 @@ if __name__ == "__main__":
     import multiprocessing
     multiprocessing.freeze_support()
     try:
+        if sys.platform.startswith("linux") and getattr(sys, "frozen", False):
+            sys.exit(_main_with_linux_runtime_lock())
         sys.exit(main())
     except KeyboardInterrupt:
         print("\n[INFO] RenLocalizer application terminated by user (Ctrl+C).")

@@ -162,7 +162,7 @@ class UnrpaAdapter:
             game_dir: The 'game' directory of the Ren'Py project.
             
         Returns:
-            bool: True if at least one RPA was extracted or none found.
+            bool: True if every archive was fully extracted or none were found.
         """
         if not game_dir.exists():
             self.logger.error(f"Game directory not found: {game_dir}")
@@ -194,8 +194,10 @@ class UnrpaAdapter:
                     self.logger.info(f"Deleted original archive {rpa_file.name} to save space.")
                 except OSError as e:
                     self.logger.warning(f"Could not delete {rpa_file}: {e}")
+            else:
+                self.logger.warning("Extraction incomplete; original archive kept: %s", rpa_file)
 
         self.logger.info(f"Extraction complete: {success_count}/{len(rpa_files)} archives")
-        return success_count > 0
+        return success_count == len(rpa_files)
 
 

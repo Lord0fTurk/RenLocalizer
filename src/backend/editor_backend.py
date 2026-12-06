@@ -67,6 +67,7 @@ class EditorBackend(QObject):
         self._status = "all"
         self._pending_focus_query: Optional[str] = None
         self._pending_focus_file: Optional[str] = None
+        self._pending_focus_exact = False
         self._page = 1
         self._total = 0
         self._rows: List[Dict[str, Any]] = []
@@ -97,7 +98,11 @@ class EditorBackend(QObject):
             except Exception as exc:  # reported in _on_work_done
                 self.logger.exception("[Editor] background job failed")
                 result = exc
-            self._workDone.emit(done, result)
+            try:
+                self._workDone.emit(done, result)
+            except RuntimeError:
+                # EditorBackend QObject may already be destroyed during shutdown/tests.
+                self.logger.debug("[Editor] skipping signal emit after QObject deletion")
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -310,14 +315,14 @@ class EditorBackend(QObject):
                 f = self._pending_focus_file or ""
                 self._pending_focus_query = None
                 self._pending_focus_file = None
-                self._apply_focus(q, f)
+                self._apply_focus(q, f, self._pending_focus_exact)
             else:
                 self._refresh_page()
             self.notify.emit("info", self._t("editor_loaded", "{count} lines loaded.", count=len(loaded.rows)))
 
         self._run(lambda: load_language(game_dir, language), done)
 
-    def _apply_focus(self, search_query: str, file_rel: str) -> None:
+    def _apply_focus(self, search_query: str, file_rel: str, exact: bool = False) -> None:
         self._kind = "all"
         self._status = "all"
         files = self.store.files() if self._loaded else []
@@ -325,20 +330,28 @@ class EditorBackend(QObject):
         self._search = (search_query or "").strip()
         self._page = 1
         self._refresh_page()
-        if self._rows:
+        if exact:
+            match = next((row for row in self._rows if row["original"].strip() == self._search), None)
+            self._select(match["id"] if match else -1)
+            if match is None:
+                self.notify.emit("info", self._t(
+                    "editor_runtime_no_match", "No exact line exists in the current translation files."))
+        elif self._rows:
             self._select(self._rows[0]["id"])
 
     @pyqtSlot(str, str, str)
-    def focusEntry(self, language: str, search_query: str = "", file_rel: str = "") -> None:
+    @pyqtSlot(str, str, str, bool)
+    def focusEntry(self, language: str, search_query: str = "", file_rel: str = "", exact: bool = False) -> None:
         """Open *language* in the editor, filter by *file_rel*/*search_query*, and select the first match."""
         game_dir = self.app._tool_game_dir() or ""
-        if not game_dir or not language:
+        if not game_dir or not language or self._busy:
             return
         if self._loaded is not None and game_dir == self._game_dir and language == self._language:
-            self._apply_focus(search_query, file_rel)
+            self._apply_focus(search_query, file_rel, exact)
             return
         self._pending_focus_query = search_query or ""
         self._pending_focus_file = file_rel or ""
+        self._pending_focus_exact = exact
         self.loadLanguage(language)
 
     @pyqtSlot()

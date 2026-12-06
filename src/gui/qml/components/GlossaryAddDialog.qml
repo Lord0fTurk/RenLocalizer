@@ -6,7 +6,7 @@ import QtQuick.Layouts
 
 Dialog {
     id: addGlossaryDialog
-    anchors.centerIn: parent
+    anchors.centerIn: Overlay.overlay
     width: Math.min(460, parent ? parent.width * 0.85 : 460)
     padding: 0
     header: null
@@ -14,6 +14,15 @@ Dialog {
     modal: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     standardButtons: Dialog.NoButton
+
+    function openEmpty() {
+        addGlossarySource.text = ""
+        addGlossaryTarget.text = ""
+        addGlossaryDialog.open()
+        addGlossarySource.forceActiveFocus()
+    }
+
+    onOpened: addGlossarySource.forceActiveFocus()
 
 
     function cleanTitle(str) {

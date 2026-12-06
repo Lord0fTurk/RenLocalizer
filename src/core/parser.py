@@ -22,7 +22,10 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
 
 from src.utils.encoding import read_text_safely
 from src.core.constants import is_renlocalizer_generated_script
-from src.core.output_formatter import LEGIT_SCRIPT_RANGES
+from src.core.output_formatter import is_wrapped_heading
+from src.core.parser_rules import PARSER_RULES
+from src.core.literal_usage import UsageIndex, scan_rpy_text
+from src.core.text_filter import ParserView, matching_rules, run_rules
 import configparser
 import yaml
 from src.core.deep_extraction import (
@@ -108,32 +111,6 @@ class ContextNode:
     child_indent: int = -1
 
 
-#: Escaped brackets/braces (\[ \] \{ \}) render as decoration around the words;
-#: dropping them leaves the sentence the heuristics should actually judge.
-_RENPY_ESCAPED_MARKUP_RE = re.compile(r'\\[\[\]{}]')
-#: Other Ren'Py escapes (\" \' \\) render as the character itself.
-_RENPY_ESCAPED_LITERAL_RE = re.compile(r'\\(["\'\\])')
-#: "menu name:" / "menu .local:" / "menu name(args):" — a named menu, which
-#: Ren'Py turns into a label (unlike "menu:" or 'menu "caption":').
-_URL_RE = re.compile(r'https?://|\bwww\.[a-z0-9-]+\.[a-z]{2,}', re.IGNORECASE)
-#: A sentence token that is a path: two+ separators, or one plus a file extension.
-_PATH_TOKEN_RE = re.compile(r'(?:^|\s)[\w.\-]+(?:[\\/][\w.\-]+){2,}(?=\s|$)|(?:^|\s)[\w.\-]+[\\/][\w.\-]+\.[a-z0-9]{1,5}(?=\s|[.,!?]?$)', re.IGNORECASE)
-
-
-def _looks_like_path_or_url(text: str) -> bool:
-    """URL or file path — but not dialogue like "and/or", "24/7" or "Awww...".
-
-    The old check rejected any line containing "/", "\\" or "www.", which
-    silently dropped such dialogue from translation.
-    """
-    if not text:
-        return False
-    if _URL_RE.search(text):
-        return True
-    stripped = text.strip()
-    if ' ' not in stripped:
-        return '/' in stripped or '\\' in stripped
-    return bool(_PATH_TOKEN_RE.search(stripped))
 
 
 _WS_RUN_RE = re.compile(r'\s+')
@@ -154,12 +131,6 @@ _CHARACTER_NAME_ARG_RE = re.compile(
 )
 _PLAIN_NAME_RE = re.compile(r"^[^\W\d_][\w'\- .]{1,38}$", re.UNICODE)
 
-
-# name = value / obj.attr += 1 / data['k'] = x: an assignment, not prose.
-_ASSIGNMENT_SHAPE_RE = re.compile(r"^\$?\s*[A-Za-z_][\w.]*(?:\[[^\]]*\])*\s*(?:(?:[-+*/%]|//)?=(?!=)|[=!<>]=)")
-
-# *Knock* *Knock*: emphasis around a word (not multiplication or globs).
-_ASTERISK_EMPHASIS_RE = re.compile(r'\*([^\s*][^*]*?[^\s*]|[^\s*])\*')
 
 # Cheap pre-check before scanning a file for _(), __(), ___() or _p().
 _MARKER_CALL_HINT_RE = re.compile(r'\b(?:_{1,3}|_p)\s*\(')
@@ -223,6 +194,37 @@ def say_tail_of(line: str) -> str:
     return (" nointeract" if nointeract else "") + (f" with {with_expr}" if with_expr else "")
 
 
+_SAY_ATTR_TOKEN_RE = re.compile(r"^(@|-?[A-Za-z_][A-Za-z0-9_]*)$")
+_SAY_ATTR_SKIP_WORDS = frozenset({"if", "with", "nointeract", "as", "at", "behind", "onlayer", "zorder"})
+
+
+def say_attrs_of(line: str, character: str) -> str:
+    """Return leading-space-prefixed image attributes between *character* and the dialogue string.
+
+    Matches ``rpyc_reader.py`` format (e.g. ``'MC shysmile "Hi"'`` -> ``' shysmile'``,
+    ``'MC happy @ blush "Hi"'`` -> ``' happy @ blush'``) so native TLID hashes and
+    translated dialogue lines keep Ren'Py's exact say attributes.
+    """
+    if not line or not character or character[0] in "\"'":
+        return ""
+    stripped = line.lstrip()
+    match = re.match(rf"^{re.escape(character)}\s+(.+)", stripped)
+    if not match:
+        return ""
+    rest = match.group(1)
+    quote_positions = [pos for pos in (rest.find('"'), rest.find("'")) if pos >= 0]
+    if not quote_positions:
+        return ""
+    between = rest[:min(quote_positions)].strip()
+    if not between:
+        return ""
+    tokens = between.split()
+    for tok in tokens:
+        if tok.lower() in _SAY_ATTR_SKIP_WORDS or not _SAY_ATTR_TOKEN_RE.match(tok):
+            return ""
+    return "".join(f" {tok}" for tok in tokens)
+
+
 def collect_character_display_names(game_dir: Union[str, Path]) -> Set[str]:
     """Display names from Character("...") definitions in the game's .rpy files.
 
@@ -261,8 +263,17 @@ def _in_stable_order(paths):
     """
     return sorted(paths, key=lambda p: (Path(p).as_posix().casefold(), Path(p).as_posix()))
 
+# reject_reason() memo: texts up to this many characters, at most this many entries (then it restarts).
+_REJECT_CACHE_MAX_TEXT = 512
+_REJECT_CACHE_MAX_ENTRIES = 50000
+
+
 class RenPyParser:
     def __init__(self, config_manager=None):
+        self.rule_hits: Dict[str, int] = {}  # how often each filter rule rejected a text
+        self._reject_cache: Dict[str, Optional[str]] = {}  # text -> reject_reason (see there)
+        self._usage_index: Optional[UsageIndex] = None  # filled by extract_text_entries during extract_combined
+        self.last_usage_report: Dict[str, Any] = {}  # what the usage policy dropped in the last extract_combined
         self.logger = logging.getLogger(__name__)
         # Backwards-compatible aliases: some callers expect `config` while
         # others (newer code) reference `config_manager`. Keep both.
@@ -720,10 +731,10 @@ class RenPyParser:
         self.menu_def_re = re.compile(r'^menu\s*(?:"([^\"]*)"|\'([^\']*)\')?:')
         self.screen_def_re = re.compile(r'^screen\s+([A-Za-z_]\w*)')
         self.python_block_re = re.compile(r'^(?:init(?:\s+[-+]?\d+)?\s+)?python\b.*:')
-        # Label definition (ensure present for tests; allows local labels starting with '.')
-        self.label_def_re = re.compile(r'^label\s+(\.?[A-Za-z_][\w\.]*)\s*(?!hide):')
+        # Label definition (ensure present for tests; allows local labels starting with '.' and optional params)
+        self.label_def_re = re.compile(r'^label\s+(\.?[A-Za-z_][\w\.]*)\s*(?:\([^)]*\))?\s*(?!hide\b):')
         # Hidden label definition (label xxx hide:) - these should be skipped
-        self.hidden_label_re = re.compile(r'^label\s+\.?[A-Za-z_][\w\.]*\s+hide\s*:')
+        self.hidden_label_re = re.compile(r'^label\s+\.?[A-Za-z_][\w\.]*\s*(?:\([^)]*\))?\s+hide\s*:')
         # Call statement with 'from <label>' return label
         self.call_from_re = re.compile(r'^call\s+(?!screen\b)[^#\n]+?\bfrom\s+(\.?[A-Za-z_]\w*)')
         # -------------------------------------------------------------------------
@@ -1141,6 +1152,8 @@ class RenPyParser:
         seen_texts = set()
         # Prepare full content for token/lexer or pyparsing passes
         content = '\n'.join(lines)
+        if self._usage_index is not None:
+            scan_rpy_text(content, self._usage_index)  # where else is each string used?
 
         # 1. Pyparsing grammar ile ana extraction (tüm dosya)
         try:
@@ -1198,98 +1211,6 @@ class RenPyParser:
                         seen_texts.add(key)
         except Exception as e:
             self.logger.warning(f"Pyparsing ana extraction başarısız: {e}")
-
-        # 1b. Lightweight lexer-based extraction (TokenStream iterator)
-        try:
-            from src.core.renpy_lexer import TokenStream
-            stream = TokenStream(content, file_path=str(file_path))
-            for token in stream:
-                if token.type not in ("STRING", "TRIPLE_STRING"):
-                    continue
-                ctx = token.context_path or []
-                if isinstance(ctx, str):
-                    ctx = [ctx]
-                text_value = token.text or ''
-                if not self.is_meaningful_text(text_value):
-                    continue
-                
-                # V2.7.2: Deep Variable Analysis for TokenStream entries
-                ctx_line = token.context_line
-                if ctx_line and ('define ' in ctx_line or 'default ' in ctx_line):
-                    m_var = re.match(r'^\s*(?:define|default)\s+(?P<var_name>[a-zA-Z0-9_.]+)\s*=', ctx_line)
-                    if m_var:
-                        if not self._is_deep_feature_enabled('deep_extraction_bare_defines'):
-                            continue  # Feature disabled → skip bare define/default strings
-                        var_name = m_var.group('var_name')
-                        if not self._deep_var_analyzer.is_likely_translatable(var_name):
-                            continue
-                raw_txt = token.raw_text
-                canonical = raw_txt or text_value
-                canonical = canonical.replace('\r\n', '\n').replace('\r', '\n')
-                if raw_txt:
-                    canonical = self._safe_unescape(canonical)
-                is_dialogue = bool(token.character) or (token.text_type in ('dialogue', 'narration', 'extend', 'bubble_dialogue', 'nvl_dialogue'))
-                key = (canonical, token.character or '', tuple(ctx), token.line_number or 0 if is_dialogue else 0)
-                if key not in seen_texts:
-                    entry = self._record_entry(
-                        text=token.text,
-                        raw_text=token.raw_text,
-                        line_number=token.line_number or 0,
-                        context_line=token.context_line,
-                        text_type=token.text_type,
-                        context_path=list(ctx),
-                        character=token.character or '',
-                        file_path=str(file_path),
-                    )
-                    if entry:
-                        entries.append(entry)
-                        seen_texts.add(key)
-        except Exception as e:
-            self.logger.debug(f"TokenStream extraction unavailable or failed: {e}")
-
-        # 1c. Stateful Lexer extraction (when enable_stateful_lexer=True)
-        if self.config and hasattr(self.config, 'translation_settings') and getattr(self.config.translation_settings, 'enable_stateful_lexer', False):
-            try:
-                from src.core.renpy_lexer import RenPyLexer
-                lexer = RenPyLexer()
-                lexer_tokens = lexer.tokenize(content, file_path=str(file_path))
-                for token in lexer_tokens:
-                    text_value = token.text or ''
-                    if not self.is_meaningful_text(text_value):
-                        continue
-                    ctx_line = token.raw_line or ''
-                    if ctx_line and ('define ' in ctx_line or 'default ' in ctx_line):
-                        m_var = re.match(r'^\s*(?:define|default)\s+(?P<var_name>[a-zA-Z0-9_.]+)\s*=', ctx_line)
-                        if m_var:
-                            if not self._is_deep_feature_enabled('deep_extraction_bare_defines'):
-                                continue  # Feature disabled → skip bare define/default strings
-                            var_name = m_var.group('var_name')
-                            if not self._deep_var_analyzer.is_likely_translatable(var_name):
-                                continue
-                    ctx = token.context_path or []
-                    character = (token.character or '').strip()
-                    if len(character) >= 2 and character[0] == character[-1] and character[0] in ('"', "'"):
-                        character = character[1:-1]
-                    canonical_text = self._safe_unescape(text_value)
-                    tok_type = token.text_type or 'dialogue'
-                    is_dialogue = bool(character) or (tok_type in ('dialogue', 'narration', 'extend', 'bubble_dialogue', 'nvl_dialogue'))
-                    key = (canonical_text, character, tuple(ctx), token.line_number or 0 if is_dialogue else 0)
-                    if key not in seen_texts:
-                        entry = self._record_entry(
-                            text=text_value,
-                            raw_text=text_value,
-                            line_number=token.line_number or 0,
-                            context_line=token.raw_line,
-                            text_type=tok_type,
-                            context_path=list(ctx),
-                            character=character,
-                            file_path=str(file_path),
-                        )
-                        if entry:
-                            entries.append(entry)
-                            seen_texts.add(key)
-            except Exception as e:
-                self.logger.warning("StatefulLexer pass failed for %s (%s), continuing with standard passes", file_path, e)
 
         # 2. Regex ile context-aware extraction (UI, screen, python _() fonksiyonları)
         context_stack: List[ContextNode] = []
@@ -1451,6 +1372,10 @@ class RenPyParser:
                             say_tail = say_tail_of(stripped_line)
                             if say_tail:
                                 entry['say_tail'] = say_tail
+                            if character and not speaker_source:
+                                say_attrs = say_attrs_of(stripped_line, character)
+                                if say_attrs:
+                                    entry['say_attrs'] = say_attrs
                         entries.append(entry)
                         seen_texts.add(key)
                         log_line = f"{file_path}:{idx+1} [{text_type}] ctx={current_path} text={text}"
@@ -1857,8 +1782,80 @@ class RenPyParser:
         except Exception:
             self.logger.warning("Failed to process entry for text=%r", text)
 
+        self._demote_custom_statement_dialogue(lines, entries)
         self._merge_marked_strings(file_path, content, entries)
         return entries
+
+    # First words of statements Ren'Py itself defines. Anything else that opens a
+    # block is a creator-defined statement (e.g. `phone discussion "x":`).
+    _KNOWN_BLOCK_STATEMENTS = frozenset({
+        'label', 'menu', 'screen', 'python', 'init', 'translate', 'transform', 'style', 'image',
+        'layeredimage', 'show', 'scene', 'hide', 'camera', 'if', 'elif', 'else', 'while', 'for',
+        'with', 'block', 'parallel', 'choice', 'contains', 'on', 'function', 'time', 'event',
+        'animation', 'repeat', 'def', 'class', 'try', 'except', 'finally', 'match', 'case',
+        'define', 'default', 'play', 'queue', 'stop', 'window', 'nvl', 'pause', 'call', 'jump',
+        'return', 'rpy', 'testcase', 'lambda', 'async', 'await', 'global', 'nonlocal',
+    })
+    _BLOCK_HEADER_RE = re.compile(r'^([A-Za-z_]\w*)\b[^#]*:\s*(?:#.*)?$')
+    # Ancestors inside which nested headers are Python/screen/ATL syntax, not statements.
+    _OPAQUE_BLOCKS = frozenset({
+        'screen', 'python', 'init', 'transform', 'style', 'image', 'layeredimage', 'define',
+        'default', 'def', 'class', 'translate',
+    })
+
+    def _custom_statement_lines(self, lines: List[str]) -> set:
+        """1-based numbers of lines inside the body of a creator-defined statement."""
+        inside: set = set()
+        stack: List[Tuple[int, str]] = []  # (indent, 'custom' | 'known' | 'opaque')
+        for number, raw in enumerate(lines, start=1):
+            if not raw or raw.isspace():
+                continue
+            stripped = raw.strip()
+            if stripped.startswith('#'):
+                continue
+            indent = self._calculate_indent(raw)
+            while stack and indent <= stack[-1][0]:
+                stack.pop()
+            if any(kind == 'custom' for _, kind in stack):
+                inside.add(number)
+            header = self._BLOCK_HEADER_RE.match(stripped)
+            if not header:
+                continue
+            word = header.group(1)
+            if word in self._KNOWN_BLOCK_STATEMENTS:
+                kind = 'opaque' if word in self._OPAQUE_BLOCKS else 'known'
+            elif any(k == 'opaque' for _, k in stack):
+                kind = 'opaque'
+            else:
+                kind = 'custom'
+            stack.append((indent, kind))
+        return inside
+
+    def _demote_custom_statement_dialogue(self, lines: List[str], entries: List[Dict[str, Any]]) -> None:
+        """Lines of a creator-defined statement body are not Ren'Py say statements.
+
+        `phone discussion "x":` with `"mc" "text"` inside is parsed as dialogue,
+        but Ren'Py has no say node there, so a native `translate <id>` block never
+        matches and the line stays untranslated. Ren'Py's own translation table
+        lists such texts as plain strings; do the same.
+        """
+        try:
+            inside = self._custom_statement_lines(lines)
+        except Exception as exc:
+            self.logger.debug("Custom statement scan failed: %s", exc)
+            return
+        if not inside:
+            return
+        dialogue_types = ('dialogue', 'narration', 'extend', 'bubble_dialogue', 'nvl_dialogue')
+        for entry in entries:
+            if entry.get('line_number') not in inside:
+                continue
+            if not (entry.get('character') or entry.get('text_type') in dialogue_types):
+                continue
+            entry['character'] = ''
+            entry['text_type'] = 'string'
+            for key in ('speaker_source', 'menu_caption', 'say_tail', 'say_attrs'):
+                entry.pop(key, None)
 
     def _merge_marked_strings(self, file_path: Union[str, Path], content: str,
                               entries: List[Dict[str, Any]]) -> None:
@@ -3239,392 +3236,44 @@ class RenPyParser:
         return raw, unescaped
 
     def _is_wrapped_heading(self, text: str) -> bool:
-        """
-        v2.8.13: Detect wrapped section headings on single-token strings.
-
-        A wrapped heading repeats the SAME non-alphanumeric character two or
-        more times at both ends of the text, e.g. "---Drops---" or
-        "===TITLE===". Such strings are menu/section dividers, not lines a
-        player reads. Conservative: whitespace disqualifies, alphanumerics
-        and '.', '_', '[', '{' cannot be wrappers, and the wrapper run must
-        leave real content between both ends.
-        """
-        if len(text) < 5 or ' ' in text:
-            return False
-
-        first = text[0]
-        if first.isalnum() or first in '._[{ \t':
-            return False
-
-        lead = 0
-        for ch in text:
-            if ch != first:
-                break
-            lead += 1
-
-        tail = 0
-        for ch in reversed(text):
-            if ch != first:
-                break
-            tail += 1
-
-        return lead >= 2 and tail >= 2 and len(text) > lead + tail
+        return is_wrapped_heading(text)
 
     def is_meaningful_text(self, text: str) -> bool:
+        """True when `text` looks like something to translate (see `reject_reason`)."""
+        return self.reject_reason(text) is None
+
+    def reject_reason(self, text: str) -> Optional[str]:
         """
         Check if text is suitable for translation using heuristics and filters.
+        Returns the id of the rule that rejects it ("parse:<name>"), or None when the
+        text may be translated. The ids are stable: reports and tests refer to them.
+        The rules live in parser_rules.PARSER_RULES, one step per statement.
         """
-        # Optimization: Prevent regex engine freeze (ReDoS) on massive strings
-        if not text or len(text) > 4096:
-            return False
-
-        # Ren'Py writes a literal bracket/brace as an escape: the menu choice
-        # "\\[Sleep until the next morning\\]" is plain display text, not an
-        # interpolation. The heuristics below read markup, path and symbol
-        # syntax, so they must see the words it renders as — otherwise the
-        # backslash looks like a path separator, the brackets look like a
-        # variable, and the entry is dropped before it is ever translated
-        # (309 such menu choices in FunTanariZ 1.12 alone).
-        if "\\" in text:
-            text = _RENPY_ESCAPED_MARKUP_RE.sub("", text)
-            text = _RENPY_ESCAPED_LITERAL_RE.sub(r"\1", text)
-            if not text.strip():
-                return False
-        # The same label reaches us as "[[Sleep until the next morning]" once the
-        # extractor normalises \[ to Ren'Py's doubled form. Drop the escape marker
-        # so the heuristics below judge the words rather than mistaking the whole
-        # sentence for a [variable].
-        if "[[" in text or "{{" in text:
-            text = text.replace("[[", "").replace("{{", "")
-            if not text.strip():
-                return False
-        if self._is_standard_renpy_ui_text(text):
-            return True
-            
-        # Crash Prevention: Reject file paths, URLs, and asset names immediately
-        # Using structural markup stripping before fallback regex checks.
-        # Fast path: skip markup stripping if no markup characters present
-        if '{' in text or '[' in text:
-            _text_no_tags = self._strip_markup_structurally(text)
-            if not _text_no_tags:
-                _text_no_tags = re.sub(r'\{/?[^}]*\}', '', text) if '{' in text else text
-        else:
-            _text_no_tags = text
-        if _looks_like_path_or_url(_text_no_tags):
-            return False
-            
-        text_lower = text.lower().strip()
-            
-        # Extension Check (Case-insensitive)
-        if any(text_lower.endswith(ext) for ext in self.file_extensions):
-            return False
-
-        # v2.8.13: Skip wrapped section headings on single-token strings
-        # e.g. "---Drops---", "===TITLE===" — menu dividers, not dialogue
-        if self._is_wrapped_heading(text.strip()):
-            return False
-
-        # Allow single-character UI text that is explicitly translatable (e.g. _("<"), _(">"))
-        if len(text.strip()) < 2 and text.strip() not in '<>{}[]()^v↑↓←→':
-            return False
-        text_strip = text.strip()
-
-
-        # Skip generated translation/TL snippets or fragments from .tl/.rpy translation blocks
-        # e.g. lines starting with 'translate <lang>' or containing 'old'/'new' markers
-        if '\n' in text:
-            stripped = text.strip()
-            if not stripped:
-                return False
-            first_line = stripped.splitlines()[0].lower()
-            if first_line.startswith('translate '):
-                return False
-            tl_lower = text.lower()
-            if 'translate ' in tl_lower or 'generated by renlocalizer' in tl_lower:
-                return False
-            if re.search(r'(^|\n)\s*(old|new)\b', tl_lower):
-                return False
-        # Skip very short fragments that are only 'old'/'new' markers
-        if re.fullmatch(r"\s*(old|new)\s*", text_lower):
-            return False
-        
-        if text_lower in self.renpy_technical_terms:
-            return False
-            
-        # Reject audio commands wrapped in angle brackets (e.g., <silence 0.4>, <from 2.0>)
-        if re.match(r'^\s*<[a-zA-Z0-9_.\s]+>\s*$', text_strip):
-            return False
-
-        # Reject internal Ren'Py names (starting with _) or internal files (starting with 00)
-        if text_strip.startswith('_') and ' ' not in text_strip:
-            return False
-        if text_strip.startswith('00') and not any(ch.isalpha() for ch in text_strip[:5]):
-            return False
-
-        if self.technical_id_re.match(text_strip):
-            return False
-
-        # FIX v2.6.6: Improved placeholder detection
-        # Old pattern rejected even non-technical text in brackets like "[Привет]"
-        # New logic: Only reject technical placeholders, not user text
-        if re.fullmatch(r"%s", text) or re.fullmatch(r"%\([^)]+\)[sdif]", text):
-            # These are definitely Python format strings - reject them
-            return False
-        
-        # For bracketed content, check if it's a technical placeholder
-        bracket_match = re.fullmatch(r"\s*\[([^\]]+)\]\s*", text)
-        if bracket_match:
-            inner = bracket_match.group(1).strip()
-            # ALWAYS reject if contains technical markers
-            if any(c in inner for c in '._=' ) or any(c.isdigit() for c in inner):
-                return False  # It's a technical placeholder
-            # Several plain words cannot be a Ren'Py interpolation: a variable
-            # name holds no spaces, and an expression would carry an operator or
-            # a call. Menu labels written as "\[Sleep until the next morning\]"
-            # reach us unescaped and land here, so treating multi-word content as
-            # technical silently dropped every one of them (309 in FunTanariZ
-            # 1.12 alone). Expressions keep being rejected by the marker check
-            # above plus the operator check here.
-            if len(inner.split()) > 1:
-                if any(c in inner for c in '+*/%(),<>|&'):
-                    return False  # looks like an expression, e.g. [a + b]
-                return True  # a phrase the player reads
-            # Single word: only reject if it looks like English variable/keyword
-            # (not Cyrillic, CJK, or other user language text)
-            if not re.search(r'[а-яА-ЯёЁ\u4e00-\u9fff\u3040-\u30ff\u0600-\u06ff]', inner):
-                # No non-Latin script detected - likely technical English placeholder
-                # Examples: [item], [player], [inventory] - common game variables
-                return False
-            # Has non-Latin script (Cyrillic, CJK, Arabic) - it's user text, not technical
-            # Keep it for translation
-        
-        # For brace content (e.g., {color=...})
-        brace_match = re.fullmatch(r"\s*\{([^}]+)\}\s*", text)
-        if brace_match:
-            inner = brace_match.group(1).strip()
-            # If it contains = or other format markers, it's technical
-            if '=' in inner or any(c in inner for c in '#:_'):
-                return False  # It's a technical tag
-        
-        # Skip Python format strings like {:,}, {:3d}, {}, {}Attitude:{} {}, etc.
-        # These are used for number/string formatting and should not be translated
-        # v2.7.2: Distinguish Ren'Py display tags from Python format placeholders
-        # Ren'Py tags: {color=#f00}, {b}, {/b}, {i}, {size=24}, {cps=20}, {w}, {p}, {nw}
-        # Python fmt:  {}, {:3d}, {0}, {name}, {:,}
-        if '{' in text_strip:
-            # Count ONLY Python format placeholders (not Ren'Py display tags)
-            all_braces = re.findall(r'\{([^}]*)\}', text_strip)
-            py_format_count = 0
-            for inner_brace in all_braces:
-                stripped_inner = inner_brace.strip()
-                # Ren'Py tags: start with letter or / (color, b, i, size, /color, /b etc.)
-                if re.match(r'^/?[a-zA-Z]', stripped_inner):
-                    continue  # It's a Ren'Py display tag, skip
-                # Empty {} or format specs like :3d, :, etc. are Python format
-                py_format_count += 1
-            
-            if py_format_count >= 1:
-                # Remove ALL brace content and check remaining
-                remaining = re.sub(r'\{[^}]*\}', '', text_strip).strip()
-                has_cyrillic = bool(re.search(r'[а-яА-ЯёЁ]', remaining))
-                min_len = 2 if has_cyrillic else 3
-                if not any(ch.isalpha() for ch in remaining) or len(remaining) < min_len:
-                    return False
-                # If format placeholders dominate the string (2+ placeholders with short remaining), skip
-                if py_format_count >= 2 and len(remaining) < 10:
-                    return False
-
-        # --- O(1) Optimization: Use Pre-compiled Regex ---
-        if self.technical_re.search(text_lower) or self.renpy_command_re.match(text):
-             return False
-
-        if any(ext in text_lower for ext in ['.png', '.jpg', '.mp3', '.ogg']):
-            return False
-
-        if re.match(r'^[-+]?\d+$', text.strip()):
-            return False
-        
-        if re.search(r'\\x[0-9a-fA-F]{2}|(?:\(\?\:|\(\?P<|\[@-Z\\-_\]|\[0-\?\]\*|\[ -/\]\*|\[@-~\])', text):
-             return False
-        
-        if len(text_strip) > 15:
-            # FIX v2.7.1: Strip Ren'Py display tags before counting symbols
-            # so that {b}, {/b}, {color=#f00}, [player] don't inflate the ratio.
-            _stripped_for_sym = re.sub(r'\{/?[^}]*\}|\[[^\]]*\]', '', text_strip)
-            # *Knock* *Knock* / *sigh*: asterisks around words are emphasis,
-            # not code symbols (sound-effect lines were dropped as code).
-            _stripped_for_sym = _ASTERISK_EMPHASIS_RE.sub(lambda m: m.group(1), _stripped_for_sym)
-            symbol_count = len(re.findall(r'[\\#\[\](){}|*+?^$]', _stripped_for_sym))
-            if symbol_count > len(_stripped_for_sym) * 0.25 if _stripped_for_sym else False:
-                return False
-        
-        # --- NEW: Gibbberish / Binary / Encrypted String Detection ---
-        # Strings like ">0ہWwLmw8g/τyMȫ9{h|f0`0Z" or binary junk found in .rpyc files
-        if len(text_strip) > 8:
-            # Check for the Unicode Replacement Character (U+FFFD) - definitive junk
-            if '\ufffd' in text_strip:
-                return False
-                
-            # Count "broken" or very unusual characters for a translation string
-            # (Outside standard Latin, Cyrillic, CJK, and common punctuation)
-            # Many obfuscated games use ranges that look like junk.
-            # Updated to include:
-            # - Latin Extended-A/B (Turkish, Viet, etc.): \u0100-\u024F
-            # - Cyrillic Supplement: \u0400-\u052F
-            # - General Punctuation (Em dash, quotes): \u2000-\u206F
-            # - Arabic/Farsi: \u0600-\u06FF
-            # - Hebrew: \u0590-\u05FF
-            strange_chars = len(re.findall(
-                r'[^\x20-\x7E\s\u0400-\u052F\u2000-\u206F' + LEGIT_SCRIPT_RANGES + r']', text_strip))
-            if strange_chars > len(text_strip) * 0.4:
-                return False
-            
-            # Check ratio of letters to total length
-            # Real sentences (even short ones) have high letter density.
-            # Junk/Encrypted strings have lots of numbers/symbols/null-like chars.
-            # FIX v2.7.1: Strip Ren'Py tags and interpolation brackets before counting
-            # so that {cps=45}, {w}, [player_name] markup doesn't skew the ratio.
-            _stripped_for_alpha = re.sub(r'\{/?[^}]*\}|\[[^\]]*\]', '', text_strip)
-            alpha_count = sum(1 for ch in _stripped_for_alpha if ch.isalpha())
-            _effective_len = len(_stripped_for_alpha) if _stripped_for_alpha else len(text_strip)
-            if alpha_count < _effective_len * 0.2 and _effective_len > 10:
-                return False
-            # High unique character variety in non-alpha strings is a sign of entropy (encryption/junk)
-            if alpha_count < _effective_len * 0.4:
-                unique_chars = len(set(_stripped_for_alpha))
-                if unique_chars > _effective_len * 0.7 and _effective_len > 8:
-                    return False
-        # -------------------------------------------------------------
-
-        # FIX: Reject strings that are actually code wrappers captured by mistake
-        # e.g. '_("Text")' or "_('Text')"
-        if (text.startswith('_("') and text.endswith('")')) or \
-           (text.startswith("_('") and text.endswith("')")):
-            return False
-
-        # --- NEW: Expression / Concatenation Detection ---
-        # Strings like '"inventory/" + i.img' or '"part" + str(val)'
-        # FIX: Ensure '+' is not just part of a Ren'Py tag (e.g., {size=+10})
-        _no_tags_concat = re.sub(r'\{/?[^}]*\}', '', text_strip)
-        if ('"' in text_strip or "'" in text_strip) and ('+' in _no_tags_concat or 'str(' in text_strip or 'int(' in text_strip):
-            return False
-            
-        # Reject obvious function calls or code-like literals captured as strings
-        # e.g. some_func(arg), module.attr, key: value
-        if re.match(r'^[A-Za-z_]\w*\s*\(.*\)$', text_strip):
-            return False
-        if re.match(r'^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+$', text_strip): # Multiple dots (module.attr)
-            return False
-        if re.match(r'^[A-Za-z0-9_\-]+\s*:\s*[A-Za-z0-9_\-]+$', text_strip):
-            return False
-        if '=' in text_strip and not (text_strip.startswith('{') or '[' in text_strip):
-            # Likely an assignment if it has '=' but no Ren'Py tags/interpolations nearby
-            # Dialogue rarely has '=' unless it's a tag like {color=#f00}
-            # Only "name = value" is code: the left side is one identifier.
-            # "Dorothan's Continuance = Yes" (status text) and "1 + 1 = 2" are not.
-            if not re.search(r'\{[^}]*=[^}]*\}', text_strip) and _ASSIGNMENT_SHAPE_RE.match(text_strip):
-                return False
-        
-        # Docstring / Embedded Code detection: Reject strings containing Python code
-        # These are often docstrings or code blocks captured by mistake from .rpyc files
-        is_multiline = '\n' in text_strip
-        if is_multiline or len(text_strip) > 60:
-            # Python definitions as code, not prose: "the extra class isn't
-            # mandatory" is dialogue, "class Foo(object):" is not.
-            if re.search(r'(?m)^\s*(?:def\s+\w+\s*\(|class\s+\w+\s*[(:])|\bdef\s+\w+\s*\([^)]*\)\s*:', text_strip):
-                return False
-            # Check for common Python/Ren'Py code patterns
-            # O(1) Optimization: Use Pre-compiled Regex
-            if self.code_patterns_re.search(text_strip):
-                 return False
-
-            # Word heuristics only for multi-line blocks (docstrings captured
-            # from .rpyc). On one long line they dropped real dialogue such as
-            # "what do they get in return?" or any sentence with two of the
-            # everyday words in renpy_technical_terms ("window", "quick"...).
-            if is_multiline:
-                tech_word_count = sum(1 for word in text_lower.split() if word in self.renpy_technical_terms)
-                if tech_word_count >= 2 or re.search(r'(?m)^\s*(?:return|import|python)\b', text_lower):
-                    return False
-
-        # Remove placeholders/tags like [who.name] or {color=...} and check remaining content
-        # BUT: Only apply this check if there's meaningful content after removal
-        # If text is ONLY brackets with valid content inside (e.g., "[Привет]"), it should pass
-        try:
-            cleaned = re.sub(r'(\[[^\]]+\]|\{[^}]+\})', '', text_strip).strip()
-            
-            # If cleaned is empty, check if original text was ONLY brackets with content
-            # In that case, it's already validated by earlier checks
-            if not cleaned:
-                # Original text is only brackets/braces - allow it if it passed earlier checks
-                # (It would have failed earlier if it was a technical placeholder)
+        # The same string reaches this filter about four times per run (several extraction
+        # passes); the answer depends on the text alone, so remember it.
+        cacheable = isinstance(text, str) and len(text) <= _REJECT_CACHE_MAX_TEXT
+        if cacheable:
+            try:
+                return self._reject_cache[text]
+            except KeyError:
                 pass
-            else:
-                # Text contains content after removing placeholders/tags
-                # Ensure remaining content is meaningful
-                alpha_count = sum(1 for ch in cleaned if ch.isalpha())
-                # Russian "Я" (I), "Да" (Yes) are 1-2 chars.
-                min_alpha = 1 if re.search(r'[а-яА-ЯёЁ]', cleaned) else 2
-                # FIX v2.7.1: If original text contains Ren'Py interpolation [var],
-                # the cleaned text may lose all alpha chars but the text is still
-                # dialogue with runtime substitution (e.g. "......[name]?").
-                # In this case, skip the strict alpha check — the punctuation
-                # structure itself needs translation for some languages.
-                has_renpy_interpolation = bool(re.search(r'\[[^\]]+\]', text_strip))
-                if not has_renpy_interpolation and alpha_count < min_alpha:
-                    # Allow single non-alpha UI text characters (e.g. _("<"), _(">"))
-                    if len(text_strip) != 1 or text_strip not in '<>{}[]()^v↑↓←→':
-                        return False
-        except Exception:
-            self.logger.debug("is_meaningful_text inner check failed")
+        reason = run_rules(PARSER_RULES, self, text, ParserView)
+        if reason is not None:
+            self.rule_hits[reason] = self.rule_hits.get(reason, 0) + 1
+        if cacheable:
+            if len(self._reject_cache) >= _REJECT_CACHE_MAX_ENTRIES:
+                self._reject_cache.clear()
+            self._reject_cache[text] = reason
+        return reason
 
-        # ============================================================
-        # V2.6.6: FALSE POSITIVE PREVENTION FOR NEW PATTERNS
-        # ============================================================
-        
-        # 1. Reject single-word parameter names (screen parameters)
-        # Example: "title", "message", "player_name" - these are variable names, not text
-        # ALLOW: Multi-word strings or strings with spaces
-        if len(text_strip.split()) == 1 and text_strip.replace('_', '').isalnum():
-            # It's a valid identifier-like string (variable name) - likely a parameter, not text
-            # BUT: Allow if it's a common translatable word (checked below)
-            common_params = {
-                'title', 'message', 'text', 'label', 'caption', 'tooltip',
-                'header', 'footer', 'content', 'description', 'name', 'value',
-                'prompt', 'placeholder', 'default', 'prefix', 'suffix', 'hint'
-            }
-            if text_strip.lower() in common_params and len(text_strip) < 15:
-                # Single-word common parameter - likely a variable name
-                return False
-        
-        # 2. Reject strings that are only interpolation placeholders
-        # Example: "[mood!t]" without surrounding text
-        # ALLOW: "I'm feeling [mood!t]." - has actual text
-        if re.fullmatch(r'\s*\[\w+!t\]\s*', text_strip):
-            return False
-        
-        # 3. Reject Text() constructor technical parameters
-        # Example: "size=24", "color=#fff", "font=DejaVuSans.ttf"
-        # ALLOW: Actual text content in Text()
-        # FIX v2.7.1: Strip Ren'Py display tags first so {color=#f00}Text{/color} isn't rejected
-        _no_tags_for_param = re.sub(r'\{/?[^}]*\}', '', text_strip) if '{' in text_strip else text_strip
-        if '=' in _no_tags_for_param and re.search(r'\b(size|color|font|outlines|xalign|yalign|xpos|ypos|style|textalign)\s*=', _no_tags_for_param, re.IGNORECASE):
-            return False
-        
-        # v2.7.2 / v2.8.17: Skip technical identifier strings that are snake_case
-        # or Mixed_Case identifiers with underscores and no spaces.
-        # e.g., "game_state", "player_name", "bg_forest", "u2_Fire_And_Ice",
-        # "alt_K_RETURN" — always code identifiers, never translatable text.
-        if '_' in text_strip and ' ' not in text_strip and re.match(r'^[A-Za-z0-9_]+$', text_strip):
-            return False
+    def matching_rules(self, text: str) -> List[str]:
+        """Every rule that rejects `text`, each judged on its own (tools and tests)."""
+        return matching_rules(PARSER_RULES, self, text, ParserView)
 
-        # 4. Reject NVL mode technical commands
-        # Example: "clear", "show", "hide" when used alone
-        nvl_commands = {'clear', 'show', 'hide', 'menu', 'nvl'}
-        if text_strip.lower() in nvl_commands:
-            return False
-
-        return (any(ch.isalpha() for ch in text) or (text_strip in '<>{}[]()^v↑↓←→')) and len(text.strip()) >= 1
+    @staticmethod
+    def rule_ids() -> List[str]:
+        """All rejecting rule ids, in the order the steps run."""
+        return [rule_id for rule in PARSER_RULES for rule_id in rule.ids]
 
     def get_context_line(self) -> str:
         """Returns the current line being processed for context-aware filtering."""
@@ -3818,6 +3467,10 @@ class RenPyParser:
         
         # Skip camelCase identifiers (likely variable names)
         if re.match(r'^[a-z][a-zA-Z0-9]*[A-Z][a-zA-Z0-9]*$', text_strip) and ' ' not in text_strip:
+            return False
+
+        # Skip dotted data keys like "park.exercise.7.mc_leave" (2+ dots, no spaces)
+        if re.match(r'^[a-z][a-z0-9_\-]*(?:\.[A-Za-z0-9_\-]+){2,}$', text_strip):
             return False
 
         # Skip save/game identifiers like "GameName-1234567890"
@@ -5123,7 +4776,8 @@ class RenPyParser:
     def extract_from_rpyc_directory(
         self,
         directory: Union[str, Path],
-        recursive: bool = True
+        recursive: bool = True,
+        usage: Any = None,
     ) -> Dict[Path, List[Dict[str, Any]]]:
         """
         Klasördeki tüm .rpyc dosyalarından metin çıkar.
@@ -5137,7 +4791,8 @@ class RenPyParser:
         """
         try:
             from .rpyc_reader import extract_texts_from_rpyc_directory
-            return extract_texts_from_rpyc_directory(directory, recursive=recursive, config_manager=self.config_manager)
+            return extract_texts_from_rpyc_directory(directory, recursive=recursive,
+                                                     config_manager=self.config_manager, usage=usage)
         except ImportError:
             self.logger.warning("rpyc_reader module not available")
             return {}
@@ -5145,6 +4800,29 @@ class RenPyParser:
             self.logger.error("Error reading RPYC directory %s: %s", directory, exc)
             return {}
     
+    def _apply_usage_policy(self, results: Dict[Path, List[Dict[str, Any]]], usage: UsageIndex) -> None:
+        """Leave out lone lowercase words that the project uses as code (see literal_usage)."""
+        dropped: Dict[str, int] = {}
+        for file_path, entries in results.items():
+            kept = []
+            for entry in entries:
+                text = entry.get('text') or ''
+                if usage.should_skip(text, entry.get('text_type') or '', entry.get('character') or '',
+                                     bool(entry.get('marked'))):
+                    dropped[text] = dropped.get(text, 0) + 1
+                    continue
+                kept.append(entry)
+            if len(kept) != len(entries):
+                results[file_path] = kept
+        self.last_usage_report = {
+            'indexed_literals': len(usage),
+            'dropped_entries': sum(dropped.values()),
+            'dropped_words': sorted(dropped),
+        }
+        if dropped:
+            self.logger.info("Usage policy: left out %s entries (%s words) the project uses as code",
+                             sum(dropped.values()), len(dropped))
+
     def extract_combined(
         self,
         directory: Union[str, Path],
@@ -5171,6 +4849,10 @@ class RenPyParser:
         """
         results: Dict[Path, List[Dict[str, Any]]] = {}
         all_texts: Set[str] = set()
+        # Where else is each string used? Filled while the scripts are read, applied at the end.
+        usage = UsageIndex() if getattr(getattr(self.config, 'translation_settings', None),
+                                        'enable_usage_policy', True) else None
+        self._usage_index = usage
         # Texts the .rpy parser found, per script (path without extension).
         rpy_texts_by_file: Dict[str, Set[str]] = {}
 
@@ -5194,7 +4876,7 @@ class RenPyParser:
         # .rpyc dosyalarından çıkar (opsiyonel)
         if include_rpyc:
             try:
-                rpyc_results = self.extract_from_rpyc_directory(directory, recursive)
+                rpyc_results = self.extract_from_rpyc_directory(directory, recursive, usage=usage)
                 
                 # RPYC sonuçlarını ekle (duplicate'leri atla)
                 for file_path, entries in rpyc_results.items():
@@ -5232,6 +4914,10 @@ class RenPyParser:
             except Exception as exc:
                 self.logger.warning("RPYC extraction failed: %s", exc)
         
+        self._usage_index = None
+        if usage is not None:
+            self._apply_usage_policy(results, usage)
+
         total = sum(len(entries) for entries in results.values())
         self.logger.info(
             "Combined extraction: %s files, %s total texts",

@@ -68,9 +68,9 @@ QtObject {
     readonly property color borderFocus:   accentSolid
 
     // ── Text ─────────────────────────────────────────────────────────────
-    readonly property color textPrimary:   light ? "#15181C" : "#E9EBEE"
-    readonly property color textSecondary: light ? "#5C6570" : "#8A929C"
-    readonly property color textMuted:     light ? "#8D96A1" : "#68717C"
+    readonly property color textPrimary:   light ? "#15181C" : "#F3F4F6"
+    readonly property color textSecondary: light ? "#4B5563" : "#AAB2BD"
+    readonly property color textMuted:     light ? "#5F6976" : "#8C95A2"
 
     // ── Accent tints ─────────────────────────────────────────────────────
     readonly property color accentSubtle: Qt.rgba(accentSolid.r, accentSolid.g, accentSolid.b, light ? 0.10 : 0.12)

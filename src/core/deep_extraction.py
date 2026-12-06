@@ -51,8 +51,11 @@ class DeepExtractionConfig:
             if ts is not None:
                 for name in getattr(ts, 'deep_extraction_extra_calls', []) or []:
                     extra[name] = {'pos': [0], 'kw': []}
-            # merge defaults and extras (extras override)
-            merged = dict(defaults)
+            # The shared call rule table (call_rules.BUILTIN_RULES) supplies the text
+            # positions; the literal defaults above stay as they were and win on overlap.
+            from src.core.call_rules import BUILTIN_TABLE
+            merged = BUILTIN_TABLE.legacy_map()
+            merged.update(defaults)
             merged.update(extra)
             return merged
         except Exception:

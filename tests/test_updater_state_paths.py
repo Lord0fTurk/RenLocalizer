@@ -1,0 +1,87 @@
+"""Untrusted update state must never select filesystem mutation targets."""
+
+import pytest
+
+from src.utils.updater import state, target as target_module
+from src.utils.updater.target import UpdateTarget
+
+
+@pytest.fixture
+def installation(tmp_path, monkeypatch):
+    install = tmp_path / "app"
+    install.mkdir()
+    target = UpdateTarget("windows_zip", "", install, install / "RenLocalizer.exe", True)
+    monkeypatch.setattr(target_module, "resolve_update_target", lambda: target)
+    return install
+
+
+@pytest.mark.parametrize("operation", ["healthy", "rollback"])
+@pytest.mark.parametrize("forged_field", ["install_path", "backup_dir", "staging_dir"])
+def test_forged_state_cannot_modify_external_directory(tmp_path, installation, operation, forged_field):
+    external = tmp_path / "unrelated"
+    external.mkdir()
+    sentinel = external / "keep.txt"
+    sentinel.write_text("keep", encoding="utf-8")
+    fields = dict(install_path=str(installation), backup_dir=str(installation / "_update_backup"),
+                  staging_dir=str(installation / "_update_staging"))
+    fields[forged_field] = str(external)
+    state.save_update_state(state.UpdateState(status="pending", kind="windows_zip", boot_attempts=3, **fields), tmp_path)
+
+    if operation == "healthy":
+        result = state.mark_update_healthy(installation, tmp_path)
+    else:
+        result = state.check_boot_health_on_startup(tmp_path)
+
+    assert sentinel.read_text(encoding="utf-8") == "keep"
+    assert result is None
+
+
+def test_cleanup_rejects_artifact_symlink(tmp_path, installation):
+    external = tmp_path / "unrelated"
+    external.mkdir()
+    sentinel = external / "keep.txt"
+    sentinel.write_text("keep", encoding="utf-8")
+    staging = installation / "_update_staging"
+    try:
+        staging.symlink_to(external, target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"Directory symlinks unavailable: {exc}")
+
+    state.cleanup_update_artifacts(installation)
+
+    assert sentinel.read_text(encoding="utf-8") == "keep"
+    assert staging.is_symlink()
+
+
+@pytest.mark.parametrize("kind", ["windows_zip", "linux_targz", "macos_dmg", "linux_appimage"])
+def test_valid_platform_artifact_locations_are_cleaned(tmp_path, monkeypatch, kind):
+    install = tmp_path / ("RenLocalizer.app" if kind == "macos_dmg" else "RenLocalizer")
+    install.mkdir()
+    target = UpdateTarget(kind, "", install, install / "RenLocalizer", True)
+    monkeypatch.setattr(target_module, "resolve_update_target", lambda: target)
+    root = install.parent if kind in ("macos_dmg", "linux_appimage") else install
+    staging = root / "_update_staging"
+    backup = root / "_update_backup"
+    staging.mkdir()
+    backup.mkdir()
+    saved = state.UpdateState(status="health_ok", kind=kind, install_path=str(install),
+                              staging_dir=str(staging), backup_dir=str(backup))
+    state.save_update_state(saved, tmp_path / "data")
+
+    state.cleanup_update_artifacts(install, saved)
+    assert not staging.exists() and not backup.exists()
+
+
+def test_failed_rollback_keeps_backup_across_healthy_starts(tmp_path, installation):
+    backup = installation / "_update_backup"
+    backup.mkdir()
+    original = backup / "RenLocalizer.exe"
+    original.write_bytes(b"recoverable")
+    saved = state.UpdateState(status="failed", kind="windows_zip", install_path=str(installation),
+                              backup_dir=str(backup))
+    state.save_update_state(saved, tmp_path / "data")
+
+    state.mark_update_healthy(installation, tmp_path / "data")
+    state.mark_update_healthy(installation, tmp_path / "data")
+
+    assert original.read_bytes() == b"recoverable"

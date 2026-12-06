@@ -174,6 +174,16 @@ ApplicationWindow {
         function onUpdateCheckFinished(hasUpdate, message) {
             showToast(message, hasUpdate ? "success" : "info")
         }
+
+        function onUpdateBootNotification(event, version, error) {
+            if (event === "updated") {
+                var okMsg = appBackend.getTextWithDefault("update_boot_success", "RenLocalizer {version} sürümüne güncellendi.").replace("{version}", version)
+                showToast(okMsg, "success")
+            } else if (event === "rolled_back" || event === "failed") {
+                var failMsg = appBackend.getTextWithDefault("update_boot_rollback", "Güncelleme başarısız oldu ve önceki sürüme geri dönüldü.")
+                showToast(failMsg + (error ? (" (" + error + ")") : ""), "warning")
+            }
+        }
     }
 
     // ── Yardımcı Log Fonksiyonları ────────────────────────────────────────

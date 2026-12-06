@@ -38,6 +38,7 @@ class Language(Enum):
     PERSIAN = "fa"
     CHINESE_S = "zh-CN"
     JAPANESE = "ja"
+    KOREAN = "ko"
 
 
 TURKIC_PRIMARY_LANG_IDS = {
@@ -122,6 +123,7 @@ def _build_ui_lang_map() -> dict[str, str]:
         "fa": "fa",
         "zh": "zh-CN",
         "ja": "ja",
+        "ko": "ko",
     }
 
 
@@ -147,6 +149,7 @@ def detect_system_language() -> str:
                     0x29: "fa",
                     0x04: "zh-CN",
                     0x11: "ja",
+                    0x12: "ko",
                 }
                 if primary_lang in TURKIC_PRIMARY_LANG_IDS:
                     return "tr"
@@ -198,7 +201,7 @@ class TranslationSettings:
         0.15  # Delay between requests (seconds) — also used by Google translator
     )
     max_batch_size: int = (
-        100  # Default batch size (user adjustable, lower = more stable)
+        250  # Default batch size (user adjustable, lower = more stable)
     )
     enable_proxy: bool = False  # Disabled by default
     enable_parallel_batch: bool = True  # Toplu çeviride paralel (semaphore) isteklere izin ver (kapatılabilir)
@@ -240,7 +243,7 @@ class TranslationSettings:
     # v2.8.7: Native TLID output mode — generates translate <lang> <label>_<hash>:
     # blocks instead of translate <lang> strings: for dialogues. UI text stays strings:.
     # Runtime hook still active but handles only UI/screen text when native mode enabled.
-    output_mode: str = "native"  # "strings" | "native"
+    output_mode: str = "hybrid"  # "native" | "hybrid" | "strings"
     # Write game/zzz_<lang>_language.rpy so the game starts in the translated
     # language. Off = only tl/<lang> is written (for translators who ship the
     # tl folder themselves and let players pick the language in-game).
@@ -250,8 +253,6 @@ class TranslationSettings:
     enable_deep_scan: bool = True  # Varsayılan artık açık (gizli string taraması)
     # RPYC Reader: Derlenmiş .rpyc dosyalarını AST ile doğrudan oku
     enable_rpyc_reader: bool = True  # Varsayılan artık açık (derlenmiş .rpyc okuma)
-    # Stateful Lexer Engine v2.8.12 (Deneysel Durum Makinesi Tabana Dayalı Parser)
-    enable_stateful_lexer: bool = False  # Varsayılan kapalı (güvenli fallback)
     # Unrpyc Decompile: .rpyc → .rpy decompile edip regex parser ile de tara (complementary)
     # Mevcut rpyc_reader'ın yanında çalışır; daha fazla metin yakalanır.
     # Gereksinim: unrpyc (pip install git+https://github.com/CensoredUsername/unrpyc.git)
@@ -270,6 +271,9 @@ class TranslationSettings:
     deep_extraction_fstrings: bool = True  # f-string template extraction
     deep_extraction_multiline_structures: bool = True  # Multi-line dict/list parsing
     deep_extraction_extended_api: bool = True  # Extended Ren'Py API call coverage
+    # Leave out lone lowercase words the project itself uses as code (jump targets, dict keys,
+    # comparisons...). Automatic and silent; the switch exists for diagnosing, not for users.
+    enable_usage_policy: bool = True
     deep_extraction_tooltip_properties: bool = True  # tooltip property extraction
     deep_extraction_screen_arguments: bool = (
         True  # call/show screen positional string args
@@ -343,6 +347,7 @@ class TranslationSettings:
         True  # Automatically skip renpy/, cache/, saves/, etc.
     )
     scan_rpym_files: bool = False  # Changed to False to save API usage/time       # Skip .rpym and .rpymc files by default (usually technical)
+    scan_engine_common: bool = False  # Opt-in strict scan of player-facing _() strings in renpy/common
     auto_generate_hook: bool = (
         True  # Automatically generate Runtime Hook after translation
     )
@@ -385,8 +390,6 @@ class TranslationSettings:
 
     # External Translation Memory (v2.7.3) — harici TM desteği
     use_external_tm: bool = False  # TM lookup aktif mi
-    external_tm_match_mode: str = "exact"  # "exact" | "fuzzy"
-    external_tm_fuzzy_threshold: float = 0.85  # Fuzzy match eşik değeri (0.5–1.0)
     external_tm_sources: str = "[]"  # Aktif TM kaynak yolları (JSON string)
 
     def __post_init__(self):
@@ -408,7 +411,7 @@ class TranslationSettings:
         self.max_concurrent_threads = _safe_int(self.max_concurrent_threads, 4, 1, 64)
         self.request_delay = _safe_float(self.request_delay, 0.5, 0.0, 60.0)
         self.max_batch_size = _safe_int(
-            self.max_batch_size, 100, 1, MAX_GENERAL_BATCH_SIZE
+            self.max_batch_size, 250, 1, MAX_GENERAL_BATCH_SIZE
         )
         self.max_retries = _safe_int(self.max_retries, 3, 1, 20)
         self.timeout = _safe_int(self.timeout, 30, 5, 600)
@@ -432,8 +435,8 @@ class TranslationSettings:
         _valid_engines = engine_ids()
         if self.selected_engine not in _valid_engines:
             self.selected_engine = "google"
-        if self.output_mode not in ("strings", "native"):
-            self.output_mode = "native"
+        if self.output_mode not in ("strings", "native", "hybrid"):
+            self.output_mode = "hybrid"
         if self.deepl_formality not in ("default", "formal", "informal"):
             self.deepl_formality = "default"
         if self.gemini_safety_settings not in (
@@ -484,11 +487,6 @@ class TranslationSettings:
             self.custom_function_params = "{}"
 
         # External TM validation (v2.7.3)
-        if self.external_tm_match_mode not in ("exact", "fuzzy"):
-            self.external_tm_match_mode = "exact"
-        self.external_tm_fuzzy_threshold = _safe_float(
-            self.external_tm_fuzzy_threshold, 0.85, 0.5, 1.0
-        )
         try:
             parsed = json.loads(self.external_tm_sources)
             if not isinstance(parsed, list) or not all(
@@ -523,6 +521,7 @@ class AppSettings:
     ui_language: str = ""  # Will be auto-detected if empty
     last_input_directory: str = ""
     check_for_updates: bool = True
+    skipped_update_version: str = ""
     # Output format: 'old_new' (Ren'Py official old/new blocks, recommended) or 'simple' (legacy)
     output_format: str = "old_new"
     # UnRen integration (Auto RPA Extraction)
@@ -954,6 +953,7 @@ class ConfigManager:
             "fa": dict(_en_core),
             "zh-CN": dict(_en_core),
             "ja": dict(_en_core),
+            "ko": dict(_en_core),
         }
 
     def load_config(self) -> bool:
@@ -1584,7 +1584,7 @@ class ConfigManager:
 
     def get_source_languages_for_ui(self) -> list:
         """Get languages for source language UI dropdown, with Auto-detect first."""
-        result = [("auto", "Auto-detect")]
+        result = [("auto", self.get_ui_text("auto_detect", "Auto-detect"))]
         for item in self.get_all_languages():
             name = item["native"]
             if item["english"].lower() != item["native"].lower():

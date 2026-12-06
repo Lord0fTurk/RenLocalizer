@@ -354,6 +354,21 @@ def protect_renpy_syntax(text: str) -> Tuple[str, Dict[str, str]]:
     return protected, placeholders
 
 
+def _final_bracket_cleanup(text: str) -> str:
+    """Undo spacing engines add inside brackets: "[ [" -> "[[", "[ name ]" -> "[name]"."""
+    text = re.sub(r'\[\s*\[', '[[', text)
+    text = re.sub(r'\]\s*\]', ']]', text)
+    text = re.sub(r'\[\s+([a-zA-Z0-9_]+)\s+\]', r'[\1]', text)
+    return re.sub(r'\[\s*(\d+)\s*\]', r'[\1]', text)
+
+
+def _repair_spaced_escapes(text: str) -> str:
+    """Repair backslash string escapes split by translation engines (e.g. '\\ n' -> '\\n')."""
+    if '\\' not in text:
+        return text
+    return re.sub(r'\\\s+([nt%])(?![A-Za-z])', r'\\\1', text)
+
+
 def restore_renpy_syntax(text: str, placeholders: Dict[str, str]) -> str:
     """
     Tokenları (VAR0, TAG1...) ve eski formatları geri yükler.
@@ -364,8 +379,10 @@ def restore_renpy_syntax(text: str, placeholders: Dict[str, str]) -> str:
     3. Eski sistemler (PUA, XRPYX) için fallback desteği
     4. Wrapper tagleri geri ekle (v2.6.7+ pair-based system)
     """
-    if not text or not placeholders:
+    if not text:
         return text
+    if not placeholders:
+        return _repair_spaced_escapes(text)
     
     # Wrapper tag'leri ve normal placeholder'ları ayır
     # v2.6.7+ FIX: Support both new wrapper pair system and old separate lists
@@ -568,10 +585,17 @@ def restore_renpy_syntax(text: str, placeholders: Dict[str, str]) -> str:
             result = result + tag
     
     # AŞAMA 5: Final Temizlik (Google Hallucinations)
-    result = re.sub(r'\[\s*\[', '[[', result)
-    result = re.sub(r'\]\s*\]', ']]', result)
-    result = re.sub(r'\[\s+([a-zA-Z0-9_]+)\s+\]', r'[\1]', result)
-    result = re.sub(r'\[\s*(\d+)\s*\]', r'[\1]', result)
+    # Padded brackets that the SOURCE already had ("[ count ]", valid in Ren'Py)
+    # are restored placeholders, not engine damage. Shield them so the cleanup
+    # below only touches spacing the engine introduced; otherwise the guard sees
+    # "[count]" where the source had "[ count ]" and reverts the whole line.
+    _shielded: Dict[str, str] = {}
+    for _val in {v for v in vars_only.values() if isinstance(v, str)}:
+        if _val.startswith('[') and _val in result and _final_bracket_cleanup(_val) != _val:
+            _sentinel = f'{len(_shielded)}'
+            _shielded[_sentinel] = _val
+            result = result.replace(_val, _sentinel)
+    result = _final_bracket_cleanup(result)
 
     # AŞAMA 5.25: Placeholder boundary spacing repair
     # Bazı motorlar placeholder'ı komşu kelimeye yapıştırabilir:
@@ -604,6 +628,9 @@ def restore_renpy_syntax(text: str, placeholders: Dict[str, str]) -> str:
     
     # Bracket expresionları düzelt (değişken interpolation)
     result = re.sub(r'\[([^\[\]]+)\]', fix_bracket_spaces, result)
+    # Shielded source-padded brackets go back exactly as the source wrote them.
+    for _sentinel, _val in _shielded.items():
+        result = result.replace(_sentinel, _val)
     
     # Tag Nesting Repair
     result = _repair_broken_tag_nesting(result)
@@ -611,7 +638,10 @@ def restore_renpy_syntax(text: str, placeholders: Dict[str, str]) -> str:
     # Decode HTML entities
     result = result.replace('&lt;', '<').replace('&gt;', '>').replace('&amp;', '&').replace('&quot;', '"').replace('&#39;', "'")
 
-    return result
+    # Repair backslash string escapes that translation engines split with whitespace
+    # (e.g. "\ n" -> "\n", "\ t" -> "\t", "\ %" -> "\%") without inflating batches
+    # with per-escape placeholder tokens.
+    return _repair_spaced_escapes(result)
 
 
 def _repair_broken_tag_nesting(text: str) -> str:

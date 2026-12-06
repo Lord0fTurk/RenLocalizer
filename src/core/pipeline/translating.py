@@ -331,6 +331,22 @@ def get_guard_reason_text(reason: str, config) -> str:
     return config.get_log_text(key, default)
 
 
+def restore_edge_whitespace(original: str, translated: str) -> str:
+    """Give the translation the same leading and trailing whitespace as the source.
+
+    Protecting a line for the engine strips it, so a source such as
+    ``"Version [v]\\n"`` (a real trailing newline) or ``"Hello "`` came back
+    without it. Ren'Py matches ``old`` text exactly and shows ``new`` as written,
+    so a line break or space the author put at the edge has to survive. Text the
+    engine returned with its own edge whitespace is normalised to the source's.
+    """
+    if not original or not translated or not original.strip():
+        return translated
+    lead = original[:len(original) - len(original.lstrip())]
+    trail = original[len(original.rstrip()):]
+    return lead + translated.strip() + trail
+
+
 def sanitize_translation_for_output(
     *,
     original: str,
@@ -346,7 +362,7 @@ def sanitize_translation_for_output(
     translated = repair_renpy_tag_order(original, translated)
     reason = classify_translation_corruption(original, translated)
     if reason is None:
-        return translated, None
+        return restore_edge_whitespace(original, translated), None
 
     record_guard_event_fn(
         category='blocked_as_corrupted',

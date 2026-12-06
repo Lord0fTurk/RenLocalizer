@@ -60,11 +60,13 @@ def test_backend_exposes_the_stopped_run(tmp_path):
     from src.backend.app_backend import AppBackend
 
     emitted = []
+    translation_notifications = []
     fake = SimpleNamespace(
         _tl_mode=False, _tl_source_path="", _project_path=str(tmp_path / "Game"),
         _target_language="turkish", _resume_info={},
         _run_state_path=lambda: str(tmp_path / "Game"),
         resumeInfoChanged=SimpleNamespace(emit=lambda: emitted.append(1)),
+        existingTranslationChanged=SimpleNamespace(emit=lambda: translation_notifications.append(1)),
         _refresh_estimate=lambda: None,
     )
     AppBackend._refresh_resume_info(fake)
@@ -74,3 +76,4 @@ def test_backend_exposes_the_stopped_run(tmp_path):
     assert fake._resume_info == {"available": True, "done": 40, "total": 100} and emitted == [1]
     AppBackend._refresh_resume_info(fake)
     assert emitted == [1]  # unchanged: no needless signal
+    assert translation_notifications == [1, 1, 1]

@@ -568,6 +568,15 @@ Item {
                 }
                 Label {
                     Layout.fillWidth: true
+                    visible: !!editorBackend.selected.id && !editorBackend.selected.rejectedText
+                             && ["empty", "source_copy"].indexOf(editorBackend.selected.status) >= 0
+                    text: editorBackend.selected.status === "empty"
+                          ? page.t("editor_missing_empty", "This line has no saved translation.")
+                          : page.t("editor_missing_source", "The saved text matches the original.")
+                    color: Theme.warn; font.pixelSize: 12; wrapMode: Text.WordWrap
+                }
+                Label {
+                    Layout.fillWidth: true
                     visible: !!editorBackend.selected.prevText
                     text: "↑ " + (editorBackend.selected.prevSpeaker ? editorBackend.selected.prevSpeaker + ": " : "") + (editorBackend.selected.prevText || "")
                     color: Theme.txtDim; font.pixelSize: 11; elide: Text.ElideRight; textFormat: Text.PlainText
@@ -647,7 +656,7 @@ Item {
                     ActionButton {
                         tint: Theme.purple
                         glyph: Icons.sparkles
-                        text: page.t("editor_suggest", "Suggest")
+                        text: page.t("editor_retry_selected", "Retranslate line")
                         enabled: !editorBackend.locked && !editorBackend.busy
                         onClicked: { page.commitPending(); editorBackend.suggest() }
                     }

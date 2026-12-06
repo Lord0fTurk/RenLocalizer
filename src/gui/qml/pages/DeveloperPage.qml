@@ -251,6 +251,12 @@ Item {
                 active: developerBackend.categoryFilter === "files"
                 onClicked: developerBackend.setCategoryFilter("files")
             }
+            DevChip {
+                label: appBackend.uiTrigger, appBackend.getTextWithDefault("dev_filter_runtime", "Missed in game")
+                tint: Theme.accent
+                active: developerBackend.categoryFilter === "runtime"
+                onClicked: developerBackend.setCategoryFilter("runtime")
+            }
 
             Item { Layout.fillWidth: true }
 
@@ -352,7 +358,8 @@ Item {
                                 editorBackend.focusEntry(
                                     developerBackend.language,
                                     modelData.editorQuery || "",
-                                    modelData.fileRel || ""
+                                    modelData.fileRel || "",
+                                    modelData.category === "runtime"
                                 )
                                 navIndex = 5
                             }
@@ -368,8 +375,10 @@ Item {
 
                     Label {
                         Layout.fillWidth: true
-                        visible: (modelData.detail || "").length > 0
-                        text: modelData.detail || ""
+                        visible: modelData.category === "runtime" || (modelData.detail || "").length > 0
+                        text: modelData.category === "runtime"
+                              ? appBackend.getTextWithDefault("dev_runtime_miss_detail", "The game displayed this text without a matching runtime translation.") + " " + (modelData.detail || "")
+                              : (modelData.detail || "")
                         color: Theme.txt2
                         font.pixelSize: 12
                         wrapMode: Text.WordWrap

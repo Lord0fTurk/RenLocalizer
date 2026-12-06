@@ -45,5 +45,27 @@ def main() -> int:
         traceback.print_exc()
         return 1
 
+def _run() -> int:
+    if sys.platform != "linux" or not getattr(sys, "frozen", False):
+        return main()
+
+    from src.utils.updater.state import linux_runtime_lock, load_update_state, update_is_active
+    from src.utils.updater.target import is_linux_portable_install
+
+    install_dir = Path(sys.executable).resolve().parent
+    if not is_linux_portable_install(install_dir) or not os.access(install_dir, os.W_OK):
+        return main()
+
+    try:
+        with linux_runtime_lock(install_dir):
+            state = load_update_state(install_dir)
+            if not update_is_active(state) or state.status == "prepared":
+                return main()
+    except TimeoutError:
+        pass
+    print("RenLocalizer update is in progress. Try again after installation.", file=sys.stderr)
+    return 1
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(_run())

@@ -15,10 +15,13 @@ from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot, pyqtProperty
 
 class GlossaryBackend(QObject):
     glossaryChanged = pyqtSignal()
+    translatingChanged = pyqtSignal()
+    glossaryToast = pyqtSignal(str, str)
 
     def __init__(self, app) -> None:
         super().__init__(app)
         self.app = app
+        self._is_translating: bool = False
         app.settings.on("glossary", lambda: self.glossaryChanged.emit())
 
     # Shared state lives on the app backend.
@@ -47,9 +50,28 @@ class GlossaryBackend(QObject):
     def glossaryList(self) -> list:
         return self.settings.get_glossary_list()
 
+    @pyqtProperty(bool, notify=translatingChanged)
+    def isTranslating(self) -> bool:
+        return self._is_translating
+
     @pyqtSlot(str, str)
     def addGlossaryItem(self, source: str, target: str) -> None:
         self.settings.add_glossary_item(source, target)
+
+    @pyqtSlot(str, str, str)
+    def updateGlossaryItem(self, old_source: str, new_source: str, target: str) -> None:
+        old_key = (old_source or "").strip()
+        new_key = (new_source or "").strip()
+        new_val = (target or "").strip()
+        if not new_key:
+            return
+        if not hasattr(self.config, "glossary"):
+            self.config.glossary = {}
+        if old_key and old_key != new_key:
+            self.config.glossary.pop(old_key, None)
+        self.config.glossary[new_key] = new_val
+        self.config.save_glossary()
+        self.glossaryChanged.emit()
 
     @pyqtSlot(str)
     def removeGlossaryItem(self, source: str) -> None:
@@ -58,91 +80,93 @@ class GlossaryBackend(QObject):
     @pyqtSlot()
     def translateEmptyGlossary(self) -> None:
         """Boş hedef alanlarını Google Translate ile çevir."""
+        if self._is_translating:
+            return
         threading.Thread(
             target=self._translate_empty_glossary_thread, daemon=True
         ).start()
 
-    def _run_translate_batch_sync(self, translator, requests):
-        """Run an async ``translate_batch`` from a worker thread.
-
-        Creates a dedicated event loop and drops any aiohttp session bound to a
-        previous (now-dead) loop, then closes the session afterwards. Without
-        this, calling ``translate_batch`` synchronously returns a coroutine, and
-        reusing a stale session raises 'Event loop is closed'.
-        """
-
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        try:
-            loop.run_until_complete(translator.close())
-            return loop.run_until_complete(translator.translate_batch(requests))
-        finally:
-            try:
-                loop.run_until_complete(translator.close())
-            except Exception:
-                pass
-            loop.close()
-
     def _translate_empty_glossary_thread(self) -> None:
+        self._is_translating = True
+        self.translatingChanged.emit()
         try:
             if not hasattr(self.config, "glossary"):
                 return
             empty_keys = [k for k, v in self.config.glossary.items() if not v]
             if not empty_keys:
-                self.app.logMessage.emit(
-                    "info", "✅ All glossary terms already have translations."
-                )
+                msg = "✅ All glossary terms already have translations."
+                self.app.logMessage.emit("info", msg)
+                self.glossaryToast.emit(msg, "info")
                 return
 
-            self.app.logMessage.emit(
-                "info", f"🌐 Translating {len(empty_keys)} empty terms via Google..."
-            )
+            start_msg = f"🌐 Translating {len(empty_keys)} empty terms via Google..."
+            self.app.logMessage.emit("info", start_msg)
+            self.glossaryToast.emit(start_msg, "info")
             from src.core.translator import (
                 GoogleTranslator,
                 TranslationEngine,
                 TranslationRequest,
             )
-
             from src.tools.font_injector import _normalize_lang_code
 
             ts = getattr(self.config, "translation_settings", None)
             raw_src = getattr(ts, "source_language", "auto") if ts else "auto"
-            raw_tgt = getattr(ts, "target_language", "turkish") if ts else "turkish"
+            raw_tgt = getattr(self.app, "_target_language", None) or (
+                getattr(ts, "target_language", "turkish") if ts else "turkish"
+            )
             src_lang = _normalize_lang_code(raw_src) if raw_src != "auto" else "auto"
             tgt_lang = _normalize_lang_code(raw_tgt)
 
-            translator = GoogleTranslator(config_manager=self.config)
+            translator = GoogleTranslator(
+                config_manager=self.config,
+                proxy_manager=self.proxy_manager,
+            )
             count = 0
-            for key in empty_keys:
+            chunk_size = 25
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            try:
+                for start in range(0, len(empty_keys), chunk_size):
+                    chunk = empty_keys[start : start + chunk_size]
+                    requests = [
+                        TranslationRequest(
+                            text=key,
+                            source_lang=src_lang,
+                            target_lang=tgt_lang,
+                            engine=TranslationEngine.GOOGLE,
+                        )
+                        for key in chunk
+                    ]
+                    try:
+                        results = loop.run_until_complete(translator.translate_batch(requests))
+                        for key, res in zip(chunk, results or []):
+                            translated = getattr(res, "translated_text", "") if res else ""
+                            if translated and translated != key:
+                                self.config.glossary[key] = translated
+                                count += 1
+                    except Exception:
+                        self.logger.warning(
+                            "Failed to translate glossary batch starting at index %d", start
+                        )
+            finally:
                 try:
-                    request = TranslationRequest(
-                        text=key,
-                        source_lang=src_lang,
-                        target_lang=tgt_lang,
-                        engine=TranslationEngine.GOOGLE,
-                    )
-                    results = self._run_translate_batch_sync(translator, [request])
-                    if results:
-                        translated = results[0].translated_text
-                        if translated and translated != key:
-                            self.config.glossary[key] = translated
-                            count += 1
+                    loop.run_until_complete(translator.close())
                 except Exception:
-                    self.logger.warning(
-                        "Failed to translate glossary entry for key=%r", key
-                    )
-                if count % 10 == 0 and count > 0:
-                    self.app.logMessage.emit(
-                        "info", f"🌐 Translated: {count}/{len(empty_keys)}"
-                    )
+                    pass
+                loop.close()
 
             self.config.save_glossary()
             self.glossaryChanged.emit()
-            self.app.logMessage.emit(
-                "success", f"✅ {count} glossary terms translated and saved."
-            )
+            done_msg = f"✅ {count} glossary terms translated and saved."
+            self.app.logMessage.emit("success", done_msg)
+            self.glossaryToast.emit(done_msg, "success")
         except Exception as e:
-            self.app.logMessage.emit("error", f"❌ Glossary translation failed: {e}")
+            err_msg = f"❌ Glossary translation failed: {e}"
+            self.app.logMessage.emit("error", err_msg)
+            self.glossaryToast.emit(err_msg, "error")
+        finally:
+            self._is_translating = False
+            self.translatingChanged.emit()
 
     @pyqtSlot()
     def fillEmptyGlossaryWithSource(self) -> None:
@@ -157,13 +181,13 @@ class GlossaryBackend(QObject):
         if count > 0:
             self.config.save_glossary()
             self.glossaryChanged.emit()
-            self.app.logMessage.emit(
-                "success", f"✅ {count} empty terms filled with source text."
-            )
+            msg = f"✅ {count} empty terms filled with source text."
+            self.app.logMessage.emit("success", msg)
+            self.glossaryToast.emit(msg, "success")
         else:
-            self.app.logMessage.emit(
-                "info", self._t("log_empty_terms_none", "No empty terms to fill.")
-            )
+            msg = self._t("log_empty_terms_none", "No empty terms to fill.")
+            self.app.logMessage.emit("info", msg)
+            self.glossaryToast.emit(msg, "info")
 
     @pyqtSlot(str)
     def exportGlossary(self, filepath: str) -> None:
@@ -173,9 +197,13 @@ class GlossaryBackend(QObject):
 
             glossary = getattr(self.config, "glossary", {})
             export_glossary_to_file(glossary, filepath)
-            self.app.logMessage.emit("success", f"📤 Glossary exported to: {filepath}")
+            msg = f"📤 Glossary exported to: {filepath}"
+            self.app.logMessage.emit("success", msg)
+            self.glossaryToast.emit(msg, "success")
         except Exception as e:
-            self.app.logMessage.emit("error", f"❌ Export error: {e}")
+            err_msg = f"❌ Export error: {e}"
+            self.app.logMessage.emit("error", err_msg)
+            self.glossaryToast.emit(err_msg, "error")
 
     @pyqtSlot(str)
     def importGlossary(self, filepath: str) -> None:
@@ -198,8 +226,10 @@ class GlossaryBackend(QObject):
                     new_count += 1
             self.config.save_glossary()
             self.glossaryChanged.emit()
-            self.app.logMessage.emit(
-                "success", f"📥 Imported: {new_count} new, {updated_count} updated."
-            )
+            msg = f"📥 Imported: {new_count} new, {updated_count} updated."
+            self.app.logMessage.emit("success", msg)
+            self.glossaryToast.emit(msg, "success")
         except Exception as e:
-            self.app.logMessage.emit("error", f"❌ Import error: {e}")
+            err_msg = f"❌ Import error: {e}"
+            self.app.logMessage.emit("error", err_msg)
+            self.glossaryToast.emit(err_msg, "error")

@@ -230,6 +230,13 @@ class TranslationManager:
                 return v
         return None
 
+    def clear_cache(self) -> None:
+        """Drop all in-memory cached translations and secondary lookup indices."""
+        self._cache.clear()
+        self._engine_text_index.clear()
+        self._text_target_index.clear()
+        self._is_dirty = False
+
     def get_cached_translation(
         self,
         text: str,

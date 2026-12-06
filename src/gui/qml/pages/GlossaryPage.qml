@@ -27,6 +27,13 @@ Item {
     }
     onVisibleChanged: if (visible) animEntranceGlossary.restart()
 
+    Connections {
+        target: appBackend.glossary
+        function onGlossaryToast(msg, kind) {
+            showToast(msg, kind)
+        }
+    }
+
     // Sabit Sticky Header (Arama + İşlem Araç Çubuğu)
     PageHeader {
         id: glossaryStickyHeader
@@ -39,7 +46,7 @@ Item {
         actions: [
             Button {
                 height: 34; text: appBackend.uiTrigger, appBackend.getTextWithDefault("glossary_btn_add", "Add Term")
-                onClicked: { addGlossarySource.text = ""; addGlossaryTarget.text = ""; addGlossaryDialog.open() }
+                onClicked: addGlossaryDialog.openEmpty()
                 background: Rectangle { radius: 8; color: parent.hovered ? Theme.cardHover : Theme.input; border.color: Theme.borderControl; border.width: 1 }
                 contentItem: IconLabel { glyph: Icons.plus; text: parent.text; color: Theme.txt; iconColor: Theme.txt2; font.pixelSize: 11; font.bold: true }
             },
@@ -63,6 +70,8 @@ Item {
             },
             Button {
                 height: 34; text: appBackend.uiTrigger, appBackend.getTextWithDefault("glossary_btn_translate", "Translate Empty")
+                enabled: !appBackend.glossary.isTranslating
+                opacity: enabled ? 1.0 : 0.55
                 onClicked: appBackend.glossary.translateEmptyGlossary()
                 background: Rectangle { radius: 8; color: parent.hovered ? Theme.cardHover : Theme.input; border.color: Theme.cardBorder; border.width: 1 }
                 contentItem: IconLabel { glyph: Icons.languages; text: parent.text; color: Theme.txt; iconColor: Theme.txt2; font.pixelSize: 11; font.bold: true }
@@ -142,9 +151,9 @@ Item {
             // Tablo Başlığı
             RowLayout {
                 Layout.fillWidth: true; spacing: 12
-                Label { text: appBackend.uiTrigger, appBackend.getTextWithDefault("glossary_col_source", "Source (Original)"); font.pixelSize: 12; font.bold: true; color: Theme.txt2; Layout.fillWidth: true; Layout.preferredWidth: 320 }
-                Label { text: appBackend.uiTrigger, appBackend.getTextWithDefault("glossary_col_target", "Target (Translation)"); font.pixelSize: 12; font.bold: true; color: Theme.txt2; Layout.fillWidth: true }
-                Item { Layout.preferredWidth: 40 }
+                Label { text: appBackend.uiTrigger, appBackend.getTextWithDefault("glossary_col_source", "Source (Original)"); font.pixelSize: 12; font.bold: true; color: Theme.txt2; Layout.fillWidth: true; Layout.preferredWidth: 1 }
+                Label { text: appBackend.uiTrigger, appBackend.getTextWithDefault("glossary_col_target", "Target (Translation)"); font.pixelSize: 12; font.bold: true; color: Theme.txt2; Layout.fillWidth: true; Layout.preferredWidth: 1 }
+                Item { Layout.preferredWidth: 36 }
             }
 
             Rectangle { Layout.fillWidth: true; height: 1; color: Theme.cardBorder }
@@ -178,21 +187,58 @@ Item {
                 delegate: RowLayout {
                     width: glossaryListView.width; spacing: 12
                     Rectangle {
-                        Layout.fillWidth: true; Layout.preferredWidth: 320; height: 42; radius: 8
-                        color: Theme.input; border.color: Theme.cardBorder; border.width: 1
-                        Label {
-                            anchors.fill: parent; anchors.margins: 12
-                            text: modelData.source; color: Theme.txt; font.pixelSize: 12
-                            elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter
+                        Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.minimumWidth: 120; height: 42; radius: 8
+                        color: Theme.input
+                        border.color: sourceInput.activeFocus ? Theme.borderFocus : Theme.cardBorder
+                        border.width: sourceInput.activeFocus ? 1.5 : 1
+                        TextInput {
+                            id: sourceInput
+                            anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12
+                            text: modelData.source
+                            color: Theme.txt; font.pixelSize: 12
+                            verticalAlignment: Text.AlignVCenter
+                            selectByMouse: true
+                            clip: true
+                            onEditingFinished: {
+                                var nextSource = text.trim()
+                                if (!nextSource) {
+                                    text = modelData.source
+                                    return
+                                }
+                                if (nextSource !== modelData.source) {
+                                    appBackend.glossary.updateGlossaryItem(modelData.source, nextSource, modelData.target || "")
+                                }
+                            }
                         }
                     }
                     Rectangle {
-                        Layout.fillWidth: true; height: 42; radius: 8
-                        color: Theme.input; border.color: modelData.target ? Theme.cardBorder : Theme.alpha(Theme.error, 0.35); border.width: 1
-                        Label {
-                            anchors.fill: parent; anchors.margins: 12
-                            text: modelData.target || appBackend.getTextWithDefault("glossary_empty", "(empty)"); color: modelData.target ? Theme.txt : Theme.error
-                            font.pixelSize: 12; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter
+                        Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.minimumWidth: 120; height: 42; radius: 8
+                        color: Theme.input
+                        border.color: targetInput.activeFocus
+                            ? Theme.borderFocus
+                            : ((modelData.target || targetInput.text.trim()) ? Theme.cardBorder : Theme.alpha(Theme.error, 0.35))
+                        border.width: targetInput.activeFocus ? 1.5 : 1
+                        TextInput {
+                            id: targetInput
+                            anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12
+                            text: modelData.target || ""
+                            color: Theme.txt; font.pixelSize: 12
+                            verticalAlignment: Text.AlignVCenter
+                            selectByMouse: true
+                            clip: true
+                            Text {
+                                anchors.fill: parent
+                                verticalAlignment: Text.AlignVCenter
+                                text: appBackend.uiTrigger, appBackend.getTextWithDefault("glossary_empty", "(empty)")
+                                color: Theme.error; font.pixelSize: 12
+                                visible: !targetInput.text && !targetInput.activeFocus
+                            }
+                            onEditingFinished: {
+                                var nextTarget = text.trim()
+                                if (nextTarget !== (modelData.target || "")) {
+                                    appBackend.glossary.addGlossaryItem(modelData.source, nextTarget)
+                                }
+                            }
                         }
                     }
                     Button {

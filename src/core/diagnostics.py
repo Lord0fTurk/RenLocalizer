@@ -50,6 +50,7 @@ class DiagnosticReport:
     alias_kinds: Dict[str, int] = field(default_factory=dict)
     files: Dict[str, FileReport] = field(default_factory=dict)
     coverage_warnings: List[Dict[str, Any]] = field(default_factory=list)
+    usage_policy: Dict[str, Any] = field(default_factory=dict)
 
     def add_extracted(self, file_path: str, entry: Dict[str, Any]):
         fr = self.files.get(file_path)
@@ -265,6 +266,7 @@ class DiagnosticReport:
             'unchanged_reasons': dict(self.unchanged_reasons),
             'alias_kinds': dict(self.alias_kinds),
             'coverage_warnings': self.coverage_warnings,
+            'usage_policy': self.usage_policy,
             'files': {p: {
                 'extracted': fr.extracted,
                 'translated': fr.translated,

@@ -193,8 +193,10 @@ init -999 python:
     # Zero-width space guard to prevent native translate strings: from matching
     _RL_ZWS = "\u200b"
     
+    _RL_BULLET_PREFIXES = ("- ", "• ", "* ", "> ", "– ", "— ")
+
     def _rl_lookup(text):
-        """Core lookup: exact -> trimmed -> CI. Returns (translated, True) or (None, False)."""
+        """Core lookup: exact -> trimmed -> bullet-prefixed."""
         translated = _rl_translations.get(text)
         if translated is not None:
             return translated
@@ -203,6 +205,19 @@ init -999 python:
             translated = _rl_translations.get(_stripped)
             if translated is not None:
                 return translated
+        _lws_len = len(text) - len(text.lstrip())
+        _body = text[_lws_len:]
+        for _bp in _RL_BULLET_PREFIXES:
+            if _body.startswith(_bp):
+                _inner = _body[len(_bp):]
+                _inner_tr = _rl_translations.get(_inner)
+                if _inner_tr is None:
+                    _inner_s = _inner.strip()
+                    if _inner_s and _inner_s != _inner:
+                        _inner_tr = _rl_translations.get(_inner_s)
+                if _inner_tr is not None:
+                    return text[:_lws_len] + _bp + _inner_tr
+                break
         return None
     
     def _rl_say_menu_text_filter(text):
@@ -880,7 +895,13 @@ init -999 python:
             if not data:
                 return False
             
-            _rl_translations = _rl_json.loads(data)
+            _parsed = _rl_json.loads(data)
+            if isinstance(_parsed, dict) and isinstance(_parsed.get("translations"), dict):
+                _rl_translations = _parsed["translations"]
+            elif isinstance(_parsed, dict):
+                _rl_translations = _parsed
+            else:
+                _rl_translations = {{}}
             
             # Clear caches and build fresh (v4.2.0: graceful, not .clear())
             _rl_translations_ci = {{}}
@@ -896,6 +917,8 @@ init -999 python:
             _rl_alias_cache = {{}}  # ← v4.2.0: Clear alias cache
             
             for k, v in _rl_translations.items():
+                if not hasattr(k, "strip") or not hasattr(v, "strip"):
+                    continue
                 if k and v and k.strip() and v.strip() and k.strip() != v.strip():
                     clean_k = k.strip()
                     clean_v = v.strip()
@@ -1070,6 +1093,23 @@ init -999 python:
                         if translated is not None:
                             translated = '"' + translated + '"'
             
+            # 4.5. Bullet-prefixed list items (e.g. `text _("- ") + task.DescriptionShort`)
+            if translated is None and _stripped:
+                for _bp in ("- ", "• ", "* ", "> ", "– ", "— "):
+                    if _stripped.startswith(_bp):
+                        _inner = _stripped[len(_bp):]
+                        _inner_tr = (_rl_translations.get(_inner)
+                                     or _rl_translations.get(_inner.strip()))
+                        if _inner_tr is None and _inner:
+                            _ci_inner = _rl_translations_ci.get(_inner.strip().lower())
+                            if _ci_inner is not None:
+                                _inner_tr = _rl_apply_case(_inner.strip(), _ci_inner)
+                        if _inner_tr is not None:
+                            leading = text[:len(text) - len(text.lstrip())]
+                            trailing = text[len(text.rstrip()):]
+                            translated = leading + _bp + _inner_tr + trailing
+                        break
+
             # 5. Alias cache (dynamic runtime aliases from harvesting)
             if translated is None:
                 translated = _rl_alias_cache.get(text)

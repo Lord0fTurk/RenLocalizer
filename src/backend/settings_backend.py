@@ -69,7 +69,6 @@ class SettingsBackend:
             "deep_scan": [],
             "activate_language_on_launch": [],
             "translate_character_names": [],
-            "stateful_lexer": [],
             "selected_engine": [],
             # OpenAI
             "openai_api_key": [],
@@ -223,6 +222,14 @@ class SettingsBackend:
         self.config.translation_settings.enable_rpyc_reader = bool(val)
         self._emit("rpyc_reader")
 
+    def get_scan_engine_common(self) -> bool:
+        return bool(getattr(self.config.translation_settings, "scan_engine_common", False))
+
+    def set_scan_engine_common(self, val: bool) -> None:
+        self.config.translation_settings.scan_engine_common = bool(val)
+        self.config.save_config()
+        self._emit("scan_engine_common")
+
     def get_enable_deep_scan(self) -> bool:
         return self.config.translation_settings.enable_deep_scan
 
@@ -243,13 +250,6 @@ class SettingsBackend:
     def set_translate_character_names(self, val: bool) -> None:
         self.config.translation_settings.translate_character_names = bool(val)
         self._emit("translate_character_names")
-
-    def get_enable_stateful_lexer(self) -> bool:
-        return getattr(self.config.translation_settings, "enable_stateful_lexer", False)
-
-    def set_enable_stateful_lexer(self, val: bool) -> None:
-        self.config.translation_settings.enable_stateful_lexer = bool(val)
-        self._emit("stateful_lexer")
 
     # ═══════════════════════════════════════════════════════════════════════════
     #  Engine Selection
@@ -690,6 +690,7 @@ class SettingsBackend:
             {"code": "fa", "name": "🇮🇷 فارسی"},
             {"code": "zh-CN", "name": "🇨🇳 中文 (简体)"},
             {"code": "ja", "name": "🇯🇵 日本語"},
+            {"code": "ko", "name": "🇰🇷 한국어"},
         ]
 
     def get_current_ui_language(self) -> str:
@@ -812,6 +813,7 @@ class SettingsBackend:
         cache_enabled = self.config.translation_settings.use_cache
         chk_updates = self.config.app_settings.check_for_updates
         rpyc = self.config.translation_settings.enable_rpyc_reader
+        scan_engine_common = bool(getattr(self.config.translation_settings, "scan_engine_common", False))
         deep_scan = self.config.translation_settings.enable_deep_scan
         enable_parallel = self.config.translation_settings.enable_parallel_batch
 
@@ -824,9 +826,6 @@ class SettingsBackend:
         )
         trans_char_names = getattr(
             self.config.translation_settings, "translate_character_names", False
-        )
-        stateful_lexer = getattr(
-            self.config.translation_settings, "enable_stateful_lexer", False
         )
         ai_profile = getattr(
             self.config.translation_settings, "ai_model_profile", "auto"
@@ -913,6 +912,7 @@ class SettingsBackend:
             self.config.translation_settings.use_cache = cache_enabled
             self.config.app_settings.check_for_updates = chk_updates
             self.config.translation_settings.enable_rpyc_reader = rpyc
+            self.config.translation_settings.scan_engine_common = scan_engine_common
             self.config.translation_settings.enable_deep_scan = deep_scan
             self.config.translation_settings.enable_parallel_batch = enable_parallel
 
@@ -920,7 +920,6 @@ class SettingsBackend:
             self.config.translation_settings.selected_engine = selected_engine_str
             self.config.translation_settings.activate_language_on_launch = activate_lang
             self.config.translation_settings.translate_character_names = trans_char_names
-            self.config.translation_settings.enable_stateful_lexer = stateful_lexer
             self.config.translation_settings.ai_model_profile = ai_profile
             self.config.translation_settings.ai_batch_format = ai_bformat
             self.config.translation_settings.ai_scene_batch_size = ai_sbatch
