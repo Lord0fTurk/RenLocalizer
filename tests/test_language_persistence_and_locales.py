@@ -69,25 +69,30 @@ def test_config_manager_preserves_ui_and_target_language():
         test_path.unlink()
 
 
-@pytest.mark.parametrize("ui_language", ["ru", "ko"])
-@pytest.mark.parametrize("source_language", ["auto", "english"])
-def test_qml_comboboxes_sync_persisted_languages(ui_language, source_language, tmp_path, monkeypatch):
-    """Verify that the settings UI loads the persisted interface and target languages."""
-    monkeypatch.setattr("src.utils.path_manager.get_data_path", lambda: tmp_path)
+@pytest.fixture
+def qt_app(monkeypatch):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("QML_DISABLE_DISK_CACHE", "1")
 
     from PyQt6.QtWidgets import QApplication
-    from PyQt6.QtQml import QQmlApplicationEngine
-    from PyQt6.QtCore import QUrl
 
-    app = QApplication.instance()
-    if app is None:
-        app = QApplication(sys.argv[:1])
+    return QApplication.instance() or QApplication(sys.argv[:1])
+
+
+@pytest.mark.parametrize("ui_language", ["ru", "ko"])
+@pytest.mark.parametrize("source_language", ["auto", "english"])
+def test_qml_comboboxes_sync_persisted_languages(ui_language, source_language, tmp_path, monkeypatch, request, qt_app):
+    """Verify that the settings UI loads the persisted interface and target languages."""
+    monkeypatch.setattr("src.utils.path_manager.get_data_path", lambda: tmp_path)
+
+    from PyQt6 import sip
+    from PyQt6.QtCore import QUrl
+    from PyQt6.QtQml import QQmlApplicationEngine
 
     from src.backend.app_backend import AppBackend
 
-    backend = AppBackend(parent=app)
+    backend = AppBackend(parent=qt_app)
+    request.addfinalizer(lambda: sip.delete(backend))
     backend.config.translation_settings.target_language = "russian"
     backend.config.translation_settings.source_language = source_language
     backend.setUILanguage(ui_language)
@@ -96,10 +101,13 @@ def test_qml_comboboxes_sync_persisted_languages(ui_language, source_language, t
 
     assert ConfigManager().app_settings.ui_language == ui_language
 
-    engine = QQmlApplicationEngine(app)
+    engine = QQmlApplicationEngine(qt_app)
     engine.rootContext().setContextProperty("appBackend", backend)
     from src.backend.editor_backend import EditorBackend
-    editor_backend = EditorBackend(backend, parent=app)
+    editor_backend = EditorBackend(backend, parent=qt_app)
+    request.addfinalizer(lambda: sip.delete(editor_backend))
+    # Destroy QML before its context properties, without pumping pending frames.
+    request.addfinalizer(lambda: sip.delete(engine))
     engine.rootContext().setContextProperty("editorBackend", editor_backend)
 
     qml_root = Path("src/gui/qml").resolve()

@@ -75,6 +75,7 @@ def test_no_file_reaches_into_another_files_ids():
 def test_moved_files_can_reach_what_they_use_from_main_qml():
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
     os.environ["QML_DISABLE_DISK_CACHE"] = "1"
+    from PyQt6 import sip
     from PyQt6.QtCore import QUrl
     from PyQt6.QtQml import QQmlApplicationEngine, QQmlExpression
     from PyQt6.QtWidgets import QApplication
@@ -120,11 +121,10 @@ def test_moved_files_can_reach_what_they_use_from_main_qml():
         assert checked > 30, "the check found almost nothing to verify; did the layout change?"
         assert not unresolved, "Names from Main.qml that a moved file cannot reach:\n" + "\n".join(unresolved)
     finally:
-        engine.deleteLater()
-        developer_backend.deleteLater()
-        editor_backend.deleteLater()
-        backend.deleteLater()
-        app.processEvents()
+        sip.delete(engine)
+        sip.delete(developer_backend)
+        sip.delete(editor_backend)
+        sip.delete(backend)
 
 
 def test_opening_every_page_raises_nothing_in_python(monkeypatch):
@@ -137,6 +137,7 @@ def test_opening_every_page_raises_nothing_in_python(monkeypatch):
 
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
     os.environ["QML_DISABLE_DISK_CACHE"] = "1"
+    from PyQt6 import sip
     from PyQt6.QtCore import QUrl
     from PyQt6.QtQml import QQmlApplicationEngine, QQmlExpression
     from PyQt6.QtWidgets import QApplication
@@ -182,11 +183,10 @@ def test_opening_every_page_raises_nothing_in_python(monkeypatch):
             pump(0.2)
     finally:
         root.hide()
-        engine.deleteLater()
-        developer_backend.deleteLater()
-        editor_backend.deleteLater()
-        backend.deleteLater()
-        app.processEvents()
+        sip.delete(engine)
+        sip.delete(developer_backend)
+        sip.delete(editor_backend)
+        sip.delete(backend)
 
     assert not raised, "A backend slot raised while a page opened:\n" + "\n".join(raised)
     script_errors = [e for e in qml_errors if "TypeError" in e or "ReferenceError" in e]
