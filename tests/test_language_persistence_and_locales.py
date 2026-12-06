@@ -139,7 +139,7 @@ def test_qml_comboboxes_sync_persisted_languages(ui_language, source_language, t
     assert combos["source"][0] == source_language
     backend.setUILanguage("en")
     backend.setUILanguage(ui_language)
-    app.processEvents()
+    # Language bindings update synchronously through the backend notification.
     combos.clear()
     walk(root)
     assert combos["source"][0] == source_language
