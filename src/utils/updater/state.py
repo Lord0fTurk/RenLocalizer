@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import json
 import logging
 import os
@@ -241,6 +241,41 @@ def check_boot_health_on_startup(data_dir: Optional[Path] = None) -> Optional[Up
     return state
 
 
+def recover_interrupted_update(state: UpdateState, data_dir: Path, running_version: str) -> bool:
+    """Settle a transaction whose helper died (power loss, killed process).
+
+    The helper holds the update lock for the whole installation, so getting the
+    lock means nothing will ever finish this transaction. False while it runs.
+    """
+    if not acquire_update_lock(data_dir):
+        return False
+    try:
+        # The helper may have finished between our read and taking the lock.
+        state = load_update_state(data_dir) or state
+        if not update_is_active(state):
+            return True
+        backup = Path(state.backup_dir) if state.backup_dir else None
+        swapped = backup is not None and backup.is_dir() and any(
+            not item.name.startswith(".lockprobe_") for item in backup.iterdir()
+        )
+        if state.status == "applying" and not swapped:
+            settled = replace(state, status="cancelled", error="The update was interrupted before any file changed.")
+        elif (state.status == "awaiting_health"
+              and running_version.removeprefix("v") == state.target_version.removeprefix("v")):
+            # Every file was replaced; the backup is removed once the window shows.
+            settled = replace(state, status="health_ok")
+        else:
+            settled = replace(state, status="failed", error=(
+                "The update was interrupted. If anything misbehaves, reinstall RenLocalizer. "
+                f"The previous files are in {state.backup_dir}"
+            ))
+        save_update_state(settled, data_dir)
+        logger.warning("Recovered an interrupted update: %s -> %s", state.status, settled.status)
+        return True
+    finally:
+        release_update_lock(data_dir)
+
+
 def mark_update_healthy(
     install_path: Optional[Path] = None,
     data_dir: Optional[Path] = None,
@@ -268,5 +303,11 @@ def mark_update_healthy(
             finally:
                 release_update_lock(data_dir)
     if state.status in ("failed", "rolled_back"):
+        # Report it once. A backup that still holds files keeps blocking updates.
+        if acquire_update_lock(data_dir):
+            try:
+                clear_update_state(data_dir)
+            finally:
+                release_update_lock(data_dir)
         return {"event": state.status, "version": state.target_version, "error": state.error}
     return None

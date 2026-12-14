@@ -15,6 +15,7 @@ All engines share a common base that handles:
 from __future__ import annotations
 
 import asyncio
+import time
 import contextvars
 import html
 import logging
@@ -30,6 +31,7 @@ from src.core.translator import (
     TranslationRequest,
     TranslationResult,
 )
+from src.core.translators.base import note_refused
 from src.core.syntax_guard import (
     protect_renpy_syntax,
     restore_renpy_syntax,
@@ -47,6 +49,7 @@ from src.utils.constants import (
     AI_LOCAL_URL,
 )
 
+from src.core.ai_prompts import build_translation_prompt
 from src.utils.net import is_local_endpoint
 
 logger = logging.getLogger(__name__)
@@ -185,6 +188,41 @@ def profile_prefers_single_segment(config_manager, engine=None) -> bool:
 
 GEMINI_MAX_BATCH_ITEMS = 50
 
+# OpenRouter is a paid cloud router that takes many requests at once; the small
+# ai_concurrency default meant for local servers made a run crawl (one request
+# at a time, one request per line with translation-only models).
+OPENROUTER_MIN_CONCURRENCY = 8
+# Lines per scene request on OpenRouter: 30 was as fast as 15 and about 16%
+# cheaper (the prompt is paid once per request); 50 was much slower.
+OPENROUTER_MIN_SCENE_LINES = 30
+OPENROUTER_MIN_MAX_TOKENS = 4096
+# A rate limit is temporary. The run is stopped as "quota" only when no request
+# has succeeded for this long.
+RATE_LIMIT_GIVE_UP_SECONDS = 300
+
+
+def uses_openrouter(config_manager, engine_id: str = "") -> bool:
+    ts = getattr(config_manager, "translation_settings", None)
+    selected = str(engine_id or getattr(ts, "selected_engine", "") or "").lower()
+    base_url = str(getattr(ts, "openai_base_url", "") or "").lower()
+    return selected == "openrouter" or (selected == "openai" and "openrouter" in base_url)
+
+
+def ai_request_concurrency(config_manager, engine_id: str = "") -> int:
+    """Parallel requests for the engine: the ai_concurrency setting, with a floor for OpenRouter.
+
+    The translator's semaphore and the pipeline's step size both use this, so
+    one cannot silently cap the other.
+    """
+    ts = getattr(config_manager, "translation_settings", None)
+    try:
+        configured = max(1, int(getattr(ts, "ai_concurrency", 1) or 1))
+    except (TypeError, ValueError):
+        configured = 1
+    if uses_openrouter(config_manager, engine_id):
+        return max(configured, OPENROUTER_MIN_CONCURRENCY)
+    return configured
+
 
 def ai_lines_per_request(config_manager, engine=None) -> int:
     """How many lines one batched AI request carries.
@@ -200,7 +238,10 @@ def ai_lines_per_request(config_manager, engine=None) -> int:
         return min(batch_size, GEMINI_MAX_BATCH_ITEMS)
     batch_format = str(getattr(ts, "ai_batch_format", "scene") or "scene").strip().lower()
     if batch_format == "scene":
-        return max(1, int(getattr(ts, "ai_scene_batch_size", 15) or 15))
+        lines = max(1, int(getattr(ts, "ai_scene_batch_size", 15) or 15))
+        if uses_openrouter(config_manager):
+            return max(lines, OPENROUTER_MIN_SCENE_LINES)
+        return lines
     return batch_size
 
 
@@ -612,25 +653,6 @@ class AsyncBaseAITranslator(BaseTranslator):
       - self._semaphore_count: int  (max parallel API requests)
     """
 
-    _SYSTEM_PROMPT_TEMPLATE = (
-        "You are a professional game translator. "
-        "Translate game dialogue and UI text from {src} to {tgt}. "
-        "Preserve ALL special placeholders and XML tags exactly: tokens like <ph id=\"N\">...</ph>, "
-        "[variable], {tag}, {color=#fff}. "
-        "Maintain the tone, register and style of the original. "
-        "Return only the translated text, no explanations."
-    )
-
-    _BATCH_SYSTEM_PROMPT_TEMPLATE = (
-        "You are a professional game translator. "
-        "Translate game dialogue/UI text from {src} to {tgt}. "
-        "Rules: 1) Preserve ALL special tokens/tags exactly (XML tags like <ph id=\"N\">...</ph>, [var], {tag}). "
-        "2) Maintain tone, register, style. "
-        "3) You will receive an XML block with numbered <item> elements. "
-        "Return the SAME XML structure with translated text inside each <item>. "
-        "Do NOT add explanations or extra content outside the XML."
-    )
-
     _ALLOW_FORCED_MODEL_PROFILE: bool = False
 
     def __init__(
@@ -659,6 +681,9 @@ class AsyncBaseAITranslator(BaseTranslator):
         self._engine: TranslationEngine = TranslationEngine.OPENAI
         self._client: Optional[AsyncOpenAI] = None
         self._semaphore: Optional[asyncio.Semaphore] = None
+        # time.monotonic() until which every request waits after a 429.
+        self._cooldown_until: float = 0.0
+        self._last_success: float = time.monotonic()
         self._last_call_content_filtered: bool = False
         self._last_call_quota_exceeded: bool = False
         self._last_call_error: Optional[str] = None
@@ -924,10 +949,17 @@ class AsyncBaseAITranslator(BaseTranslator):
             "{\"translations\": [{\"id\": integer, \"translated_text\": string}]}"
         )
 
+    def _custom_prompt(self) -> str:
+        settings = getattr(self.config_manager, "translation_settings", None)
+        return getattr(settings, "ai_custom_system_prompt", "") or ""
+
     def _get_max_tokens(self) -> int:
+        limit = AI_DEFAULT_MAX_TOKENS
         if self.config_manager:
-            return getattr(self.config_manager.translation_settings, "ai_max_tokens", AI_DEFAULT_MAX_TOKENS)
-        return AI_DEFAULT_MAX_TOKENS
+            limit = getattr(self.config_manager.translation_settings, "ai_max_tokens", AI_DEFAULT_MAX_TOKENS)
+        if "openrouter" in str(getattr(self, "_base_url", "") or ""):
+            return max(limit, OPENROUTER_MIN_MAX_TOKENS)
+        return limit
 
     def _get_retry_count(self) -> int:
         if self.config_manager:
@@ -940,6 +972,7 @@ class AsyncBaseAITranslator(BaseTranslator):
         content_filtered: bool = False,
         quota_exceeded: bool = False,
         error: Optional[str] = None,
+        truncated: bool = False,
     ) -> None:
         """Record the latest _call_api outcome both on self and in task-local context."""
         self._last_call_content_filtered = content_filtered
@@ -950,6 +983,36 @@ class AsyncBaseAITranslator(BaseTranslator):
             outcome["content_filtered"] = content_filtered
             outcome["quota_exceeded"] = quota_exceeded
             outcome["error"] = error
+            outcome["truncated"] = truncated
+
+    def _start_cooldown(self, seconds: float) -> None:
+        """Pauses all requests after a 429 and says so in the log, once per pause.
+
+        Without it every parallel request ran into the same limit, and a
+        "Retry-After: 60" looked like a frozen run.
+        """
+        now = time.monotonic()
+        already_waiting = self._cooldown_until > now
+        self._cooldown_until = max(self._cooldown_until, now + seconds)
+        if already_waiting or seconds < 5:
+            return
+        default = (
+            "The AI provider is rate limiting model '{model}'. Waiting {seconds} seconds. "
+            "If this keeps happening, choose another model."
+        )
+        values = {"model": self._model, "seconds": int(round(seconds))}
+        if self.config_manager and hasattr(self.config_manager, "get_log_text"):
+            message = self.config_manager.get_log_text("ai_rate_limited_wait", default, **values)
+        else:
+            message = default.format(**values)
+        self.emit_log("warning", message)
+
+    async def _wait_for_cooldown(self) -> None:
+        while True:
+            remaining = self._cooldown_until - time.monotonic()
+            if remaining <= 0 or (self.should_stop_callback and self.should_stop_callback()):
+                return
+            await asyncio.sleep(min(remaining, 0.5))
 
     async def _call_api(
         self,
@@ -1000,6 +1063,7 @@ class AsyncBaseAITranslator(BaseTranslator):
                             "schema": AI_BATCH_SCHEMA
                         }
                     }
+                await self._wait_for_cooldown()
                 response = await client.chat.completions.create(**kwargs)
                 finish_reason = response.choices[0].finish_reason
                 if finish_reason == "content_filter":
@@ -1013,7 +1077,14 @@ class AsyncBaseAITranslator(BaseTranslator):
                 content = response.choices[0].message.content or None
                 if content:
                     self.logger.debug(f"[{self.__class__.__name__}] Raw Response (truncated): {content[:300]}")
-                    self._set_call_outcome()
+                    self._last_success = time.monotonic()
+                    cut_off = finish_reason == "length"
+                    if cut_off:
+                        self.logger.warning(
+                            f"[{self.__class__.__name__}] Response cut off at max_tokens; "
+                            "the unfinished lines are asked again."
+                        )
+                    self._set_call_outcome(truncated=cut_off)
                 else:
                     self._set_call_outcome(error="Empty response from AI model")
                 return content
@@ -1098,8 +1169,9 @@ class AsyncBaseAITranslator(BaseTranslator):
                         except Exception:
                             pass
                         if status == 429:
+                            # OpenAI reports an empty account as a 429 too.
                             is_quota = True
-                            is_retryable = True
+                            is_retryable = "insufficient_quota" not in str(exc)
                         elif status in (500, 502, 503, 504):
                             is_retryable = True
                         # 400, 401, 403 → not retryable
@@ -1107,25 +1179,41 @@ class AsyncBaseAITranslator(BaseTranslator):
                         is_retryable = True
 
                 err_text = str(exc) or type(exc).__name__
+                payment_required = (
+                    _OPENAI_AVAILABLE and isinstance(exc, APIStatusError) and exc.status_code == 402
+                )
+                # OpenRouter also answers 402 while the requests already running
+                # hold the rest of a small balance ("in_flight_budget_exhausted").
+                # That clears when they finish, so it is waited out like a 429.
+                if payment_required and "in_flight_budget" in err_text:
+                    payment_required = False
+                    is_quota = is_retryable = True
+                # No credit left: waiting does not help, so the run must stop.
+                out_of_credit = "insufficient_quota" in err_text or payment_required
 
-                if not is_retryable and not is_quota:
+                if out_of_credit or (not is_retryable and not is_quota):
                     self.logger.error(f"[{self.__class__.__name__}] Non-retryable error: {exc}")
-                    self._set_call_outcome(quota_exceeded=False, error=err_text)
+                    self._set_call_outcome(quota_exceeded=out_of_credit, error=err_text)
                     return None
 
                 if attempt >= retries:
+                    give_up = False
                     if is_quota:
-                        self.logger.warning(f"[{self.__class__.__name__}] Quota exceeded after {retries} retries.")
+                        give_up = time.monotonic() - self._last_success >= RATE_LIMIT_GIVE_UP_SECONDS
+                        self.logger.warning(f"[{self.__class__.__name__}] Rate limited after {retries} retries.")
                     else:
                         self.logger.warning(f"[{self.__class__.__name__}] API error after {retries} retries: {exc}")
-                    self._set_call_outcome(quota_exceeded=is_quota, error=err_text)
+                    self._set_call_outcome(quota_exceeded=give_up, error=err_text)
                     return None
 
                 wait = retry_after if retry_after else _jitter_sleep(2.0, attempt)
                 self.logger.warning(
                     f"[{self.__class__.__name__}] Retry {attempt + 1}/{retries} in {wait:.1f}s — {exc}"
                 )
-                await asyncio.sleep(wait)
+                if is_quota:
+                    self._start_cooldown(wait)  # the next attempt waits it out
+                else:
+                    await asyncio.sleep(wait)
 
         self._set_call_outcome(error="API call failed")
         return None
@@ -1180,29 +1268,9 @@ class AsyncBaseAITranslator(BaseTranslator):
                 src = "the original language"
             tgt = _SUPPORTED_LANGUAGES.get(request.target_lang, request.target_lang)
 
-            custom_prompt = None
-            if self.config_manager:
-                custom_prompt = getattr(self.config_manager.translation_settings, "ai_custom_system_prompt", None)
-
-            if custom_prompt and custom_prompt.strip():
-                system_prompt = (
-                    custom_prompt.strip() +
-                    "\n\nImportant: You must strictly preserve all placeholders like __PH_0__, __PH_1__ exactly as they appear."
-                )
-            else:
-                system_prompt = (
-                    "You are a professional game translator. "
-                    f"Translate game dialogue and UI text from {src} to {tgt}. "
-                    "Preserve ALL special placeholders exactly: tokens like __PH_0__, __PH_1__, "
-                    "[variable], {tag}, {color=#fff}. "
-                    "Maintain the tone, register and style of the original. "
-                    "Return only the translated text, no explanations.\n\n"
-                    "Examples with placeholders:\n"
-                    "- Input: \"Hello __PH_0__, welcome to __PH_1__.\"\n"
-                    "- Output: \"Merhaba __PH_0__, __PH_1__ sitesine hoş geldiniz.\"\n"
-                    "- Input: \"Press {i}Enter{/i} to start [game_name].\"\n"
-                    "- Output: \"{i}Enter{/i} tuşuna basarak [game_name] oyununu başlatın.\""
-                )
+            system_prompt = build_translation_prompt(
+                src, tgt, "single", xml_mode, self._custom_prompt()
+            )
             user_content = mapped_protected
 
         real_orig = metadata.get("original_text") or source_text
@@ -1219,6 +1287,13 @@ class AsyncBaseAITranslator(BaseTranslator):
                 )
         finally:
             _CALL_OUTCOME.reset(token)
+
+        if response is not None and outcome.get("truncated"):
+            return TranslationResult(
+                real_orig, "", request.source_lang, request.target_lang,
+                self._engine, False, confidence=0.0,
+                error="Response cut off (max_tokens)", metadata=metadata,
+            )
 
         if response is None:
             if outcome.get("content_filtered"):
@@ -1242,6 +1317,7 @@ class AsyncBaseAITranslator(BaseTranslator):
             translated = restore_renpy_syntax_xml(response.strip(), placeholders)
             missing = validate_translation_integrity(translated, placeholders)
             if missing:
+                note_refused(real_orig, translated)
                 translated = real_orig
         else:
             unmapped_response = self._map_ascii_to_unicode_placeholders(response.strip(), ascii_map)
@@ -1258,6 +1334,8 @@ class AsyncBaseAITranslator(BaseTranslator):
                     recovered = inject_missing_placeholders(translated, protected, placeholders, missing)
                     recovered = restore_renpy_syntax(recovered, placeholders)
                     still_missing = validate_translation_integrity(recovered, placeholders)
+                    if still_missing:
+                        note_refused(real_orig, translated)
                     translated = recovered if not still_missing else real_orig
 
         # Clean any leftover orphaned/mangled placeholder residues at the very end
@@ -1376,29 +1454,9 @@ class AsyncBaseAITranslator(BaseTranslator):
                     user_content = instruction + _build_scene_batch(protected_list, speakers_list)
                 else:
                     # Generic / OpenAI / DeepSeek / Local LLM scene mode
-                    custom_prompt = None
-                    if self.config_manager:
-                        custom_prompt = getattr(self.config_manager.translation_settings, "ai_custom_system_prompt", None)
-
-                    if custom_prompt and custom_prompt.strip():
-                        system_prompt = (
-                            custom_prompt.strip()
-                            + "\n\nImportant: You must strictly format each translated line as: [ID] Translated dialogue text. "
-                            "Do not include the speaker name in the output. Do not skip any lines. "
-                            "Preserve all special tags and placeholders like __PH_0__, [var], {b} exactly."
-                        )
-                    else:
-                        system_prompt = (
-                            "You are an expert visual novel and video game translator. "
-                            f"Translate the following scene dialogue from {src_label} to {tgt_lang}. "
-                            "Maintain character voice, emotional context, relationship dynamics, and natural dialogue flow.\n\n"
-                            "Strict Rules:\n"
-                            "1) Preserve ALL special tokens and tags exactly as they appear (like __PH_0__, __PH_1__, [var], {b}, {color=...}).\n"
-                            "2) Return each line with its exact index tag matching the input: [0] Translated dialogue text\n"
-                            "3) Do NOT translate or include the speaker's name in your output line (return only the dialogue content).\n"
-                            "4) Do NOT skip any lines or combine multiple lines into one.\n"
-                            "5) Do NOT add any preamble, conversational commentary, or markdown fences."
-                        )
+                    system_prompt = build_translation_prompt(
+                        src_label, tgt_lang, "scene", xml_mode, self._custom_prompt()
+                    )
                     user_content = _build_scene_batch(protected_list, speakers_list)
             elif batch_format == "xml":
                 use_json = False
@@ -1425,26 +1483,9 @@ class AsyncBaseAITranslator(BaseTranslator):
                     )
                     user_content = instruction + _build_xml_batch(protected_list)
                 else:
-                    custom_prompt = None
-                    if self.config_manager:
-                        custom_prompt = getattr(self.config_manager.translation_settings, "ai_custom_system_prompt", None)
-
-                    if custom_prompt and custom_prompt.strip():
-                        system_prompt = (
-                            custom_prompt.strip()
-                            + "\n\nImportant: You must strictly enclose your translations in: "
-                            "<translations><item id=\"N\">Translated text</item></translations>. "
-                            "Preserve all placeholders and tags like __PH_0__, [var], {b} exactly."
-                        )
-                    else:
-                        system_prompt = (
-                            "You are a professional visual novel and game translator. "
-                            f"Translate each text item from {src_label} to {tgt_lang}. "
-                            "Strict Rules:\n"
-                            "1) Preserve the exact XML structure: <translations><item id=\"N\">Translated text</item></translations>\n"
-                            "2) Preserve ALL special placeholders, variables, and tags like __PH_0__, __PH_1__, [var], {b}, {color=...} exactly.\n"
-                            "3) Do NOT add any preamble, conversational commentary, or markdown fences."
-                        )
+                    system_prompt = build_translation_prompt(
+                        src_label, tgt_lang, "xml", xml_mode, self._custom_prompt()
+                    )
                     user_content = _build_xml_batch(protected_list)
             elif self._is_hy_mt2():
                 # Official structured-data instruction in the user message;
@@ -1463,34 +1504,9 @@ class AsyncBaseAITranslator(BaseTranslator):
                     src_label = "the original language"
                 tgt_lang = _SUPPORTED_LANGUAGES.get(tgt_lang_code, tgt_lang_code)
 
-                # Check for custom system prompt
-                custom_prompt = None
-                if self.config_manager:
-                    custom_prompt = getattr(self.config_manager.translation_settings, "ai_custom_system_prompt", None)
-
-                if custom_prompt and custom_prompt.strip():
-                    system_prompt = (
-                        custom_prompt.strip() +
-                        "\n\nImportant: You must strictly return your response in the requested JSON structure matching the schema: "
-                        "{'translations': [{'id': integer, 'translated_text': string}]}. "
-                        "Do not add any conversational text or markdown wrappers. "
-                        "You must strictly preserve all placeholders like __PH_0__, __PH_1__ exactly as they appear."
-                    )
-                else:
-                    system_prompt = (
-                        "You are a professional game translator. "
-                        f"Translate game dialogue/UI text from {src_label} to {tgt_lang}. "
-                        "Rules: 1) Preserve ALL special tokens/tags exactly (like __PH_0__, __PH_1__, [var], {tag}). "
-                        "2) Maintain tone, register, style. "
-                        "3) Respond ONLY with a JSON object matching this schema: "
-                        "{'translations': [{'id': integer, 'translated_text': string}]}. "
-                        "Do NOT add any conversational prefix, suffix, or markdown code block formatting.\n\n"
-                        "Examples with placeholders:\n"
-                        "- Input: \"Hello __PH_0__, welcome to __PH_1__.\"\n"
-                        "- Output: \"Merhaba __PH_0__, __PH_1__ sitesine hoş geldiniz.\"\n"
-                        "- Input: \"Press {i}Enter{/i} to start [game_name].\"\n"
-                        "- Output: \"{i}Enter{/i} tuşuna basarak [game_name] oyununu başlatın.\""
-                    )
+                system_prompt = build_translation_prompt(
+                    src_label, tgt_lang, "json", xml_mode, self._custom_prompt()
+                )
                 user_content = _build_json_batch(protected_list)
 
             outcome: Dict[str, Any] = {
@@ -1566,14 +1582,25 @@ class AsyncBaseAITranslator(BaseTranslator):
                     if all(x is None for x in parsed):
                         parsed = _parse_scene_batch(response, len(chunk), speakers_list)
 
+            if outcome.get("truncated"):
+                # The last line that came back may have been cut in the middle.
+                last = max((i for i, text in enumerate(parsed) if text is not None), default=None)
+                if last is not None:
+                    parsed[last] = None
+
+            missing_lines = [i for i, text in enumerate(parsed) if text is None]
+            if missing_lines:
+                # Asked in parallel; translate_single takes the semaphore itself.
+                again = await asyncio.gather(*(self.translate_single(chunk[i][1]) for i in missing_lines))
+                for i, result in zip(missing_lines, again):
+                    results[chunk[i][0]] = result
+
             for i, (orig_idx, req) in enumerate(chunk):
                 src_text = source_list[i]
                 req_meta = req.metadata if isinstance(req.metadata, dict) else {}
                 real_orig = req_meta.get('original_text') or src_text
                 translated_raw = parsed[i]
                 if translated_raw is None:
-                    # Fallback to individual translate
-                    results[orig_idx] = await self.translate_single(req)
                     continue
 
                 if xml_mode:
@@ -1581,6 +1608,7 @@ class AsyncBaseAITranslator(BaseTranslator):
                     translated = restore_renpy_syntax_xml(translated_raw.strip(), placeholder_list[i])
                     missing = validate_translation_integrity(translated, placeholder_list[i])
                     if missing:
+                        note_refused(real_orig, translated)
                         translated = real_orig
                 else:
                     unmapped_raw = self._map_ascii_to_unicode_placeholders(translated_raw.strip(), ascii_maps_list[i])
@@ -1599,6 +1627,8 @@ class AsyncBaseAITranslator(BaseTranslator):
                             )
                             recovered = restore_renpy_syntax(recovered, placeholder_list[i])
                             still_missing = validate_translation_integrity(recovered, placeholder_list[i])
+                            if still_missing:
+                                note_refused(real_orig, translated)
                             translated = recovered if not still_missing else real_orig
                 
                 # Clean any leftover orphaned/mangled placeholder residues at the very end
@@ -1637,6 +1667,9 @@ class AsyncBaseAITranslator(BaseTranslator):
                 pass
             self._client = None
 
+    async def _probe_request(self, client) -> None:
+        await client.models.list()
+
     async def probe_endpoint(self, timeout: float = 10.0) -> Optional[str]:
         """Cheap reachability/auth check before a run. None = usable, else a reason.
 
@@ -1649,7 +1682,7 @@ class AsyncBaseAITranslator(BaseTranslator):
             return None
         try:
             client = self._get_client().with_options(timeout=timeout, max_retries=0)
-            await client.models.list()
+            await self._probe_request(client)
             return None
         except APIConnectionError as exc:
             return f"cannot connect to {self._base_url or 'the API'} ({exc.__class__.__name__})"
@@ -1666,6 +1699,30 @@ class AsyncBaseAITranslator(BaseTranslator):
 # ─────────────────────────────────────────────────────────────────────────────
 # OpenAITranslator
 # ─────────────────────────────────────────────────────────────────────────────
+
+def effective_openai_model(engine_id: str, configured: str, base_url: Optional[str] = None) -> str:
+    """The model an OpenAI-family engine really sends for the stored ``openai_model``.
+
+    OpenAI, DeepSeek and OpenRouter share that one setting, so the stored name can
+    belong to another of them. The engines and the settings fields both ask here.
+    """
+    model = (configured or "").strip()
+    low = model.lower()
+    url = str(base_url or "").lower()
+    if engine_id == "openrouter":
+        return model if "/" in model else OPENROUTER_DEFAULT_MODEL
+    if engine_id == "deepseek" or (engine_id == "openai" and "deepseek" in url):
+        foreign = "/" in model or low.startswith((
+            "gpt-", "chatgpt-", "o1", "o3", "o4",
+            "claude", "gemini", "llama", "qwen",
+            "mistral", "gemma", "phi-",
+        ))
+        return _DEEPSEEK_DEFAULT_MODEL if not model or foreign else model
+    if engine_id == "openai" and (not url or "api.openai.com" in url):
+        if "/" in model or low.startswith("deepseek"):
+            return "gpt-4o-mini"
+    return model or "gpt-4o-mini"
+
 
 class OpenAITranslator(AsyncBaseAITranslator):
     """
@@ -1700,10 +1757,9 @@ class OpenAITranslator(AsyncBaseAITranslator):
         if type(self) is OpenAITranslator and (
             not resolved_base_url or "api.openai.com" in str(resolved_base_url).lower()
         ):
-            lowered_model = resolved_model.lower()
-            if "/" in resolved_model or lowered_model.startswith("deepseek"):
-                replaced_model = resolved_model
-                resolved_model = "gpt-4o-mini"
+            used = effective_openai_model("openai", resolved_model, resolved_base_url)
+            if used != resolved_model:
+                replaced_model, resolved_model = resolved_model, used
 
         timeout = AI_DEFAULT_TIMEOUT
         if config_manager:
@@ -1768,24 +1824,10 @@ class DeepSeekTranslator(OpenAITranslator):
             ts = getattr(config_manager, "translation_settings", None)
             configured = (getattr(ts, "openai_model", "") or "").strip()
 
+        resolved_model = effective_openai_model("deepseek", configured)
         replaced_model = None
-        low = configured.lower()
-        is_foreign_model = bool(
-            configured and (
-                "/" in configured
-                or low.startswith((
-                    "gpt-", "chatgpt-", "o1", "o3", "o4",
-                    "claude", "gemini", "llama", "qwen",
-                    "mistral", "gemma", "phi-",
-                ))
-            )
-        )
-        if not configured or is_foreign_model:
-            if configured and low != "gpt-4o-mini":
-                replaced_model = configured
-            resolved_model = _DEEPSEEK_DEFAULT_MODEL
-        else:
-            resolved_model = configured
+        if configured and resolved_model != configured and configured.lower() != "gpt-4o-mini":
+            replaced_model = configured
 
         kwargs.pop("base_url", None)
         super().__init__(
@@ -1823,7 +1865,7 @@ class DeepSeekTranslator(OpenAITranslator):
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 # OpenRouter model ids are always "vendor/model"; the OpenAI default ("gpt-4o-mini")
 # would be rejected, so a name without a slash is replaced by this one.
-OPENROUTER_DEFAULT_MODEL = "google/gemini-2.5-flash"
+OPENROUTER_DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1017"
 
 
 class OpenRouterTranslator(OpenAITranslator):
@@ -1847,15 +1889,31 @@ class OpenRouterTranslator(OpenAITranslator):
             api_key=api_key,
             proxy_manager=proxy_manager,
             config_manager=config_manager,
-            model=model if model and "/" in model else OPENROUTER_DEFAULT_MODEL,
+            model=effective_openai_model("openrouter", model or ""),
             base_url=OPENROUTER_BASE_URL,
             **kwargs,
         )
+        if kwargs.get("semaphore_count") is None:
+            self._semaphore_count = ai_request_concurrency(config_manager, "openrouter")
         if model and "/" not in model:
             self.logger.info(
                 "[OpenRouterTranslator] Model '%s' is not an OpenRouter id (vendor/model); using %s.",
                 model, OPENROUTER_DEFAULT_MODEL,
             )
+
+    async def _probe_request(self, client) -> None:
+        # OpenRouter lists its models without a key, so /models cannot tell a
+        # wrong key; /key answers 401 for one.
+        await client.get("/key", cast_to=object)
+
+    def _provider_extra_body(self) -> Optional[Dict[str, Any]]:
+        """Reasoning is on by default for many models; translation does not need it.
+
+        It costs time and money, and its tokens count against max_tokens, which
+        can cut a batch off. A model that cannot turn it off answers 400 and the
+        request is repeated without this field.
+        """
+        return {"reasoning": {"effort": "none"}}
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -2004,26 +2062,6 @@ def _build_gemini_thinking_config(model: Optional[str] = None) -> Optional[Any]:
         except Exception:
             return None
     return None
-
-
-_GEMINI_BATCH_SYSTEM_PROMPT = (
-    "You are a professional game translator. "
-    "Translate game dialogue and UI text from {src} to {tgt}. "
-    "Rules: "
-    "1) Preserve ALL special tokens/tags exactly: XML tags like <ph id=\"N\">...</ph>, [variable], {{tag}}, {{color=#fff}}. "
-    "2) Maintain the tone, register, style, and natural flow of the dialogue. "
-    "3) You will receive an XML block with numbered <item id=\"...\"> elements. "
-    "Return the EXACT SAME XML structure with the translated text inside each <item>. "
-    "Do NOT add markdown code ticks (```xml), explanations, notes, or extra content outside the XML."
-)
-
-_GEMINI_SINGLE_SYSTEM_PROMPT = (
-    "You are a professional game translator. "
-    "Translate game dialogue and UI text from {src} to {tgt}. "
-    "Preserve ALL special placeholders and tags exactly: <ph id=\"N\">...</ph>, [variable], {{tag}}, {{color=#fff}}. "
-    "Maintain the tone, register, and style of the original. "
-    "Return ONLY the translated text without explanations, markdown ticks, or surrounding quotes."
-)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -2324,6 +2362,7 @@ class GeminiTranslator(BaseTranslator):
                 restored = restore_renpy_syntax(recovered, placeholders)
 
         if validate_translation_integrity(restored, placeholders):
+            note_refused(metadata.get('original_text') or req.text, restored)
             return None
         return restored
 
@@ -2415,16 +2454,9 @@ class GeminiTranslator(BaseTranslator):
                 metadata=metadata,
             )
 
-        custom_prompt = self._get_custom_system_prompt()
-        if custom_prompt:
-            system_instruction = (
-                f"{custom_prompt}\n\n"
-                f"Translate game dialogue and UI text from {src_name} to {tgt_name}. "
-                'Preserve ALL special placeholders and tags exactly: <ph id="N">...</ph>, [variable], {tag}, {color=#fff}. '
-                "Return ONLY the translated text without explanations, markdown ticks, or surrounding quotes."
-            )
-        else:
-            system_instruction = _GEMINI_SINGLE_SYSTEM_PROMPT.format(src=src_name, tgt=tgt_name)
+        system_instruction = build_translation_prompt(
+            src_name, tgt_name, "single", True, self._get_custom_system_prompt()
+        )
         prompt = f"Translate the following text from {src_name} to {tgt_name}:\n{source_text}"
         max_tokens = getattr(request, 'max_tokens', None) or self._max_tokens
         temperature = getattr(request, 'temperature', None)
@@ -2502,19 +2534,9 @@ class GeminiTranslator(BaseTranslator):
         tgt_name = _SUPPORTED_LANGUAGES.get(target_lang, target_lang)
 
         xml_batch = _build_xml_batch([r.text for r in chunk])
-        custom_prompt = self._get_custom_system_prompt()
-        if custom_prompt:
-            system_instruction = (
-                f"{custom_prompt}\n\n"
-                f"Translate game dialogue and UI text from {src_name} to {tgt_name}.\n"
-                "Rules:\n"
-                '1) Preserve ALL special tokens/tags exactly: XML tags like <ph id="N">...</ph>, [variable], {tag}, {color=#fff}.\n'
-                '2) You will receive an XML block with numbered <item id="..."> elements. '
-                "Return the EXACT SAME XML structure with the translated text inside each <item>. "
-                "Do NOT add markdown code ticks (```xml), explanations, notes, or extra content outside the XML."
-            )
-        else:
-            system_instruction = _GEMINI_BATCH_SYSTEM_PROMPT.format(src=src_name, tgt=tgt_name)
+        system_instruction = build_translation_prompt(
+            src_name, tgt_name, "xml", True, self._get_custom_system_prompt()
+        )
         # Batch token budget: allocate proportionally up to 8192
         batch_max_tokens = min(8192, max(2048, len(chunk) * 200))
 

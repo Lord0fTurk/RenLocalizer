@@ -256,3 +256,14 @@ def test_no_report_means_no_rejected_lines(game):
     store = EditorStore()
     store.load(load_language(game, "turkish").rows)
     assert store.stats()["rejected"] == 0
+
+
+def test_double_bracket_is_text_not_a_variable():
+    from src.core.editor.checks import find_problem
+
+    original = "He shouts {i}[[SHOUTING]{/i} at [name]."
+    assert find_problem(original, "{i}[[BAĞIRIYOR]{/i} diye [name] adlı kişiye bağırıyor.") is None
+    # The escape and real variables still have to survive.
+    assert find_problem(original, "{i}[BAĞIRIYOR]{/i} [name]") == "placeholder_set_mismatch"
+    assert find_problem(original, "{i}[[BAĞIRIYOR]{/i} [isim]") == "placeholder_set_mismatch"
+    assert find_problem("[[[name]", "[[[isim]") == "placeholder_set_mismatch"

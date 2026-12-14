@@ -44,6 +44,7 @@ from src.core.syntax_guard import (
     inject_missing_placeholders,
 )
 from .base import (
+    note_refused,
     IN_FALLBACK,
     BaseTranslator,
     TranslationEngine,
@@ -570,6 +571,7 @@ class NvidiaTranslator(BaseTranslator):
                 if not validate_translation_integrity(injected, ph):
                     restored, missing = injected, []
             if missing:
+                note_refused(meta.get("original_text", req.text), restored)
                 chunk_errors[i] = ("Placeholder integrity check failed", False)
                 failed.append(i)
                 continue

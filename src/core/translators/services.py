@@ -27,6 +27,7 @@ from src.core.syntax_guard import (
 )
 from src.version import VERSION as _APP_VERSION
 from .base import (
+    note_refused,
     IN_FALLBACK,
     BaseTranslator,
     TranslationEngine,
@@ -812,6 +813,8 @@ class LibreTranslateTranslator(BaseTranslator):
                                     restored = injected
                                     missing = False
 
+                            if missing:
+                                note_refused(orig_text, restored)
                             success = not missing
                             confidence = 0.9 if success else 0.0
 
@@ -1107,6 +1110,7 @@ class BingTranslator(BaseTranslator):
                 if not validate_translation_integrity(injected, placeholders):
                     restored, missing = injected, []
             if missing:
+                note_refused(meta.get("original_text", req.text), restored)
                 chunk_errors[i] = ("Placeholder integrity check failed", False)
                 failed_indices.append(i)
                 continue
@@ -1114,6 +1118,7 @@ class BingTranslator(BaseTranslator):
                 # The service dropped or split a token: every real one was restored,
                 # but a stray bracket is left. The pipeline guard would discard the
                 # line and keep the English source, so hand it to the fallback now.
+                note_refused(meta.get("original_text", req.text), restored)
                 chunk_errors[i] = ("Placeholder token remnant in output", False)
                 failed_indices.append(i)
                 continue

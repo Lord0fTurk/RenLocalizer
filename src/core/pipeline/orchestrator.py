@@ -26,7 +26,7 @@ from src.core.translator import (
     DeepLTranslator,
 )
 from src.core.translators.factory import build_translator, engine_enum
-from src.utils.engine_registry import is_llm_engine, normalize_engine_id
+from src.utils.engine_registry import is_llm_engine, normalize_engine_id, engine_spec
 from src.core.ai_translator import (
     profile_prefers_single_segment as _profile_prefers_single_segment,
 )
@@ -60,6 +60,7 @@ from .extraction import (
     generate_all_strings_file, generate_native_tlid_content, merge_tl_content,
     reopen_stale_tl_entries, collect_coverage_warnings,
     audit_image_only_ui, audit_compiled_only_scripts, audit_dynamic_ui_runtime,
+    drop_shipped_duplicate_strings,
 )
 from .translating import (
     record_translation_guard_event as _record_guard,
@@ -554,7 +555,7 @@ class TranslationPipeline:
         # A run halted by the engine's quota/rate limit used to be reported as
         # "Stopped by the user" (same in RenLocalizer's "Detenido por el usuario").
         if getattr(self, '_stop_reason', None) == 'quota':
-            engine_name = getattr(self.engine, 'value', str(self.engine))
+            engine_name = self._engine_label()
             return PipelineResult(
                 success=False,
                 message=self.config.get_log_text('error_api_quota', engine=engine_name),
@@ -592,6 +593,20 @@ class TranslationPipeline:
                     entries.append(e)
                     source_copies += 1
         return entries, source_copies
+
+    def _drop_shipped_duplicates(self, lang_dir: str) -> None:
+        """Keep the game's own compiled translation: ours must not repeat it."""
+        try:
+            removed = drop_shipped_duplicate_strings(lang_dir, self.tl_parser._unescape_string)
+        except Exception as exc:
+            self.logger.warning(f"Shipped translation check failed: {exc}")
+            return
+        if removed:
+            self.log_message.emit("info", self.config.get_log_text(
+                'log_shipped_tl_skipped',
+                "The game already translates {count} of these lines; its own translation is kept.",
+                count=removed,
+            ))
 
     def _save_tl_files(self, tl_files, translations):
         """Write translations; also rewrite files that need repair.
@@ -864,6 +879,7 @@ class TranslationPipeline:
         except Exception:
             game_dir = None
 
+        self._drop_shipped_duplicates(str(lang_dir))
         tl_files = self.tl_parser.parse_directory(str(tl_path), lang_dir.name)
 
         target_tl_dir = os.path.normcase(os.path.join(str(tl_path), lang_dir.name))
@@ -1218,6 +1234,7 @@ class TranslationPipeline:
         renpy_lang = reverse_lang_map.get(self.target_language.lower(), self.target_language)
 
         tl_path = os.path.join(game_dir, 'tl')
+        self._drop_shipped_duplicates(os.path.join(tl_path, renpy_lang))
         tl_files = self.tl_parser.parse_directory(tl_path, renpy_lang)
 
         target_tl_dir = os.path.normcase(os.path.join(tl_path, renpy_lang))
@@ -1338,6 +1355,7 @@ class TranslationPipeline:
                 strings_saved = self._generate_strings_json(tl_files, lang_dir)
                 self._manage_runtime_hook()
                 self._export_saved_strings(game_dir, renpy_lang, strings_saved)
+                self._drop_shipped_duplicates(lang_dir)
 
                 try:
                     self._write_translation_reports(lang_dir)
@@ -1421,6 +1439,7 @@ class TranslationPipeline:
             strings_saved = self._generate_strings_json(tl_files_updated, lang_dir, extra_translations=translations)
             self._manage_runtime_hook()
             self._export_saved_strings(game_dir, renpy_lang, strings_saved)
+            self._drop_shipped_duplicates(lang_dir)
 
         try:
             self._write_translation_reports(report_dir)
@@ -1978,6 +1997,13 @@ class TranslationPipeline:
     # This method is ~940 lines and deeply coupled. It remains here for now,
     # delegating helper calls to the translating submodule where possible.
 
+    def _engine_label(self) -> str:
+        """The name the user picked: DeepSeek and OpenRouter run as the OpenAI engine."""
+        selected = engine_spec(getattr(self.config.translation_settings, 'selected_engine', ''))
+        if selected is None or engine_enum(selected.id) != self.engine:
+            selected = engine_spec(self.engine)
+        return selected.label if selected else str(getattr(self.engine, 'value', self.engine))
+
     def _translate_entries(self, entries: List[TranslationEntry]) -> Dict[str, str]:
         """Girişleri çevir (placeholder koruması zorunlu)."""
         from src.core.translator import protect_renpy_syntax
@@ -1988,6 +2014,8 @@ class TranslationPipeline:
         )
         translations = {}
         self._last_atomic_segments = {}
+        # translation_id -> engine output the guard refused (the editor shows it).
+        self._rejected_outputs: Dict[str, str] = {}
         formatter = RenPyOutputFormatter()
         try:
             _engine_val = getattr(self.engine, 'value', str(self.engine))
@@ -2219,7 +2247,7 @@ class TranslationPipeline:
                     'log_engine_unreachable',
                     "The {engine} engine is not usable: {reason}. Nothing was translated — "
                     "check the URL/API key, or start Ollama / LM Studio / the built-in server first.",
-                    engine=getattr(self.engine, 'value', str(self.engine)), reason=reason,
+                    engine=self._engine_label(), reason=reason,
                 )
                 self.log_message.emit("error", message)
                 try:
@@ -2793,6 +2821,7 @@ class TranslationPipeline:
                         )
                         if blocked_reason is not None:
                             self._run_counts['guard_blocked'] += 1
+                            self._rejected_outputs[tid] = before_guard
                             guard_reason_text = self._get_guard_reason_text(blocked_reason)
                             self.log_message.emit("guard", self.config.get_log_text(
                                 'log_guard_reverted_translation',

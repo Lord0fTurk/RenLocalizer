@@ -134,7 +134,8 @@ ApplicationWindow {
                 showToast(appBackend.getTextWithDefault("translation_completed", "Çeviri tamamlandı!"), "success")
             } else {
                 currentStage = "error"
-                showToast(appBackend.getTextWithDefault("pipeline_translate_failed", "Translation failed") + ": " + message, "error")
+                if (!warningDialog.visible) // a failed run already explains itself in the box
+                    showToast(appBackend.getTextWithDefault("pipeline_translate_failed", "Translation failed") + ": " + message, "error")
             }
         }
 
@@ -200,7 +201,8 @@ ApplicationWindow {
         target: editorBackend
         function onNotify(level, message) {
             appendLog(level, message)
-            showToast(message, level)
+            if (!warningDialog.visible)
+                showToast(message, level)
         }
     }
 

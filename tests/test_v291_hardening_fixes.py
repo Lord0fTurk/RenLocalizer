@@ -163,6 +163,8 @@ def test_async_ai_error_vs_content_filter_outcomes(tmp_path: Path, monkeypatch):
     fake_client = MagicMock()
     fake_client.chat.completions.create = AsyncMock(side_effect=FakeAPIStatusError(429))
     monkeypatch.setattr(tr, "_get_client", lambda: fake_client)
+    # 2.9.3: a 429 means "quota" only after a long stretch without success.
+    tr._last_success -= 1000
 
     req_single = TranslationRequest(
         text='<ph id="0">{b}</ph>Hello',

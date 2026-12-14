@@ -20,8 +20,16 @@ from src.core.editor.project import (
     LoadedLanguage, load_language, save_edits, sync_strings_json, sync_translation_cache,
 )
 from src.core.editor.store import KIND_FILTERS, STATUS_FILTERS, EditorStore
+from src.core.exceptions import EngineUnavailableError
+from src.core.translators.base import REFUSED
 
 PAGE_SIZE = 50
+# Lines per pipeline call in a batch: results arrive (and Stop keeps them) after each.
+BATCH_CHUNK_LIMIT = 100
+
+# Saved as written, these would break the line in game or be redone by the next
+# run. A long translation is only a hint, so it can be saved.
+_SAVABLE_PROBLEMS = {"", "length_inflation"}
 
 _PROBLEM_TEXT = {
     "placeholder_set_mismatch": ("editor_problem_placeholder", "A [variable] or placeholder from the original is missing or changed."),
@@ -46,7 +54,10 @@ class EditorBackend(QObject):
     pageChanged = pyqtSignal()         # rows, filters, paging, stats
     selectedChanged = pyqtSignal()
     notify = pyqtSignal(str, str, arguments=["level", "message"])
+    pickedChanged = pyqtSignal()       # checked rows
+    batchChanged = pyqtSignal()        # batch translation running / progress
     _workDone = pyqtSignal(object, object)
+    _chunkDone = pyqtSignal(object, object)
 
     def __init__(self, app_backend: Any, parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
@@ -73,8 +84,14 @@ class EditorBackend(QObject):
         self._rows: List[Dict[str, Any]] = []
         self._stats: Dict[str, int] = {}
         self._selected: Dict[str, Any] = {}
+        self._picked: set = set()
+        self._pick_anchor: Optional[int] = None
+        self._batch: Optional[Dict[str, Any]] = None
+        self._batch_cancel = threading.Event()
+        self._batch_pipeline: Any = None
 
         self._workDone.connect(self._on_work_done)
+        self._chunkDone.connect(self._apply_chunk)
         app_backend.translationStarted.connect(self._on_translation_started)
         app_backend.translationFinished.connect(self._on_translation_finished)
 
@@ -86,6 +103,12 @@ class EditorBackend(QObject):
             return text.format(**kwargs) if kwargs else text
         except (KeyError, IndexError, ValueError):
             return text
+
+    def _alert(self, message: str) -> None:
+        """Show an engine failure in a box; call before notify() so the toast is skipped."""
+        alert = getattr(self.app, "alert_failure", None)
+        if alert:
+            alert(message)
 
     def _run(self, job: Callable[[], Any], done: Callable[[Any], None]) -> None:
         """Run *job* off the GUI thread; *done* gets its result (or exception) on the GUI thread."""
@@ -108,6 +131,8 @@ class EditorBackend(QObject):
 
     def _on_work_done(self, done: Callable[[Any], None], result: Any) -> None:
         self._busy = False
+        if isinstance(result, EngineUnavailableError):
+            self._alert(str(result))
         if isinstance(result, Exception):
             self.notify.emit("error", f"❌ {result}")
         else:
@@ -146,6 +171,7 @@ class EditorBackend(QObject):
         self._rows = [self._view(r) for r in rows]
         self._stats = self.store.stats()
         self.pageChanged.emit()
+        self.pickedChanged.emit()
         ids = [r["id"] for r in self._rows]
         if self._selected.get("id") in ids:
             self._select(self._selected["id"])
@@ -259,6 +285,26 @@ class EditorBackend(QObject):
     def statusFilter(self) -> str:
         return self._status
 
+    @pyqtProperty(int, notify=pickedChanged)
+    def pickedCount(self) -> int:
+        return len(self._picked)
+
+    @pyqtProperty("QVariantList", notify=pickedChanged)
+    def pickedOnPage(self) -> List[int]:
+        return [r["id"] for r in self._rows if r["id"] in self._picked]
+
+    @pyqtProperty(bool, notify=batchChanged)
+    def batchRunning(self) -> bool:
+        return self._batch is not None
+
+    @pyqtProperty(int, notify=batchChanged)
+    def batchDone(self) -> int:
+        return self._batch["done"] if self._batch else 0
+
+    @pyqtProperty(int, notify=batchChanged)
+    def batchTotal(self) -> int:
+        return self._batch["total"] if self._batch else 0
+
     # ── Loading ─────────────────────────────────────────────────────────
 
     @pyqtSlot()
@@ -268,6 +314,8 @@ class EditorBackend(QObject):
 
         game_dir = self.app._tool_game_dir() or ""
         if self._loaded is not None and game_dir != self._game_dir:
+            self.stopBatch()
+            self._drop_picks()
             self._loaded = None
             self._game_dir = game_dir
             self._language = ""
@@ -309,6 +357,7 @@ class EditorBackend(QObject):
         def done(loaded: LoadedLanguage) -> None:
             self._loaded = loaded
             self.store.load(loaded.rows)
+            self._drop_picks()  # ids are reassigned by every load
             self._page = 1
             if self._pending_focus_query is not None or self._pending_focus_file is not None:
                 q = self._pending_focus_query or ""
@@ -409,21 +458,21 @@ class EditorBackend(QObject):
 
     @pyqtSlot(str)
     def applyEdit(self, text: str) -> None:
-        if self._locked or not self._selected:
+        if self._locked or self._batch is not None or not self._selected:
             return
         if text != self._selected.get("translated"):
             self._replace_row(self.store.update(self._selected["id"], text))
 
     @pyqtSlot()
     def revertSelected(self) -> None:
-        if self._locked or not self._selected:
+        if self._locked or self._batch is not None or not self._selected:
             return
         self._replace_row(self.store.revert(self._selected["id"]))
 
     @pyqtSlot(str, str, bool, result=int)
     def replaceAll(self, find: str, replace: str, match_case: bool) -> int:
         """Replace in translations matching the current filters; returns lines changed."""
-        if self._locked or not self._loaded:
+        if self._locked or self._batch is not None or not self._loaded:
             return 0
         count = self.store.replace_all(find, replace, match_case, self._search, self._file,
                                        self._kind, self._status)
@@ -490,6 +539,16 @@ class EditorBackend(QObject):
         if not edits:
             self.notify.emit("info", self._t("editor_nothing_to_save", "No changes to save."))
             return
+        blocked = sum(1 for rows in edits.values() for r in rows if r["problem"] not in _SAVABLE_PROBLEMS)
+        if blocked:
+            self.notify.emit("warning", self._t(
+                "editor_save_blocked",
+                "{count} lines were not saved: their codes or tags do not match the original. "
+                "Fix them (see Warnings) and save again.", count=blocked))
+            edits = {path: kept for path, rows in edits.items()
+                     if (kept := [r for r in rows if r["problem"] in _SAVABLE_PROBLEMS])}
+            if not edits:
+                return
         from src.core.pipeline.constants import RENPY_TO_API_LANG
         from src.core.pipeline.saving import get_diagnostics_dir
         from src.core.translators.factory import engine_enum
@@ -559,29 +618,22 @@ class EditorBackend(QObject):
 
         self._run(job, done)
 
-    # ── Machine suggestion ──────────────────────────────────────────────
+    # ── Machine translation ─────────────────────────────────────────────
 
-    @pyqtSlot()
-    def suggest(self) -> None:
-        """Translate the selected line with the selected engine; the result is put in the editor, not saved."""
-        if self._locked or not self._selected or self._busy:
-            return
-        row = self.store.get(self._selected["id"])
-        if not row:
-            return
+    def _pipeline_factory(self) -> Optional[Callable[[], Any]]:
+        """Prepare the selected engine; returns a builder of configured pipelines (None: not ready)."""
         app = self.app
         if app._is_builtin_local_llm() and not app.llama_server.is_running():
             self.notify.emit("warning", self._t(
                 "editor_suggest_server", "Start the local model server first (AI settings)."))
-            return
+            return None
         app._refresh_active_translator()
         # The project's own path keeps the cache id identical to a normal run.
         exe_path = app._project_path if app._tool_game_dir() == self._game_dir else os.path.dirname(self._game_dir)
         language = self._language
 
-        def job() -> Any:
+        def build() -> Any:
             from src.core.pipeline import TranslationPipeline
-            from src.core.tl_parser import TranslationEntry
 
             pipeline = TranslationPipeline(app.config, app.translation_manager)
             pipeline.configure(
@@ -591,15 +643,51 @@ class EditorBackend(QObject):
                 engine=app._selected_engine,
                 use_proxy=app.config.proxy_settings.enabled,
             )
-            entry = TranslationEntry(
-                original_text=row["original"], translated_text="", file_path=row["file_path"],
-                line_number=row["line"], entry_type=row["kind"], translation_id="editor_suggestion",
-            )
-            # The cache holds this line's current translation (or the hand edit
-            # synced on save); a suggestion has to come from the engine.
-            with app.translation_manager.bypass_cache():
-                return pipeline._translate_entries([entry]).get("editor_suggestion", "")
+            return pipeline
 
+        return build
+
+    def _translate_rows(self, pipeline: Any, rows: List[Dict[str, Any]]) -> Dict[int, str]:
+        """Engine translations for *rows*, keyed by row id (worker thread)."""
+        from src.core.tl_parser import TranslationEntry
+
+        entries = [TranslationEntry(
+            original_text=r["original"], translated_text="", file_path=r["file_path"],
+            line_number=r["line"], entry_type=r["kind"], translation_id=f"editor_{r['id']}",
+            character=r["speaker"] or None,
+        ) for r in rows]
+        # The cache holds each line's current translation (or the hand edit
+        # synced on save); a new translation has to come from the engine.
+        dropped: Dict[str, str] = {}
+        token = REFUSED.set(dropped)
+        try:
+            with self.app.translation_manager.bypass_cache():
+                out = pipeline._translate_entries(entries)
+        finally:
+            REFUSED.reset(token)
+        # A refused output is handed over too: the row shows it with its warning
+        # so it can be fixed by hand, and save() keeps it out of the files.
+        refused = getattr(pipeline, "_rejected_outputs", None) or {}
+        texts: Dict[int, str] = {}
+        for r in rows:
+            key = f"editor_{r['id']}"
+            text = refused.get(key) or out.get(key, "")
+            if not text or text == r["original"]:  # the engine itself may have thrown one away
+                text = dropped.get(r["original"]) or text
+            texts[r["id"]] = text
+        return texts
+
+    @pyqtSlot()
+    def suggest(self) -> None:
+        """Translate the selected line with the selected engine; the result is put in the editor, not saved."""
+        if self._locked or not self._selected or self._busy:
+            return
+        row = self.store.get(self._selected["id"])
+        if not row:
+            return
+        build = self._pipeline_factory()
+        if build is None:
+            return
         entry_id = row["id"]
 
         def done(text: Any) -> None:
@@ -611,13 +699,176 @@ class EditorBackend(QObject):
                 self.notify.emit("info", self._t(
                     "editor_suggest_same", "The engine suggests the current translation."))
                 return
-            self._replace_row(self.store.update(entry_id, text))
+            updated = self.store.update(entry_id, text)
+            self._replace_row(updated)
+            if updated and updated["problem"] not in _SAVABLE_PROBLEMS:
+                self._notify_flagged(1)
 
-        self._run(job, done)
+        self._run(lambda: self._translate_rows(build(), [row])[entry_id], done)
+
+    def _notify_flagged(self, count: int) -> None:
+        self.notify.emit("warning", self._t(
+            "editor_rejected_filled",
+            "{count} rejected translations are in the editor with a warning. Fix them before saving.",
+            count=count))
+
+    # ── Checked rows ────────────────────────────────────────────────────
+
+    def _drop_picks(self) -> None:
+        self._picked.clear()
+        self._pick_anchor = None
+        self.pickedChanged.emit()
+
+    @pyqtSlot(int)
+    def togglePick(self, entry_id: int) -> None:
+        self._picked.symmetric_difference_update({entry_id})
+        self._pick_anchor = entry_id
+        self.pickedChanged.emit()
+
+    @pyqtSlot(int)
+    def pickRange(self, entry_id: int) -> None:
+        """Check every filtered line from the last clicked one to *entry_id* (Shift+click)."""
+        ids = self.store.ids(self._search, self._file, self._kind, self._status)
+        if self._pick_anchor not in ids or entry_id not in ids:
+            self.togglePick(entry_id)
+            return
+        first, last = sorted((ids.index(self._pick_anchor), ids.index(entry_id)))
+        self._picked.update(ids[first:last + 1])
+        self.pickedChanged.emit()
+
+    @pyqtSlot()
+    def togglePickPage(self) -> None:
+        ids = {r["id"] for r in self._rows}
+        if ids <= self._picked:
+            self._picked -= ids
+        else:
+            self._picked |= ids
+        self.pickedChanged.emit()
+
+    @pyqtSlot()
+    def pickAll(self) -> None:
+        self._picked.update(self.store.ids(self._search, self._file, self._kind, self._status))
+        self.pickedChanged.emit()
+
+    @pyqtSlot()
+    def clearPicks(self) -> None:
+        self._drop_picks()
+
+    # ── Batch translation ───────────────────────────────────────────────
+
+    @pyqtSlot()
+    def translatePicked(self) -> None:
+        """Translate the checked lines; results are unsaved edits, like a single suggestion."""
+        if self._locked or self._busy or not self._loaded or not self._picked:
+            return
+        rows = [self.store.get(i) for i in self.store.ids() if i in self._picked]
+        build = self._pipeline_factory()
+        if build is None or not rows:
+            return
+        store = self.store
+        cancel = self._batch_cancel = threading.Event()
+        self._batch = {"total": len(rows), "done": 0, "changed": 0, "flagged": 0,
+                       "guard_blocked": 0, "filtered_technical": 0, "engine_failed": 0,
+                       "before": {r["id"]: r["translated"] for r in rows}}
+        self.batchChanged.emit()
+
+        def job() -> str:
+            """Returns why the batch ended: "", "stopped", "engine" or an error text."""
+            try:
+                pipeline = self._batch_pipeline = build()
+                size = max(1, min(pipeline._get_effective_translation_batch_size(), BATCH_CHUNK_LIMIT))
+                for start in range(0, len(rows), size):
+                    if cancel.is_set():
+                        return "stopped"
+                    chunk = rows[start:start + size]
+                    texts = self._translate_rows(pipeline, chunk)
+                    counts = dict(getattr(pipeline, "_run_counts", None) or {})
+                    self._chunkDone.emit(store, (chunk, texts, counts))
+                    if cancel.is_set():
+                        return "stopped"
+                    sent = counts.get("sent", 0)
+                    # A spent quota stops the pipeline itself; a wrong key fails every line.
+                    if pipeline.should_stop or (sent and counts.get("engine_failed", 0) >= sent):
+                        return "engine"
+                return ""
+            except EngineUnavailableError as exc:  # wrong key, server down: no traceback
+                self.logger.warning("[Editor] batch translation not started: %s", exc)
+                return str(exc)
+            except Exception as exc:
+                self.logger.exception("[Editor] batch translation failed")
+                return str(exc) or type(exc).__name__
+
+        self._run(job, self._finish_batch)
+
+    def _apply_chunk(self, store: Any, payload: Any) -> None:
+        batch = self._batch
+        if batch is None or store is not self.store:
+            return
+        rows, texts, counts = payload
+        for row in rows:
+            entry_id = row["id"]
+            text = texts.get(entry_id)
+            current = store.get(entry_id)
+            # The engine returning the source must not replace an existing translation.
+            if (current and text and text != current["original"] and text != current["translated"]
+                    and current["translated"] == batch["before"][entry_id]):
+                broken = find_problem(current["original"], text) not in (None, "length_inflation")
+                store.update(entry_id, text)
+                if broken:
+                    batch["flagged"] += 1  # stays checked: can be retried, cannot be saved as is
+                else:
+                    batch["changed"] += 1
+                    self._picked.discard(entry_id)
+        batch["done"] += len(rows)
+        for key in ("guard_blocked", "filtered_technical", "engine_failed"):
+            batch[key] += counts.get(key, 0)
+        self.batchChanged.emit()
+        self.pickedChanged.emit()
+
+    def _finish_batch(self, reason: str) -> None:
+        batch, self._batch = self._batch, None
+        self._batch_pipeline = None
+        self.batchChanged.emit()
+        if batch is None or self._loaded is None:
+            return
+        self._refresh_page()
+        if reason == "engine":
+            message = self._t(
+                "editor_batch_engine_failed",
+                "The engine stopped answering, so the batch was stopped. Check the engine settings or the log.")
+            self._alert(message)
+            self.notify.emit("error", message)
+        elif reason == "stopped":
+            self.notify.emit("info", self._t(
+                "editor_batch_stopped", "Stopped after {done} of {total} lines.",
+                done=batch["done"], total=batch["total"]))
+        elif reason:
+            self._alert(reason)
+            self.notify.emit("error", f"❌ {reason}")
+        if batch["done"]:
+            self.notify.emit("success" if batch["changed"] else "warning", self._t(
+                "editor_batch_done",
+                "{changed} lines translated (not saved yet). Unchanged: {unchanged} "
+                "(rejected: {rejected}, technical text: {technical}, engine errors: {failed}).",
+                changed=batch["changed"], unchanged=batch["done"] - batch["changed"] - batch["flagged"],
+                rejected=batch["guard_blocked"], technical=batch["filtered_technical"],
+                failed=batch["engine_failed"]))
+        if batch["flagged"]:
+            self._notify_flagged(batch["flagged"])
+
+    @pyqtSlot()
+    def stopBatch(self) -> None:
+        if self._batch is None:
+            return
+        self._batch_cancel.set()
+        pipeline = self._batch_pipeline
+        if pipeline is not None:
+            pipeline.stop()
 
     # ── Translation run coordination ────────────────────────────────────
 
     def _on_translation_started(self) -> None:
+        self.stopBatch()  # a run uses the same translators
         self._locked = True
         self.stateChanged.emit()
 

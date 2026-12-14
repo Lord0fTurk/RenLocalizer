@@ -4,6 +4,30 @@ render_with_liquid: false
 
 # RenLocalizer Changelog
 
+#### [2.9.3] - 2026-12-14
+
+- **Fixed: the game did not start after translating** when it ships its own compiled translation without sources (`A translation for "…" already exists`). Those lines are now left to the game's translation and are not sent to the engine; running the translation again repairs an affected game.
+- **OpenRouter was very slow:** OpenRouter now sends at least 8 requests in parallel (the general concurrency default of 1–2 was meant for local servers), and model reasoning is turned off for translation.
+- **Rate limits are no longer silent:** when a provider answers 429, all requests pause together and the log says which model is limited and for how long.
+- **New AI prompts:** one shared prompt for OpenAI-compatible engines, local models and Gemini. It describes the placeholders that are actually sent, no longer shows Turkish example sentences for every target language, and gives guidance on tone, names and formal/informal address. Hy-MT models keep their model-card templates.
+- The default OpenRouter model is now `deepseek/deepseek-v4.1-flash-1017` (was `google/gemini-2.5-flash`).
+- **A temporary rate limit no longer ends the run:** it is treated as "out of quota" only when nothing has succeeded for 5 minutes. A truly empty account (HTTP 402 / `insufficient_quota`) still stops at once.
+- **A wrong OpenRouter key is caught before the run starts.**
+- **AI translator warnings and errors are now written to the log file.**
+- OpenRouter sends 30 lines per scene request (cheaper) with a higher output limit; answers cut off at the limit are detected, and missing lines are asked again in parallel.
+- Fixed: the "malformed batch response" warning was always shown in English.
+- Fixed: with OpenRouter or DeepSeek selected, the model field showed `gpt-4o-mini` although another model was used. It now shows the model that is actually sent.
+- **Fixed: an interrupted update could stop the app from starting** (power loss or a killed process during installation). The next start now settles the unfinished update and keeps the backup when files had already been replaced.
+- Fixed: the "update failed" message appeared on every start; it is now shown once.
+- Fixed: with a small OpenRouter balance, a temporary "in-flight budget" refusal (HTTP 402) stopped the whole run as if the account were empty. It is now waited out and retried.
+- With OpenRouter selected, the concurrency, scene size and max tokens sliders start at the lowest value that has an effect.
+- **Translate several lines at once in the editor:** check the lines you want (Shift+click selects a range, or select everything the filter shows). The results are unsaved edits until you save them.
+- **Refused translations now reach the editor:** retranslating a line writes the engine's answer into the row with a warning, so you can fix it. Lines whose variables, tags or format codes do not match the original are not saved; the others are.
+- Fixed: a literal bracket written as `[[` was taken for a variable, so translating the word inside it was refused.
+- **Engine errors, such as a rejected API key, now open a warning box**, and the message names the engine you selected.
+- Fixed: long lines in the log panel on the Translate page were cut off; they now wrap. Long text also fits in the warning box.
+- The engine list now shows just "OpenRouter".
+
 #### [2.9.2] - 2026-11-29
 
 - Added Korean (한국어) interface localization contributed by [@leekmny](https://github.com/leekmny) in [#30](https://github.com/Lord0fTurk/RenLocalizer/pull/30), including system-language detection and localized source-language auto-detection.

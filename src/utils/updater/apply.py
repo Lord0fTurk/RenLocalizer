@@ -84,7 +84,7 @@ def require_update_slot(target: UpdateTarget) -> None:
         raise OSError("Updater directories must be inside the installation.")
     current = load_update_state(install)
     if current is not None and (
-        current.status in ("applying", "awaiting_health", "failed")
+        current.status in ("applying", "awaiting_health")
         or (current.status == "prepared" and time.time() - current.updated_at < _PREPARED_TIMEOUT_S)
     ):
         raise OSError(f"Previous update is active or needs recovery. Backup: {backup}")

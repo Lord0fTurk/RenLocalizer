@@ -2,6 +2,7 @@
 """EditorBackend: load, filter, edit, save, and the lock during translation runs."""
 import contextlib
 import os
+import threading
 import time
 from types import SimpleNamespace
 
@@ -239,3 +240,167 @@ def test_developer_lists_runtime_misses_from_active_language(editor):
     assert len(backend.items) == 1
     assert backend.items[0]["editorQuery"] == "Hello, [name]!"
     assert backend.items[0]["badge"] == "say_menu"
+
+
+def _batch_app(editor, monkeypatch, answers, fail=False, hold=False):
+    """Fake pipeline answering by original text, one line per call; returns what it was sent."""
+    import src.core.pipeline as pipeline_pkg
+
+    sent = []
+    stopped = threading.Event()
+
+    class FakePipeline:
+        should_stop = False
+
+        def __init__(self, config, manager):
+            self._run_counts = {}
+
+        def configure(self, **kwargs):
+            pass
+
+        def _get_effective_translation_batch_size(self):
+            return 1
+
+        def stop(self):
+            self.should_stop = True
+            stopped.set()
+
+        def _translate_entries(self, entries):
+            sent.append([e.original_text for e in entries])
+            if hold and len(sent) > 1:
+                stopped.wait(5)
+            self._run_counts = {"sent": len(entries), "engine_failed": len(entries) if fail else 0}
+            return {} if fail else {e.translation_id: answers.get(e.original_text, e.original_text)
+                                    for e in entries}
+
+    monkeypatch.setattr(pipeline_pkg, "TranslationPipeline", FakePipeline)
+    app = editor.fake_app
+    app._selected_engine = "google"
+    app.translation_manager = _FakeManager()
+    app._is_builtin_local_llm = lambda: False
+    app._refresh_active_translator = lambda: None
+    app.config.proxy_settings = SimpleNamespace(enabled=False)
+    return sent
+
+
+def test_batch_translates_the_checked_lines_without_saving(editor, monkeypatch):
+    sent = _batch_app(editor, monkeypatch, {"Hello, [name]!": "Merhaba, [name]!"})
+    load(editor)
+    editor.pickAll()
+    assert editor.pickedCount == 3
+    editor.translatePicked()
+    assert editor.batchRunning
+    editor.applyEdit("ignored while the batch runs")
+    wait_idle(editor)
+
+    assert sent == [["Hello, [name]!"], ["Bye."], ["Start"]]
+    assert not editor.batchRunning
+    # The source coming back ("Start") never replaces an existing translation.
+    assert [r["translated"] for r in editor.rows] == ["Merhaba, [name]!", "Bye.", "Başla"]
+    assert editor.stats["modified"] == 1
+    assert editor.pickedCount == 2  # the unresolved lines stay checked
+    path = os.path.join(editor.fake_app._game_dir, "tl", "turkish", "script.rpy")
+    assert "Merhaba" not in open(path, encoding="utf-8").read()
+
+
+def test_batch_stops_when_the_engine_fails_every_line(editor, monkeypatch):
+    sent = _batch_app(editor, monkeypatch, {}, fail=True)
+    alerts = []
+    editor.fake_app.alert_failure = alerts.append
+    load(editor)
+    editor.pickAll()
+    editor.translatePicked()
+    wait_idle(editor)
+    assert len(sent) == 1 and not editor.hasUnsavedChanges
+    assert any(level == "error" for level, _ in editor.messages)
+    assert len(alerts) == 1
+
+
+def test_stopped_batch_keeps_what_was_translated(editor, monkeypatch):
+    sent = _batch_app(editor, monkeypatch, {"Hello, [name]!": "Merhaba, [name]!"}, hold=True)
+    load(editor)
+    editor.pickAll()
+    editor._chunkDone.connect(lambda *_: editor.stopBatch())
+    editor.translatePicked()
+    wait_idle(editor)
+    assert not editor.batchRunning and len(sent) < 3
+    assert editor.rows[0]["translated"] == "Merhaba, [name]!"
+
+
+def test_checking_rows_by_click_range_and_page(editor):
+    load(editor)
+    first, second, third = [r["id"] for r in editor.rows]
+    editor.togglePick(first)
+    editor.pickRange(third)
+    assert editor.pickedOnPage == [first, second, third]
+    editor.togglePickPage()
+    assert editor.pickedCount == 0
+    editor.togglePick(second)
+    editor.setStatusFilter("translated")  # the check survives filtering
+    assert editor.pickedCount == 1 and editor.pickedOnPage == []
+    editor.clearPicks()
+    assert editor.pickedCount == 0
+
+
+def test_refused_output_reaches_the_editor_but_not_the_file(editor, monkeypatch):
+    _batch_app(editor, monkeypatch, {})
+    import src.core.pipeline as pipeline_pkg
+
+    def refuse(self, entries):
+        self._run_counts = {"sent": len(entries), "guard_blocked": len(entries)}
+        self._rejected_outputs = {e.translation_id: "Merhaba!" for e in entries}  # [name] lost
+        return {e.translation_id: e.original_text for e in entries}
+
+    monkeypatch.setattr(pipeline_pkg.TranslationPipeline, "_translate_entries", refuse)
+    load(editor)
+    editor.setSearch("hello")
+    editor.suggest()
+    wait_idle(editor)
+    assert editor.selected["translated"] == "Merhaba!" and editor.selected["problem"]
+
+    editor.save()
+    assert not editor.busy and editor.hasUnsavedChanges  # nothing writable
+    path = os.path.join(editor.fake_app._game_dir, "tl", "turkish", "script.rpy")
+    assert "Merhaba" not in open(path, encoding="utf-8").read()
+
+    editor.applyEdit("Merhaba, [name]!")
+    editor.save()
+    wait_idle(editor)
+    assert not editor.hasUnsavedChanges
+    assert "Merhaba, [name]!" in open(path, encoding="utf-8-sig").read()
+
+
+def test_output_the_engine_dropped_itself_reaches_the_editor(editor, monkeypatch):
+    from src.core.translators.base import note_refused
+
+    _batch_app(editor, monkeypatch, {})
+    import src.core.pipeline as pipeline_pkg
+
+    def give_up(self, entries):
+        for e in entries:
+            note_refused(e.original_text, "Merhaba!")
+        self._run_counts = {"sent": len(entries)}
+        return {e.translation_id: e.original_text for e in entries}
+
+    monkeypatch.setattr(pipeline_pkg.TranslationPipeline, "_translate_entries", give_up)
+    load(editor)
+    editor.setSearch("hello")
+    editor.suggest()
+    wait_idle(editor)
+    assert editor.selected["translated"] == "Merhaba!" and editor.selected["problem"]
+
+
+def test_gemini_reports_what_it_drops():
+    from src.core.ai_translator import GeminiTranslator
+    from src.core.translators.base import REFUSED
+
+    translator = object.__new__(GeminiTranslator)
+    request = SimpleNamespace(text="Hi <ph id=\"0\">[name]</ph>",
+                              metadata={"original_text": "Hi [name]", "placeholders": {"0": "[name]"}})
+    dropped = {}
+    token = REFUSED.set(dropped)
+    try:
+        assert translator._finalize_translation(request, "Selam") is None
+    finally:
+        REFUSED.reset(token)
+    assert dropped == {"Hi [name]": "Selam"}

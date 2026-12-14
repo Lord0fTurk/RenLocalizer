@@ -35,6 +35,13 @@ from src.core.local_llm_server import (
     cleanup_stale_server,
 )
 from src.core.proxy_manager import ProxyManager
+from src.core.ai_translator import (
+    OPENROUTER_MIN_CONCURRENCY,
+    OPENROUTER_MIN_MAX_TOKENS,
+    OPENROUTER_MIN_SCENE_LINES,
+    effective_openai_model,
+    uses_openrouter,
+)
 from src.core.translators.factory import build_translator, engine_enum
 from src.utils.engine_registry import (
     ENGINES as ENGINE_SPECS,
@@ -43,6 +50,7 @@ from src.utils.engine_registry import (
     shows_api_quality_note,
 )
 from src.core.translation_pipeline import TranslationPipeline
+from src.core.pipeline.base import PipelineStage
 from src.backend.pipeline_worker import QtPipelineWorker
 from src.backend.proxy_backend import ProxyBackend
 from src.backend.toolbox_backend import ToolboxBackend
@@ -155,6 +163,7 @@ class AppBackend(QObject):
     selectedEngineChanged = pyqtSignal(str)
     openaiApiKeyChanged = pyqtSignal()
     openaiModelChanged = pyqtSignal()
+    engineLimitsChanged = pyqtSignal()
     openaiBaseUrlChanged = pyqtSignal()
     geminiApiKeyChanged = pyqtSignal()
     geminiModelChanged = pyqtSignal()
@@ -288,6 +297,10 @@ class AppBackend(QObject):
         self.settings.on("activate_language_on_launch", lambda: self.activateLanguageOnLaunchChanged.emit())
         self.settings.on("translate_character_names", lambda: self.translateCharacterNamesChanged.emit())
         self.settings.on("selected_engine", lambda engine_str: self.selectedEngineChanged.emit(engine_str))
+        self.settings.on("selected_engine", lambda _engine: self.openaiModelChanged.emit())
+        self.settings.on("openai_base_url", lambda: self.openaiModelChanged.emit())
+        self.settings.on("selected_engine", lambda _engine: self.engineLimitsChanged.emit())
+        self.settings.on("openai_base_url", lambda: self.engineLimitsChanged.emit())
         self.settings.on("openai_api_key", lambda: self.openaiApiKeyChanged.emit())
         self.settings.on("openai_model", lambda: self.openaiModelChanged.emit())
         self.settings.on("openai_base_url", lambda: self.openaiBaseUrlChanged.emit())
@@ -770,13 +783,33 @@ class AppBackend(QObject):
     def openaiApiKey(self, val: str) -> None:
         self.settings.set_openai_api_key(val)
 
+    # Lowest value that has an effect with the selected engine; the sliders start there.
+    @pyqtProperty(int, notify=engineLimitsChanged)
+    def aiConcurrencyMin(self) -> int:
+        return OPENROUTER_MIN_CONCURRENCY if uses_openrouter(self.config) else 1
+
+    @pyqtProperty(int, notify=engineLimitsChanged)
+    def aiSceneLinesMin(self) -> int:
+        return OPENROUTER_MIN_SCENE_LINES if uses_openrouter(self.config) else 5
+
+    @pyqtProperty(int, notify=engineLimitsChanged)
+    def aiMaxTokensMin(self) -> int:
+        return OPENROUTER_MIN_MAX_TOKENS if uses_openrouter(self.config) else 256
+
     @pyqtProperty(str, notify=openaiModelChanged)
     def openaiModel(self) -> str:
-        return self.settings.get_openai_model()
+        return effective_openai_model(
+            self.settings.get_selected_engine(),
+            self.settings.get_openai_model(),
+            self.config.translation_settings.openai_base_url,
+        )
 
     @openaiModel.setter
     def openaiModel(self, val: str) -> None:
-        self.settings.set_openai_model(val)
+        # The fields write back on focus loss; an untouched one must not replace
+        # the stored name of another engine with this engine's default.
+        if val.strip() != self.openaiModel:
+            self.settings.set_openai_model(val)
 
     @pyqtProperty(str, notify=openaiBaseUrlChanged)
     def openaiBaseUrl(self) -> str:
@@ -1756,6 +1789,7 @@ class AppBackend(QObject):
         except Exception as exc:
             self.logger.exception("[AppBackend] startTranslation error")
             self.logMessage.emit("error", f"❌ Translation start error: {exc}")
+            self.alert_failure(str(exc))
             self._is_translating = False
             self.translationFinished.emit(False, str(exc))
 
@@ -1768,6 +1802,7 @@ class AppBackend(QObject):
             self._start_pipeline_translation(builtin_server_ready=True)
             return
         self.logMessage.emit("error", f"❌ {error}")
+        self.alert_failure(error)
         self._is_translating = False
         self.translationFinished.emit(False, error)
 
@@ -1832,6 +1867,10 @@ class AppBackend(QObject):
     def _on_log_message(self, level: str, message: str) -> None:
         self.logMessage.emit(level, message)
 
+    def alert_failure(self, message: str) -> None:
+        """A failure the user has to act on (key, quota, server, files): a box, not only a log line."""
+        self.warningMessage.emit(self._t("pipeline_translate_failed", "Translation failed"), message)
+
     def _on_show_warning(self, title: str, message: str) -> None:
         self.warningMessage.emit(title, message)
 
@@ -1890,6 +1929,8 @@ class AppBackend(QObject):
         else:
             error_detail = getattr(result, "error", "") or message
             self.logMessage.emit("error", f"❌ Translation failed: {error_detail}")
+            if getattr(result, "stage", None) != PipelineStage.IDLE:  # IDLE: the user pressed Stop
+                self.alert_failure(error_detail)
             self.send_desktop_notification(
                 "desktop_notify_error_title",
                 "desktop_notify_error_msg",

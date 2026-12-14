@@ -48,6 +48,14 @@ Item {
         transArea.cursorPosition = transArea.length
     }
 
+    // Shift+click checks a range, a plain or Ctrl click one line.
+    function pickRow(id, modifiers) {
+        if (modifiers & Qt.ShiftModifier)
+            editorBackend.pickRange(id)
+        else
+            editorBackend.togglePick(id)
+    }
+
     function openLanguage(name) {
         if (!name || name === editorBackend.language && editorBackend.loaded)
             return
@@ -101,6 +109,20 @@ Item {
         id: liveCheckTimer
         interval: 300
         onTriggered: page.liveProblem = editorBackend.selected.id === undefined ? "" : editorBackend.problemFor(transArea.text)
+    }
+
+    // Selection mark: an empty ring, or a ticked one.
+    component PickBox: Item {
+        property bool checked: false
+        implicitWidth: 16; implicitHeight: 16
+        Rectangle {
+            anchors.centerIn: parent
+            width: 14; height: 14; radius: 7
+            visible: !parent.checked
+            color: "transparent"
+            border.color: Theme.txtDim
+        }
+        Icon { anchors.centerIn: parent; visible: parent.checked; glyph: Icons.circleCheck; size: 16; color: Theme.txt }
     }
 
     component Chip: Rectangle {
@@ -414,7 +436,7 @@ Item {
                 Layout.preferredHeight: 36
                 glyph: Icons.replace
                 text: page.t("editor_replace", "Replace")
-                enabled: !editorBackend.locked
+                enabled: !editorBackend.locked && !editorBackend.batchRunning
                 onClicked: { page.commitPending(); replacePopup.open() }
             }
         }
@@ -442,10 +464,33 @@ Item {
                     radius: 6
                     readonly property bool current: editorBackend.selected.id === modelData.id
                     color: current ? Theme.cardHover : (rowMouse.containsMouse ? Theme.cardHover : "transparent")
+                    MouseArea {
+                        id: rowMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: function(mouse) {
+                            if (mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) {
+                                page.pickRow(modelData.id, mouse.modifiers)
+                                return
+                            }
+                            var target = index
+                            page.commitPending()
+                            editorBackend.select(modelData.id)
+                            rowList.positionViewAtIndex(target, ListView.Contain)
+                        }
+                    }
                     RowLayout {
                         anchors.fill: parent
                         anchors.leftMargin: 10; anchors.rightMargin: 10
                         spacing: 10
+                        PickBox {
+                            checked: editorBackend.pickedOnPage.indexOf(modelData.id) >= 0
+                            MouseArea {
+                                anchors.fill: parent; anchors.margins: -8
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: function(mouse) { page.pickRow(modelData.id, mouse.modifiers) }
+                            }
+                        }
                         Rectangle { width: 8; height: 8; radius: 4; color: page.statusColor(modelData) }
                         Label {
                             Layout.preferredWidth: 90
@@ -472,17 +517,6 @@ Item {
                             color: Theme.txtDim; font.pixelSize: 11
                         }
                     }
-                    MouseArea {
-                        id: rowMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: {
-                            var target = index
-                            page.commitPending()
-                            editorBackend.select(modelData.id)
-                            rowList.positionViewAtIndex(target, ListView.Contain)
-                        }
-                    }
                 }
                 Label {
                     anchors.centerIn: parent
@@ -498,9 +532,55 @@ Item {
             Layout.fillWidth: true
             visible: editorBackend.loaded
             spacing: 8
+            PickBox {
+                checked: rowList.count > 0 && editorBackend.pickedOnPage.length === rowList.count
+                Layout.leftMargin: 14
+                Layout.rightMargin: 4
+                MouseArea {
+                    id: pageCheckMouse
+                    anchors.fill: parent; anchors.margins: -8
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: editorBackend.togglePickPage()
+                }
+                ToolTip.visible: pageCheckMouse.containsMouse
+                ToolTip.text: page.t("editor_pick_page", "Check every line on this page")
+            }
+            ActionButton {
+                emphasized: false
+                text: page.t("editor_pick_all", "Select all") + " (" + editorBackend.totalCount + ")"
+                enabled: editorBackend.totalCount > 0
+                onClicked: editorBackend.pickAll()
+            }
+            ActionButton {
+                emphasized: false
+                visible: editorBackend.pickedCount > 0 && !editorBackend.batchRunning
+                text: page.t("editor_pick_clear", "Clear")
+                onClicked: editorBackend.clearPicks()
+            }
+            ActionButton {
+                objectName: "editorTranslatePicked"
+                tint: Theme.purple
+                glyph: Icons.sparkles
+                visible: !editorBackend.batchRunning
+                text: page.t("editor_translate_picked", "Translate selected") + " (" + editorBackend.pickedCount + ")"
+                enabled: editorBackend.pickedCount > 0 && !editorBackend.locked && !editorBackend.busy
+                onClicked: { page.commitPending(); editorBackend.translatePicked() }
+            }
+            BusyIndicator {
+                visible: editorBackend.batchRunning; running: visible
+                Layout.preferredWidth: 28; Layout.preferredHeight: 28
+            }
             Label {
-                text: editorBackend.totalCount + " " + page.t("editor_lines", "lines")
-                color: Theme.txtDim; font.pixelSize: 12
+                visible: editorBackend.batchRunning
+                text: editorBackend.batchDone + " / " + editorBackend.batchTotal
+                color: Theme.txt2; font.pixelSize: 12
+            }
+            ActionButton {
+                emphasized: false
+                visible: editorBackend.batchRunning
+                text: page.t("editor_batch_stop", "Stop")
+                onClicked: editorBackend.stopBatch()
             }
             Item { Layout.fillWidth: true }
             ActionButton {
@@ -611,7 +691,7 @@ Item {
                         TextArea {
                             id: transArea
                             objectName: "editorTranslationArea"
-                            readOnly: editorBackend.locked
+                            readOnly: editorBackend.locked || editorBackend.batchRunning
                             selectByMouse: true
                             wrapMode: TextEdit.Wrap
                             textFormat: TextEdit.PlainText
@@ -642,7 +722,7 @@ Item {
                         delegate: Chip {
                             tint: Theme.purple
                             label: modelData
-                            onClicked: if (!editorBackend.locked) { transArea.insert(transArea.cursorPosition, modelData); transArea.forceActiveFocus() }
+                            onClicked: if (!editorBackend.locked && !editorBackend.batchRunning) { transArea.insert(transArea.cursorPosition, modelData); transArea.forceActiveFocus() }
                         }
                     }
                     Item { Layout.fillWidth: true }
@@ -650,7 +730,7 @@ Item {
                         emphasized: false
                         glyph: Icons.undo2
                         text: page.t("editor_revert", "Revert")
-                        enabled: !editorBackend.locked && !!editorBackend.selected.modified
+                        enabled: !editorBackend.locked && !editorBackend.batchRunning && !!editorBackend.selected.modified
                         onClicked: editorBackend.revertSelected()
                     }
                     ActionButton {

@@ -243,12 +243,18 @@ def _setup_qt_env() -> None:
 
 # ── Ana fonksiyon ─────────────────────────────────────────────────────────
 def _update_blocks_startup(install_path: Path, logger: logging.Logger) -> bool:
-    from src.utils.updater.state import HEALTH_TOKEN_ENV, check_boot_health_on_startup, update_is_active
+    from src.utils.updater.state import (
+        HEALTH_TOKEN_ENV,
+        check_boot_health_on_startup,
+        recover_interrupted_update,
+        update_is_active,
+    )
 
     state = check_boot_health_on_startup(install_path)
     if (update_is_active(state) and state.status != "prepared"
-            and os.environ.get(HEALTH_TOKEN_ENV) != state.transaction_id):
-        logger.warning("Update confirmation is pending. Recovery backup: %s", state.backup_dir)
+            and os.environ.get(HEALTH_TOKEN_ENV) != state.transaction_id
+            and not recover_interrupted_update(state, install_path, VERSION)):
+        logger.warning("An update is being installed. Recovery backup: %s", state.backup_dir)
         return True
     return False
 

@@ -155,6 +155,12 @@ class EditorStore:
             ).fetchall()
         return [dict(r) for r in rows], total
 
+    def ids(self, search: str = "", file_rel: str = "all", kind: str = "all", status: str = "all") -> List[int]:
+        """Every id matching the filters, in file order (all pages)."""
+        where, params = self._where(search, file_rel, kind, status)
+        with self._lock:
+            return [r[0] for r in self.conn.execute(f"SELECT id FROM entries {where} ORDER BY seq", params)]
+
     def get(self, entry_id: int) -> Optional[Dict[str, Any]]:
         with self._lock:
             row = self.conn.execute(f"SELECT {_COLUMNS} FROM entries WHERE id = ?", (entry_id,)).fetchone()

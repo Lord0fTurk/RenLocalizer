@@ -1252,7 +1252,7 @@ Item {
                                 TextField {
                                     id: quickOpenaiModelField
                                     Layout.fillWidth: true; height: 38
-                                    text: appBackend.openaiModel; placeholderText: (text.length === 0 && !activeFocus) ? (appBackend.selectedEngine === "openrouter" ? "google/gemini-2.5-flash" : appBackend.selectedEngine === "deepseek" ? "deepseek-v4-flash" : "gpt-4o-mini") : ""
+                                    text: appBackend.openaiModel; placeholderText: (text.length === 0 && !activeFocus) ? (appBackend.selectedEngine === "openrouter" ? "deepseek/deepseek-v4.1-flash-1017" : appBackend.selectedEngine === "deepseek" ? "deepseek-v4-flash" : "gpt-4o-mini") : ""
                                     onEditingFinished: appBackend.openaiModel = text
                                     background: Rectangle {
                                         radius: 6; color: Theme.input; border.color: parent.activeFocus ? Theme.accent : Theme.cardBorder; border.width: 1
@@ -1694,15 +1694,18 @@ Item {
                         clip: true
                         spacing: 5
                         model: logModel
+                        // Wrapped rows change height with the width; stay at the newest line.
+                        onWidthChanged: Qt.callLater(positionViewAtEnd)
+                        onContentHeightChanged: Qt.callLater(positionViewAtEnd)
                         delegate: RowLayout {
                             width: logListView.width
                             spacing: 10
-                            Label { text: model.ts; color: Theme.txtDim; font.pixelSize: 11 }
+                            Label { text: model.ts; color: Theme.txtDim; font.pixelSize: 11; Layout.alignment: Qt.AlignTop }
                             Label {
                                 text: root.stripLeadingEmoji(model.message)
                                 color: (model.level === "error" || model.level === "warning") ? logColor(model.level) : Theme.txt2
                                 font.pixelSize: 11
-                                Layout.fillWidth: true; elide: Text.ElideRight
+                                Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText
                             }
                         }
                     }

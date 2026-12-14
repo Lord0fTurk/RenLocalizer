@@ -1650,7 +1650,8 @@ class ASTTextExtractor:
             say_attrs=say_attrs,
         )
         self.extracted.append(self.seen_map[key])
-        logger.info(f"[AST ENTRY] {self.current_file}:{line_number} [{node_type or text_type}] ctx={context_path} text={text}")
+        logger.debug("[AST ENTRY] %s:%s [%s] ctx=%s text=%s", self.current_file, line_number,
+                     node_type or text_type, context_path, text)
 
     def _context_requires_whitelist(self, context: str) -> bool:
         """Return True when context-based whitelist filtering should be enforced."""

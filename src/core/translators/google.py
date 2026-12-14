@@ -40,6 +40,7 @@ from src.core.exceptions import (
 from src.utils.config import get_effective_batch_size
 
 from .base import (
+    note_refused,
     IN_FALLBACK,
     BaseTranslator,
     TranslationEngine,
@@ -663,8 +664,10 @@ class GoogleTranslator(BaseTranslator):
                         if raw2:
                             restored = restore_renpy_syntax(raw2, placeholders)
                             if validate_translation_integrity(restored, placeholders):
+                                note_refused(source_text, restored)
                                 restored = source_text
                         else:
+                            note_refused(source_text, restored)
                             restored = source_text
                     if restored.strip() != source_text.strip():
                         self._alternate_rescues += 1
@@ -1107,6 +1110,7 @@ class GoogleTranslator(BaseTranslator):
                                 self.logger.warning(
                                     "Injection failed. Reverting to original."
                                 )
+                                note_refused(source_text, final_text)
                                 final_text = source_text
 
                     # If translation equals original and aggressive_retry is enabled
@@ -1329,6 +1333,7 @@ class GoogleTranslator(BaseTranslator):
                             self.logger.warning(
                                 "Injection failed (Single). Reverting to original."
                             )
+                            note_refused(source_text, final_text)
                             final_text = source_text
 
                 # Retry if unchanged and aggressive_retry is enabled
@@ -1464,6 +1469,7 @@ class GoogleTranslator(BaseTranslator):
                     self.logger.warning(
                         "Integrity check failed (Lingva): Placeholders missing in translation. Using original text."
                     )
+                    note_refused(source_text, final_text)
                     final_text = source_text
 
                 return TranslationResult(
@@ -1515,6 +1521,7 @@ class GoogleTranslator(BaseTranslator):
                             self.logger.warning(
                                 "Integrity check failed (Fallback): Placeholders missing. Using original text."
                             )
+                            note_refused(source_text, final_text)
                             final_text = source_text
 
                     return TranslationResult(
@@ -2091,6 +2098,7 @@ class GoogleTranslator(BaseTranslator):
                     source_text = meta.get("original_text", req.text)
                     restored = restore_renpy_syntax(raw, placeholders) if raw else source_text
                     if placeholders and raw and validate_translation_integrity(restored, placeholders):
+                        note_refused(source_text, restored)
                         restored = source_text
                     final.append(TranslationResult(
                         source_text, restored,
@@ -2453,11 +2461,13 @@ class GoogleTranslator(BaseTranslator):
                                             self.logger.warning(
                                                 f"Batch integrity fail, reverting: {_orig[:40]}..."
                                             )
+                                            note_refused(_orig, restored)
                                             restored = _orig
                                     else:
                                         self.logger.warning(
                                             f"Batch {reason} fail, reverting: {_orig[:40]}..."
                                         )
+                                        note_refused(_orig, restored)
                                         restored = _orig  # Fallback to ORIGINAL (unprotected) text
 
                                 _meta = (
@@ -2559,11 +2569,13 @@ class GoogleTranslator(BaseTranslator):
                                     self.logger.warning(
                                         f"Batch {reason} fail, reverting: {_orig[:40]}..."
                                     )
+                                    note_refused(_orig, restored)
                                     restored = _orig
                             else:
                                 self.logger.warning(
                                     f"Batch {reason} fail, reverting: {_orig[:40]}..."
                                 )
+                                note_refused(_orig, restored)
                                 restored = (
                                     _orig  # Fallback to ORIGINAL (unprotected) text
                                 )

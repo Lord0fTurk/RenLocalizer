@@ -4,422 +4,179 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>RenLocalizer - Ren'Py Auto Translation Tool</title>
+    <title>RenLocalizer: play any Ren'Py visual novel in your language</title>
     <meta name="description"
-        content="Automate Ren'Py game translations with AI. Supports Google Translate, DeepL, OpenAI, Gemini and Local LLMs.">
-
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+        content="Free, open source translator for Ren'Py games. Drop in the game, pick one of 135 languages and press Translate. Windows, Linux and macOS.">
+    <meta property="og:title" content="RenLocalizer">
+    <meta property="og:description" content="Play any Ren'Py visual novel in your own language.">
+    <meta property="og:image" content="https://raw.githubusercontent.com/Lord0fTurk/RenLocalizer/main/.github/assets/editor.png">
+    <link rel="icon" href="icon.png">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;800&display=swap"
+        rel="stylesheet">
 
     <style>
         :root {
-            --bg-dark: #090014;
-            --bg-card: #130b20;
-            --text-main: #e0e0e0;
-            --text-muted: #9b9b9b;
-            --neon-blue: #00e5ff;
-            --neon-purple: #d600ff;
-            --patreon-red: #ff424d;
-            /* Patreon Rengi */
-            --gradient: linear-gradient(90deg, var(--neon-blue), var(--neon-purple));
+            color-scheme: light dark;
+            --bg: #ffffff;
+            --panel: #f3f4f5;
+            --line: #dcdee2;
+            --text: #17181b;
+            --muted: #5b5f66;
+            --accent: #0e7490;
+            --on-accent: #ffffff;
         }
 
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg: #161719;
+                --panel: #1f2023;
+                --line: #33353a;
+                --text: #ececee;
+                --muted: #a4a7ae;
+                --accent: #22c5e0;
+                --on-accent: #06252c;
+            }
         }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
 
         body {
-            font-family: 'Outfit', sans-serif;
-            background-color: var(--bg-dark);
-            color: var(--text-main);
-            overflow-x: hidden;
+            font-family: 'Atkinson Hyperlegible Next', system-ui, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            font-size: 1.0625rem;
+            line-height: 1.6;
         }
 
-        /* --- Header --- */
-        header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 20px 5%;
-            background: rgba(9, 0, 20, 0.9);
-            backdrop-filter: blur(10px);
-            position: sticky;
-            top: 0;
-            z-index: 1000;
-            border-bottom: 1px solid rgba(214, 0, 255, 0.1);
-        }
+        .wrap { width: min(100% - 40px, 1060px); margin-inline: auto; }
 
-        .logo {
-            font-size: 1.8rem;
-            font-weight: 800;
-            background: var(--gradient);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            letter-spacing: 1px;
-        }
+        a { color: var(--accent); }
 
-        .nav-right {
-            display: flex;
-            align-items: center;
-            gap: 20px;
-        }
+        :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 
-        .nav-links a {
-            color: var(--text-main);
-            text-decoration: none;
-            font-weight: 600;
-            font-size: 0.95rem;
-            transition: 0.3s;
-            display: inline-flex;
-            align-items: center;
-            gap: 5px;
-        }
+        h1 { font-size: clamp(2.2rem, 5.5vw, 3.6rem); line-height: 1.1; font-weight: 800; letter-spacing: -0.015em; text-wrap: balance; }
+        h2 { font-size: clamp(1.6rem, 3vw, 2.1rem); line-height: 1.2; font-weight: 800; margin-bottom: 18px; text-wrap: balance; }
+        h3 { font-size: 1.15rem; font-weight: 800; margin-bottom: 4px; }
+        p { max-width: 66ch; }
+        .muted { color: var(--muted); }
 
-        .nav-links a:hover {
-            color: var(--neon-blue);
-        }
+        header { border-bottom: 1px solid var(--line); }
 
-        .patreon-link:hover {
-            color: var(--patreon-red) !important;
-        }
+        header .wrap { display: flex; align-items: center; gap: 22px; min-height: 66px; flex-wrap: wrap; }
 
-        /* Dil Butonu */
-        .lang-btn {
+        .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; margin-right: auto; color: var(--text); text-decoration: none; }
+
+        header nav { display: flex; gap: 20px; }
+
+        header nav a { color: var(--muted); text-decoration: none; }
+
+        header nav a:hover { color: var(--text); }
+
+        button { font: inherit; color: inherit; cursor: pointer; }
+
+        .chip {
             background: transparent;
-            border: 1px solid rgba(255, 255, 255, 0.2);
-            color: var(--text-main);
-            padding: 5px 10px;
-            border-radius: 5px;
-            cursor: pointer;
-            font-family: 'Outfit', sans-serif;
+            border: 1px solid var(--line);
+            border-radius: 6px;
+            padding: 3px 12px;
+        }
+
+        .chip[aria-pressed="true"] { background: var(--panel); border-color: var(--muted); }
+
+        .hero { padding: 64px 0 56px; }
+
+        .hero > p { font-size: 1.2rem; margin-top: 16px; }
+
+        .downloads { display: flex; flex-wrap: wrap; gap: 10px; margin: 30px 0 10px; }
+
+        .download {
+            display: inline-block;
+            padding: 11px 20px;
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            text-decoration: none;
+            color: var(--text);
             font-weight: 600;
-            transition: 0.3s;
         }
 
-        .lang-btn:hover {
-            border-color: var(--neon-blue);
-            color: var(--neon-blue);
-        }
+        .download:hover { border-color: var(--muted); }
 
-        /* --- Hero --- */
-        .hero {
-            text-align: center;
-            padding: 80px 20px 60px 20px;
+        .download.yours { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+
+        /* The dialogue box, the way a player meets a visual novel. It stays dark in both themes. */
+        .scene { margin-top: 48px; }
+
+        .textbox {
+            background: #0f1114;
+            color: #f4f4f5;
+            border: 1px solid #383b42;
+            border-radius: 14px;
+            padding: 30px 32px 34px;
             position: relative;
+            min-height: 170px;
         }
 
-        .hero::before {
-            content: '';
+        .speaker {
             position: absolute;
-            top: -50%;
-            left: 50%;
-            transform: translateX(-50%);
-            width: 600px;
-            height: 600px;
-            background: radial-gradient(circle, rgba(214, 0, 255, 0.15) 0%, rgba(0, 0, 0, 0) 70%);
-            z-index: -1;
-        }
-
-        .hero h1 {
-            font-size: 3.5rem;
-            line-height: 1.2;
-            margin-bottom: 20px;
+            top: -17px;
+            left: 26px;
+            background: #22c5e0;
+            color: #06252c;
             font-weight: 800;
+            border-radius: 7px;
+            padding: 3px 18px;
         }
 
-        .hero h1 span {
-            color: var(--neon-blue);
-        }
+        .dialogue { font-size: clamp(1.3rem, 3.2vw, 2rem); line-height: 1.45; max-width: none; }
 
-        .hero p {
-            font-size: 1.2rem;
-            color: var(--text-muted);
-            max-width: 700px;
-            margin: 0 auto 40px auto;
-        }
+        .code { display: none; color: #5fdcf0; font-size: 0.7em; font-weight: 600; }
+        .var { border-bottom: 2px dotted #22c5e0; }
 
-        .hero-banner {
-            max-width: 900px;
-            width: 100%;
-            border-radius: 15px;
-            margin: 0 auto 40px auto;
-            display: block;
-            box-shadow: 0 0 30px rgba(0, 229, 255, 0.15);
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            transition: transform 0.3s;
-        }
+        .scene.show-code .code { display: inline; }
+        .scene.show-code .var-value { display: none; }
+        .var-name { display: none; color: #5fdcf0; }
+        .scene.show-code .var-name { display: inline; }
 
-        .hero-banner:hover {
-            transform: scale(1.01);
-            box-shadow: 0 0 50px rgba(214, 0, 255, 0.25);
-        }
+        .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; align-items: center; }
 
-        /* Butonlar */
-        .btn-group {
-            display: flex;
-            justify-content: center;
-            gap: 15px;
-            flex-wrap: wrap;
-        }
+        .controls .toggle { margin-left: auto; }
 
-        .btn {
-            padding: 16px 30px;
-            border-radius: 50px;
-            text-decoration: none;
-            font-weight: 700;
-            font-size: 1.1rem;
-            transition: 0.3s;
-            display: inline-flex;
-            align-items: center;
-            gap: 10px;
-            border: 1px solid transparent;
-        }
+        section { padding: 56px 0; border-top: 1px solid var(--line); }
 
-        /* Itch.io Butonu (Ana Buton) */
-        .btn-primary {
-            background: var(--gradient);
-            color: #fff;
-            box-shadow: 0 0 20px rgba(214, 0, 255, 0.4);
-        }
+        .step { display: grid; grid-template-columns: 1fr 1.35fr; gap: 36px; align-items: center; margin-top: 34px; }
 
-        .btn-primary:hover {
-            transform: translateY(-3px);
-            box-shadow: 0 0 40px rgba(214, 0, 255, 0.7);
-        }
+        img { max-width: 100%; height: auto; display: block; }
 
-        /* GitHub Butonu */
-        .btn-github {
-            background: #24292e;
-            color: white;
-            border: 1px solid #444;
-        }
+        .shot { border: 1px solid var(--line); border-radius: 10px; }
 
-        .btn-github:hover {
-            background: #2f363d;
-            border-color: white;
-            transform: translateY(-3px);
-        }
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
 
-        /* Patreon Butonu (Yeni) */
-        .btn-patreon {
-            background: linear-gradient(45deg, #ff424d, #ff8a92);
-            /* Patreon Kırmızısı */
-            color: white;
-            box-shadow: 0 0 15px rgba(255, 66, 77, 0.3);
-        }
+        th, td { text-align: left; padding: 13px 16px 13px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 
-        .btn-patreon:hover {
-            transform: translateY(-3px);
-            box-shadow: 0 0 30px rgba(255, 66, 77, 0.6);
-        }
+        th { width: 27%; font-weight: 800; }
 
-        /* --- API Logoları --- */
-        .apis {
-            padding: 40px 0;
-            background: rgba(0, 0, 0, 0.3);
-            border-top: 1px solid rgba(255, 255, 255, 0.05);
-            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-            margin: 60px 0;
-        }
+        td.need { width: 27%; color: var(--muted); }
 
-        .api-container {
-            display: flex;
-            justify-content: center;
-            gap: 40px;
-            flex-wrap: wrap;
-            max-width: 1000px;
-            margin: 0 auto;
-            opacity: 0.7;
-        }
+        .facts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 30px 48px; margin: 26px 0 40px; }
 
-        .api-item {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            font-weight: 600;
-            color: var(--text-muted);
-            font-size: 1.1rem;
-        }
+        details { border-bottom: 1px solid var(--line); padding: 14px 0; }
 
-        .api-item i {
-            font-size: 1.4rem;
-            color: var(--neon-blue);
-        }
+        summary { cursor: pointer; font-weight: 600; }
 
-        /* --- Features --- */
-        .features {
-            max-width: 1200px;
-            margin: 0 auto 100px auto;
-            padding: 0 20px;
-        }
+        details p { margin-top: 10px; color: var(--muted); }
 
-        .section-header {
-            text-align: center;
-            margin-bottom: 60px;
-        }
+        code { background: var(--panel); border-radius: 4px; padding: 1px 6px; font-size: 0.92em; }
 
-        .section-header h2 {
-            font-size: 2.5rem;
-            margin-bottom: 10px;
-        }
+        footer { border-top: 1px solid var(--line); padding: 32px 0 46px; color: var(--muted); font-size: 0.95rem; }
 
-        .section-header p {
-            color: var(--text-muted);
-        }
-
-        .grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-            gap: 30px;
-        }
-
-        .card {
-            background: var(--bg-card);
-            padding: 40px 30px;
-            border-radius: 20px;
-            border: 1px solid rgba(255, 255, 255, 0.05);
-            transition: 0.4s;
-            position: relative;
-            overflow: hidden;
-        }
-
-        .card:hover {
-            transform: translateY(-10px);
-            border-color: rgba(0, 229, 255, 0.3);
-        }
-
-        .card-icon {
-            font-size: 2.5rem;
-            margin-bottom: 25px;
-            background: var(--gradient);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-
-        .card h3 {
-            font-size: 1.4rem;
-            margin-bottom: 15px;
-        }
-
-        .card p {
-            color: var(--text-muted);
-            font-size: 0.95rem;
-            line-height: 1.7;
-        }
-
-        /* Footer */
-        footer {
-            text-align: center;
-            padding: 50px 20px;
-            background: #05000a;
-            color: var(--text-muted);
-            font-size: 0.9rem;
-            border-top: 1px solid rgba(255, 255, 255, 0.05);
-        }
-
-        footer a {
-            color: var(--neon-blue);
-            text-decoration: none;
-        }
-
-        @media (max-width: 768px) {
-            .hero h1 {
-                font-size: 2.5rem;
-            }
-
-            .btn-group {
-                flex-direction: column;
-                width: 100%;
-            }
-
-            .btn {
-                width: 100%;
-                justify-content: center;
-            }
-
-            .nav-links {
-                display: none;
-            }
-
-            /* Mobilde üst menüyü gizle (sade görünüm için) */
-        }
-
-        /* --- Version Comparison --- */
-        .comparison {
-            max-width: 1000px;
-            margin: 0 auto 100px auto;
-            padding: 0 20px;
-        }
-
-        .comp-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-            gap: 30px;
-            margin-top: 40px;
-        }
-
-        .comp-card {
-            background: rgba(19, 11, 32, 0.5);
-            border: 1px solid rgba(255, 255, 255, 0.05);
-            border-radius: 20px;
-            padding: 30px;
-            transition: 0.3s;
-        }
-
-        .comp-card.highlight {
-            border-color: var(--neon-purple);
-            box-shadow: 0 0 20px rgba(214, 0, 255, 0.1);
-        }
-
-        .comp-card h3 {
-            font-size: 1.5rem;
-            margin-bottom: 10px;
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-
-        .comp-card h3 span {
-            font-size: 0.8rem;
-            padding: 3px 8px;
-            border-radius: 5px;
-            text-transform: uppercase;
-        }
-
-        .badge-lite {
-            background: rgba(0, 229, 255, 0.1);
-            color: var(--neon-blue);
-            border: 1px solid rgba(0, 229, 255, 0.2);
-        }
-
-        .badge-full {
-            background: rgba(214, 0, 255, 0.1);
-            color: var(--neon-purple);
-            border: 1px solid rgba(214, 0, 255, 0.2);
-        }
-
-        .comp-card ul {
-            list-style: none;
-            margin-top: 20px;
-        }
-
-        .comp-card ul li {
-            margin-bottom: 12px;
-            font-size: 0.95rem;
-            color: var(--text-muted);
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-
-        .comp-card ul li i {
-            color: var(--neon-blue);
-        }
-
-        .comp-card ul li i.fa-circle-xmark {
-            color: #ff424d;
+        @media (max-width: 720px) {
+            .hero { padding-top: 40px; }
+            .step, .facts { grid-template-columns: 1fr; gap: 18px; }
+            .textbox { padding: 28px 20px; min-height: 210px; }
+            .controls .toggle { margin-left: 0; }
+            tr, th, td, td.need { display: block; width: auto; border: 0; padding: 0; }
+            tr { border-bottom: 1px solid var(--line); padding: 14px 0; }
         }
     </style>
 </head>
@@ -427,235 +184,289 @@
 <body>
 
     <header>
-        <div class="logo">RenLocalizer</div>
-        <div class="nav-right">
-            <nav class="nav-links">
-                <a href="https://github.com/Lord0fTurk/RenLocalizer" target="_blank"><i class="fab fa-github"></i>
-                    GitHub</a>
-                <a href="https://lordofturk.itch.io/renlocalizer" target="_blank"><i class="fab fa-itch-io"></i>
-                    Itch.io</a>
-                <a href="https://www.patreon.com/cw/LordOfTurk" target="_blank" class="patreon-link"><i
-                        class="fab fa-patreon"></i> Patreon</a>
+        <div class="wrap">
+            <a class="brand" href="#top"><img src="icon.png" width="30" height="30" alt=""> RenLocalizer</a>
+            <nav>
+                <a href="https://github.com/Lord0fTurk/RenLocalizer">GitHub</a>
+                <a href="https://github.com/Lord0fTurk/RenLocalizer/wiki">Wiki</a>
             </nav>
-            <button class="lang-btn" onclick="toggleLanguage()">TR / EN</button>
+            <button class="chip" id="page-lang" type="button" aria-label="Sayfayı Türkçe göster">Türkçe</button>
         </div>
     </header>
 
-    <section class="hero">
-        <h1 data-i18n="hero_title">Translate Ren'Py Games in <br><span>Minutes, Not Months</span></h1>
-        <p data-i18n="hero_desc">The ultimate open-source tool to automate your visual novel translation process.
-            Powered by AI, built for developers.</p>
+    <main id="top">
+        <div class="wrap hero">
+            <h1 data-i18n="hero_title">Play any Ren'Py visual novel in your own language</h1>
+            <p data-i18n="hero_desc">Drop in the game, pick a language, press Translate. RenLocalizer is free, open source, knows 135 languages, and keeps the game working.</p>
 
-        <img src="https://img.itch.zone/aW1nLzI0OTMyNzM4LnBuZw==/original/FEXLQ6.png" alt="RenLocalizer Interface"
-            class="hero-banner">
-
-        <div class="btn-group">
-            <a href="https://lordofturk.itch.io/renlocalizer" target="_blank" class="btn btn-primary"
-                data-i18n="btn_itch">
-                <i class="fas fa-download"></i> Download (Itch.io)
-            </a>
-
-            <a href="https://github.com/Lord0fTurk/RenLocalizer/releases" target="_blank" class="btn btn-github"
-                data-i18n="btn_github">
-                <i class="fab fa-github"></i> Download (GitHub)
-            </a>
-
-            <a href="https://www.patreon.com/cw/LordOfTurk" target="_blank" class="btn btn-patreon"
-                data-i18n="btn_patreon">
-                <i class="fas fa-heart"></i> Support on Patreon
-            </a>
-        </div>
-    </section>
-
-    <div class="apis">
-        <div class="api-container">
-            <div class="api-item"><i class="fab fa-google"></i> Google Translate</div>
-            <div class="api-item"><i class="fas fa-language"></i> DeepL API</div>
-            <div class="api-item"><i class="fas fa-robot"></i> OpenAI (GPT)</div>
-            <div class="api-item"><i class="fas fa-star"></i> Google Gemini</div>
-            <div class="api-item"><i class="fas fa-brain"></i> DeepSeek</div>
-            <div class="api-item"><i class="fas fa-laptop-code"></i> Local LLM</div>
-        </div>
-    </div>
-
-    <section class="features">
-        <div class="section-header">
-            <h2 data-i18n="features_title">Why RenLocalizer?</h2>
-            <p data-i18n="features_desc">Designed specifically for Game Developers.</p>
-        </div>
-
-        <div class="grid">
-            <div class="card">
-                <div class="card-icon"><i class="fas fa-bolt"></i></div>
-                <h3 data-i18n="card1_title">Fully Automated</h3>
-                <p data-i18n="card1_desc">No more copy-pasting. RenLocalizer parses your Ren'Py script files and
-                    translates dialogue automatically.</p>
-            </div>
-            <div class="card">
-                <div class="card-icon"><i class="fas fa-code"></i></div>
-                <h3 data-i18n="card2_title">Code Safe</h3>
-                <p data-i18n="card2_desc">It understands Ren'Py syntax. It ignores code blocks, variables, and tags,
-                    translating only what the player sees.</p>
-            </div>
-            <div class="card">
-                <div class="card-icon"><i class="fas fa-user-secret"></i></div>
-                <h3 data-i18n="card3_title">Privacy & Local LLM</h3>
-                <p data-i18n="card3_desc">Don't want to send data to the cloud? Use Local LLM support (Ollama/LM Studio)
-                    to translate offline.</p>
-            </div>
-            <div class="card">
-                <div class="card-icon"><i class="fas fa-globe"></i></div>
-                <h3 data-i18n="card4_title">Multi-API Support</h3>
-                <p data-i18n="card4_desc">Use free Google Translate, high-quality DeepL, or powerful GPT-4/Gemini
-                    models. The choice is yours.</p>
-            </div>
-        </div>
-    </section>
-
-    <section class="comparison">
-        <div class="section-header">
-            <h2 data-i18n="comp_title">Choose Your Version</h2>
-            <p data-i18n="comp_desc">Simple and clean, or packed with developer tools.</p>
-        </div>
-
-        <div class="comp-grid">
-            <div class="comp-card highlight">
-                <h3><i class="fas fa-feather-alt"></i> <span data-i18n="comp_lite_title">RenLocalizer Lite</span> <span class="badge-lite" data-i18n="comp_lite_badge">Recommended</span></h3>
-                <p data-i18n="comp_lite_desc">Perfect for players and developers who want a fast, lightweight, and clutter-free game translator.</p>
-                <ul>
-                    <li data-i18n="comp_lite_item1"><i class="fas fa-check"></i> Google Translate, DeepL, OpenAI, Gemini, DeepSeek</li>
-                    <li data-i18n="comp_lite_item2"><i class="fas fa-check"></i> Translation Memory Cache & Term Glossary</li>
-                    <li data-i18n="comp_lite_item3"><i class="fas fa-check"></i> Zero-Dependency, Lightweight & Fast Startup</li>
-                    <li data-i18n="comp_lite_item4"><i class="fas fa-check"></i> Alphanumeric XML Tag Protection</li>
-                    <li data-i18n="comp_lite_item5"><i class="fas fa-circle-xmark"></i> Font Injection & Extractor Tools</li>
-                </ul>
+            <div class="downloads">
+                <a class="download" data-os="windows" data-i18n="dl_win" href="https://github.com/Lord0fTurk/RenLocalizer/releases/latest/download/RenLocalizer-Windows-x64.zip">Download for Windows</a>
+                <a class="download" data-os="linux" href="https://github.com/Lord0fTurk/RenLocalizer/releases/latest/download/RenLocalizer-Linux-x64.AppImage">Linux AppImage</a>
+                <a class="download" href="https://github.com/Lord0fTurk/RenLocalizer/releases/latest/download/RenLocalizer-Linux-x64.tar.gz">Linux tar.gz</a>
+                <a class="download" data-os="mac" data-i18n="dl_mac" href="https://github.com/Lord0fTurk/RenLocalizer/releases/latest/download/RenLocalizer-macOS-arm64.dmg">macOS (Apple Silicon)</a>
             </div>
 
-            <div class="comp-card">
-                <h3><i class="fas fa-tools"></i> <span data-i18n="comp_full_title">RenLocalizer Full</span> <span class="badge-full" data-i18n="comp_full_badge">Advanced</span></h3>
-                <p data-i18n="comp_full_desc">Built for advanced developers who need extensive project management and script tools.</p>
-                <ul>
-                    <li data-i18n="comp_full_item1"><i class="fas fa-check"></i> Everything in Lite version</li>
-                    <li data-i18n="comp_full_item2"><i class="fas fa-check"></i> Dynamic Google Fonts Injector</li>
-                    <li data-i18n="comp_full_item3"><i class="fas fa-check"></i> Glossary Auto-Extractor Tool</li>
-                    <li data-i18n="comp_full_item4"><i class="fas fa-check"></i> RPA Archiver & Unpacker</li>
-                    <li data-i18n="comp_full_item5"><i class="fas fa-check"></i> Headless CLI & Developer Suite</li>
-                </ul>
+            <div class="scene" id="scene">
+                <div class="textbox">
+                    <span class="speaker">Mira</span>
+                    <p class="dialogue" id="dialogue" aria-live="polite"></p>
+                </div>
+                <div class="controls" id="langs">
+                    <button class="chip" type="button" data-line="en">English</button>
+                    <button class="chip" type="button" data-line="tr">Türkçe</button>
+                    <button class="chip" type="button" data-line="es">Español</button>
+                    <button class="chip" type="button" data-line="de">Deutsch</button>
+                    <button class="chip" type="button" data-line="ru">Русский</button>
+                    <button class="chip" type="button" data-line="ja">日本語</button>
+                    <button class="chip toggle" id="code-toggle" type="button" aria-pressed="false" data-i18n="show_code">Show the game code</button>
+                </div>
+                <p class="muted" data-i18n="scene_note">The words change. The game's tags and variables stay exactly where the game expects them.</p>
             </div>
         </div>
-    </section>
+
+        <section>
+            <div class="wrap">
+                <h2 data-i18n="how_title">Three steps to a translated game</h2>
+
+                <div class="step">
+                    <div>
+                        <h3 data-i18n="s1_title">1. Drop in your game</h3>
+                        <p data-i18n="s1_desc">Drag the game folder or its .exe onto the window. RenLocalizer shows the game's name, version and Ren'Py version.</p>
+                    </div>
+                    <img class="shot" loading="lazy" src="https://raw.githubusercontent.com/Lord0fTurk/RenLocalizer/main/.github/assets/step-1-game.png" alt="The Translate page with a game loaded">
+                </div>
+
+                <div class="step">
+                    <div>
+                        <h3 data-i18n="s2_title">2. Pick a language</h3>
+                        <p data-i18n="s2_desc">Search 135 languages. Google Translate is selected by default and needs no account.</p>
+                    </div>
+                    <img class="shot" loading="lazy" src="https://raw.githubusercontent.com/Lord0fTurk/RenLocalizer/main/.github/assets/step-2-language.png" alt="The searchable target language list">
+                </div>
+
+                <div class="step">
+                    <div>
+                        <h3 data-i18n="s3_title">3. Translate and play</h3>
+                        <p data-i18n="s3_desc">Press Translate. When it finishes, click Launch Game. When the game gets an update, run it again: only the new lines are translated.</p>
+                    </div>
+                    <img class="shot" loading="lazy" src="https://raw.githubusercontent.com/Lord0fTurk/RenLocalizer/main/.github/assets/step-3-play.png" alt="The summary shown after translating, with a Launch Game button">
+                </div>
+            </div>
+        </section>
+
+        <section>
+            <div class="wrap">
+                <h2 data-i18n="eng_title">Choose who translates</h2>
+                <p data-i18n="eng_desc">You can start for free and switch at any time.</p>
+                <table>
+                    <tr>
+                        <th data-i18n="eng_free">Free, no account</th>
+                        <td>Google Translate, Bing / Microsoft Edge</td>
+                        <td class="need" data-i18n="eng_free_need">Nothing to set up</td>
+                    </tr>
+                    <tr>
+                        <th data-i18n="eng_nvidia">Free with a key</th>
+                        <td>NVIDIA Riva</td>
+                        <td class="need" data-i18n="eng_nvidia_need">A free NVIDIA key</td>
+                    </tr>
+                    <tr>
+                        <th data-i18n="eng_ai">AI, for the best quality</th>
+                        <td>DeepSeek, Google Gemini, OpenAI, OpenRouter</td>
+                        <td class="need" data-i18n="eng_ai_need">A key from the service. Most charge per use.</td>
+                    </tr>
+                    <tr>
+                        <th data-i18n="eng_local">Offline and private</th>
+                        <td data-i18n="eng_local_names">Built-in GGUF runner, Ollama, LM Studio</td>
+                        <td class="need" data-i18n="eng_local_need">A model on your computer. Nothing leaves it.</td>
+                    </tr>
+                    <tr>
+                        <th data-i18n="eng_self">Your own server</th>
+                        <td data-i18n="eng_self_names">LibreTranslate or a compatible endpoint</td>
+                        <td class="need" data-i18n="eng_self_need">The server's address</td>
+                    </tr>
+                </table>
+            </div>
+        </section>
+
+        <section>
+            <div class="wrap">
+                <h2 data-i18n="safe_title">Your game keeps working</h2>
+                <p data-i18n="safe_desc">A Ren'Py script is not plain text. One broken tag can stop the game, so RenLocalizer checks every line.</p>
+
+                <div class="facts">
+                    <div>
+                        <h3 data-i18n="f1_title">Code stays code</h3>
+                        <p class="muted" data-i18n="f1_desc">Tags and variables are locked before translation and checked afterwards. If a line still comes back broken, the original is kept.</p>
+                    </div>
+                    <div>
+                        <h3 data-i18n="f2_title">Real Ren'Py translation files</h3>
+                        <p class="muted" data-i18n="f2_desc">It writes the standard game/tl/ files, with the same line IDs Ren'Py's own generator produces.</p>
+                    </div>
+                    <div>
+                        <h3 data-i18n="f3_title">Packed and compiled games</h3>
+                        <p class="muted" data-i18n="f3_desc">It reads compiled .rpyc scripts when there is no source, and unpacks .rpa archives.</p>
+                    </div>
+                    <div>
+                        <h3 data-i18n="f4_title">You have the last word</h3>
+                        <p class="muted" data-i18n="f4_desc">The built-in editor lists every line beside its original. Your fixes are kept in later runs.</p>
+                    </div>
+                </div>
+
+                <img class="shot" loading="lazy" src="https://raw.githubusercontent.com/Lord0fTurk/RenLocalizer/main/.github/assets/editor.png" alt="The translation editor showing original and translated lines side by side">
+            </div>
+        </section>
+
+        <section>
+            <div class="wrap">
+                <h2 data-i18n="q_title">Before you start</h2>
+                <details>
+                    <summary data-i18n="q1">Should I back up my game?</summary>
+                    <p data-i18n="a1">Yes, keep a copy before the first translation. Your saves are not touched, but if the game's scripts are packed in .rpa archives, they are unpacked and the archives are removed.</p>
+                </details>
+                <details>
+                    <summary data-i18n="q2">Windows shows a warning</summary>
+                    <p data-i18n="a2">The app is not code-signed. Click "More info", then "Run anyway". Some antivirus programs also flag it by mistake. Every release is built publicly on GitHub from the open source code.</p>
+                </details>
+                <details>
+                    <summary data-i18n="q3">macOS says the app is damaged or can't be opened</summary>
+                    <p data-i18n="a3">You need an Apple Silicon Mac with macOS 13 or newer. Move the app to Applications, run <code>xattr -cr /Applications/RenLocalizer.app</code> once in Terminal, then open it.</p>
+                </details>
+                <details>
+                    <summary data-i18n="q4">Some lines are still in English</summary>
+                    <p data-i18n="a4">Names, sound effects and short exclamations are often kept as they are. You can translate any line by hand in the editor.</p>
+                </details>
+            </div>
+        </section>
+
+        <section>
+            <div class="wrap">
+                <h2 data-i18n="sup_title">Support the project</h2>
+                <p data-i18n="sup_desc">RenLocalizer is free and built in spare time. If it saved you an evening, star it on <a href="https://github.com/Lord0fTurk/RenLocalizer">GitHub</a>, support it on <a href="https://www.patreon.com/cw/LordOfTurk">Patreon</a>, or <a href="https://github.com/Lord0fTurk/RenLocalizer/issues">report a problem</a>.</p>
+            </div>
+        </section>
+    </main>
 
     <footer>
-        <p>&copy; 2024 - 2026 RenLocalizer. Developed by <a href="https://github.com/Lord0fTurk"
-                target="_blank">Lord0fTurk</a>.</p>
-        <p style="margin-top: 10px; font-size: 0.8rem; opacity: 0.6;" data-i18n="footer_note">
-            Windows (Stable) • macOS & Linux (Experimental)
-        </p>
+        <div class="wrap">
+            <p data-i18n="footer">Made by <a href="https://github.com/Lord0fTurk">Lord0fTurk</a>. Released under GPL-3.0. Not affiliated with Ren'Py.</p>
+        </div>
     </footer>
 
     <script>
-        const translations = {
-            en: {
-                hero_title: "Translate Ren'Py Games in <br><span>Minutes, Not Months</span>",
-                hero_desc: "The ultimate open-source tool to automate your visual novel translation process. Powered by AI, built for developers.",
-                btn_itch: "<i class='fas fa-download'></i> Download (Itch.io)",
-                btn_github: "<i class='fab fa-github'></i> Download (GitHub)",
-                btn_patreon: "<i class='fas fa-heart'></i> Support on Patreon",
-                features_title: "Why RenLocalizer?",
-                features_desc: "Designed specifically for Game Developers.",
-                card1_title: "Fully Automated",
-                card1_desc: "No more copy-pasting. RenLocalizer parses your Ren'Py script files and translates dialogue automatically.",
-                card2_title: "Code Safe",
-                card2_desc: "It understands Ren'Py syntax. It ignores code blocks, variables, and tags, translating only what the player sees.",
-                card3_title: "Privacy & Local LLM",
-                card3_desc: "Don't want to send data to the cloud? Use Local LLM support (Ollama/LM Studio) to translate offline.",
-                card4_title: "Multi-API Support",
-                card4_desc: "Use free Google Translate, high-quality DeepL, or powerful GPT-4/Gemini models. The choice is yours.",
-                footer_note: "Windows (Stable) • macOS & Linux (Experimental)",
-                comp_title: "Choose Your Version",
-                comp_desc: "Simple and clean, or packed with developer tools.",
-                comp_lite_title: "RenLocalizer Lite",
-                comp_lite_badge: "Recommended",
-                comp_lite_desc: "Perfect for players and developers who want a fast, lightweight, and clutter-free game translator.",
-                comp_lite_item1: "<i class='fas fa-check'></i> Google Translate, DeepL, OpenAI, Gemini, DeepSeek",
-                comp_lite_item2: "<i class='fas fa-check'></i> Translation Memory Cache & Term Glossary",
-                comp_lite_item3: "<i class='fas fa-check'></i> Zero-Dependency, Lightweight & Fast Startup",
-                comp_lite_item4: "<i class='fas fa-check'></i> Alphanumeric XML Tag Protection",
-                comp_lite_item5: "<i class='fas fa-circle-xmark'></i> Font Injection & Extractor Tools",
-                comp_full_title: "RenLocalizer Full",
-                comp_full_badge: "Advanced",
-                comp_full_desc: "Built for advanced developers who need extensive project management and script tools.",
-                comp_full_item1: "<i class='fas fa-check'></i> Everything in Lite version",
-                comp_full_item2: "<i class='fas fa-check'></i> Dynamic Google Fonts Injector",
-                comp_full_item3: "<i class='fas fa-check'></i> Glossary Auto-Extractor Tool",
-                comp_full_item4: "<i class='fas fa-check'></i> RPA Archiver & Unpacker",
-                comp_full_item5: "<i class='fas fa-check'></i> Headless CLI & Developer Suite"
-            },
-            tr: {
-                hero_title: "Ren'Py Oyunlarını <br><span>Dakikalar İçinde Çevirin</span>",
-                hero_desc: "Ren'Py oyunları için yapay zeka destekli, açık kaynaklı otomatik çeviri aracı. Aylar süren manuel işleri dakikalara indirin.",
-                btn_itch: "<i class='fas fa-download'></i> İndir (Itch.io)",
-                btn_github: "<i class='fab fa-github'></i> İndir (GitHub)",
-                btn_patreon: "<i class='fas fa-heart'></i> Patreon ile Destekle",
-                features_title: "Neden RenLocalizer?",
-                features_desc: "Oyun geliştiricileri için özel olarak tasarlandı.",
-                card1_title: "Tam Otomasyon",
-                card1_desc: "Kopyala-yapıştır devri bitti. RenLocalizer oyun dosyalarınızı tarar ve diyalogları otomatik olarak çevirir.",
-                card2_title: "Kod Güvenliği",
-                card2_desc: "Ren'Py kod yapısını tanır. Değişkenleri ve kod bloklarını bozmadan sadece oyuncunun gördüğü metni çevirir.",
-                card3_title: "Gizlilik & Local LLM",
-                card3_desc: "Verileriniz bilgisayarınızda kalsın. Ollama veya LM Studio desteği ile internete ihtiyaç duymadan çevrimdışı çeviri yapın.",
-                card4_title: "Çoklu API Desteği",
-                card4_desc: "İster ücretsiz Google Translate, ister kaliteli DeepL veya güçlü GPT-4/Gemini modellerini kullanın.",
-                footer_note: "Windows (Stabil) • macOS & Linux (Deneysel)",
-                comp_title: "Sürümünüzü Seçin",
-                comp_desc: "Sade ve temiz, ya da geliştirici araçlarıyla dolu.",
-                comp_lite_title: "RenLocalizer Lite",
-                comp_lite_badge: "Önerilen",
-                comp_lite_desc: "Hızlı, hafif ve sade bir oyun çeviri aracı isteyen oyuncular ve geliştiriciler için mükemmeldir.",
-                comp_lite_item1: "<i class='fas fa-check'></i> Google Translate, DeepL, OpenAI, Gemini, DeepSeek",
-                comp_lite_item2: "<i class='fas fa-check'></i> Çeviri Belleği (TM) & Terim Sözlüğü",
-                comp_lite_item3: "<i class='fas fa-check'></i> Sıfır Bağımlılık, Hafif ve Hızlı Başlangıç",
-                comp_lite_item4: "<i class='fas fa-check'></i> Alfanümerik XML Etiket Koruması",
-                comp_lite_item5: "<i class='fas fa-circle-xmark'></i> Yazı Tipi (Font) Enjeksiyonu & Araçları",
-                comp_full_title: "RenLocalizer Full",
-                comp_full_badge: "Gelişmiş",
-                comp_full_desc: "Kapsamlı proje yönetimi ve betik araçlarına ihtiyaç duyan ileri düzey geliştiriciler için oluşturulmuştur.",
-                comp_full_item1: "<i class='fas fa-check'></i> Lite sürümündeki her şey",
-                comp_full_item2: "<i class='fas fa-check'></i> Dinamik Google Fonts Enjektörü",
-                comp_full_item3: "<i class='fas fa-check'></i> Otomatik Sözlük Çıkarma Aracı",
-                comp_full_item4: "<i class='fas fa-check'></i> RPA Arşivleyici & Çıkarıcı",
-                comp_full_item5: "<i class='fas fa-check'></i> Headless CLI & Geliştirici Seti"
-            }
+        // English lives in the markup above; only Turkish is listed here.
+        const tr = {
+            hero_title: "Ren'Py görsel romanlarını kendi dilinde oyna",
+            hero_desc: "Oyunu sürükle, dili seç, Çevir'e bas. RenLocalizer ücretsiz ve açık kaynaklıdır, 135 dil bilir ve oyunu bozmaz.",
+            dl_win: "Windows için indir",
+            dl_mac: "macOS (Apple Silicon)",
+            show_code: "Oyun kodunu göster",
+            scene_note: "Sözler değişir. Oyunun etiketleri ve değişkenleri, oyunun beklediği yerde kalır.",
+            how_title: "Üç adımda çevrilmiş oyun",
+            s1_title: "1. Oyununu bırak",
+            s1_desc: "Oyun klasörünü ya da .exe dosyasını pencereye sürükle. RenLocalizer oyunun adını, sürümünü ve Ren'Py sürümünü gösterir.",
+            s2_title: "2. Dil seç",
+            s2_desc: "135 dil arasında ara. Google Çeviri varsayılan olarak seçilidir ve hesap istemez.",
+            s3_title: "3. Çevir ve oyna",
+            s3_desc: "Çevir'e bas. Bitince Oyunu Başlat'a tıkla. Oyun güncellenince yeniden çalıştır: yalnızca yeni satırlar çevrilir.",
+            eng_title: "Kimin çevireceğini seç",
+            eng_desc: "Ücretsiz başlayıp istediğin zaman değiştirebilirsin.",
+            eng_free: "Ücretsiz, hesapsız",
+            eng_free_need: "Ayar gerektirmez",
+            eng_nvidia: "Anahtarla ücretsiz",
+            eng_nvidia_need: "Ücretsiz bir NVIDIA anahtarı",
+            eng_ai: "Yapay zekâ, en iyi kalite",
+            eng_ai_need: "Servisten alınan anahtar. Çoğu kullandıkça ücretlendirir.",
+            eng_local: "Çevrimdışı ve gizli",
+            eng_local_names: "Yerleşik GGUF çalıştırıcı, Ollama, LM Studio",
+            eng_local_need: "Bilgisayarında bir model. Hiçbir şey dışarı çıkmaz.",
+            eng_self: "Kendi sunucun",
+            eng_self_names: "LibreTranslate ya da uyumlu bir adres",
+            eng_self_need: "Sunucunun adresi",
+            safe_title: "Oyunun çalışmaya devam eder",
+            safe_desc: "Ren'Py betiği düz metin değildir. Tek bir bozuk etiket oyunu durdurabilir, bu yüzden RenLocalizer her satırı denetler.",
+            f1_title: "Kod, kod olarak kalır",
+            f1_desc: "Etiketler ve değişkenler çeviriden önce kilitlenir, sonra denetlenir. Satır yine bozuk dönerse orijinali korunur.",
+            f2_title: "Gerçek Ren'Py çeviri dosyaları",
+            f2_desc: "Standart game/tl/ dosyalarını, Ren'Py'ın kendi üreticisiyle aynı satır kimlikleriyle yazar.",
+            f3_title: "Paketli ve derlenmiş oyunlar",
+            f3_desc: "Kaynak yoksa derlenmiş .rpyc betiklerini okur, .rpa arşivlerini açar.",
+            f4_title: "Son söz senin",
+            f4_desc: "Yerleşik editör her satırı orijinaliyle yan yana gösterir. Düzeltmelerin sonraki çalıştırmalarda korunur.",
+            q_title: "Başlamadan önce",
+            q1: "Oyunumu yedeklemeli miyim?",
+            a1: "Evet, ilk çeviriden önce bir kopyasını al. Kayıtlarına dokunulmaz, ama oyunun betikleri .rpa arşivindeyse arşivler açılır ve silinir.",
+            q2: "Windows uyarı gösteriyor",
+            a2: "Uygulamanın kod imzası yok. \"Ek bilgi\", ardından \"Yine de çalıştır\" de. Bazı antivirüsler de yanlışlıkla uyarır. Her sürüm GitHub'da açık kaynak koddan herkesin görebileceği şekilde derlenir.",
+            q3: "macOS uygulama bozuk diyor ya da açmıyor",
+            a3: "macOS 13 veya üstü bir Apple Silicon Mac gerekir. Uygulamayı Uygulamalar'a taşı, Terminal'de bir kez <code>xattr -cr /Applications/RenLocalizer.app</code> çalıştır, sonra aç.",
+            q4: "Bazı satırlar hâlâ İngilizce",
+            a4: "İsimler, ses efektleri ve kısa ünlemler çoğunlukla olduğu gibi bırakılır. Editörde istediğin satırı elle çevirebilirsin.",
+            sup_title: "Projeye destek ol",
+            sup_desc: "RenLocalizer ücretsizdir ve boş zamanlarda geliştirilir. Sana bir akşam kazandırdıysa <a href=\"https://github.com/Lord0fTurk/RenLocalizer\">GitHub</a>'da yıldız ver, <a href=\"https://www.patreon.com/cw/LordOfTurk\">Patreon</a>'da destekle ya da <a href=\"https://github.com/Lord0fTurk/RenLocalizer/issues\">bir sorun bildir</a>.",
+            footer: "<a href=\"https://github.com/Lord0fTurk\">Lord0fTurk</a> tarafından yapıldı. GPL-3.0 lisanslıdır. Ren'Py ile bağlantılı değildir."
         };
 
-        let currentLang = 'en';
+        // Each line: [italic part, text before the variable, text after it]
+        const lines = {
+            en: ["There you are,", " ", ". I saved you a seat."],
+            tr: ["İşte buradasın", " ", ". Sana yer ayırdım."],
+            es: ["Ahí estás,", " ", ". Te he guardado un sitio."],
+            de: ["Da bist du ja,", " ", ". Ich habe dir einen Platz freigehalten."],
+            ru: ["Вот и ты,", " ", ". Я заняла тебе место."],
+            ja: ["やっと来たね、", "", "。席、取っておいたよ。"]
+        };
 
-        function updateContent(lang) {
-            document.querySelectorAll('[data-i18n]').forEach(element => {
-                const key = element.getAttribute('data-i18n');
-                if (translations[lang][key]) {
-                    element.innerHTML = translations[lang][key];
-                }
-            });
-            document.documentElement.lang = lang;
-            currentLang = lang;
+        const dialogue = document.getElementById("dialogue");
+        const scene = document.getElementById("scene");
+
+        function showLine(code) {
+            const [italic, before, after] = lines[code];
+            dialogue.lang = code;
+            dialogue.innerHTML =
+                `<span class="code">{i}</span><i>${italic}</i><span class="code">{/i}</span>${before}` +
+                `<span class="var"><span class="var-value">Alex</span><span class="var-name">[player_name]</span></span>${after}`;
+            document.querySelectorAll("[data-line]").forEach(button =>
+                button.setAttribute("aria-pressed", button.dataset.line === code));
         }
 
-        function toggleLanguage() {
-            const newLang = currentLang === 'en' ? 'tr' : 'en';
-            updateContent(newLang);
-        }
+        document.querySelectorAll("[data-line]").forEach(button =>
+            button.addEventListener("click", () => showLine(button.dataset.line)));
 
-        // Sayfa yüklendiğinde tarayıcı dilini kontrol et
-        window.addEventListener('DOMContentLoaded', () => {
-            const userLang = navigator.language || navigator.userLanguage;
-            if (userLang.startsWith('tr')) {
-                updateContent('tr');
-            } else {
-                updateContent('en');
-            }
+        document.getElementById("code-toggle").addEventListener("click", event => {
+            const on = scene.classList.toggle("show-code");
+            event.currentTarget.setAttribute("aria-pressed", on);
         });
+
+        const english = {};
+        document.querySelectorAll("[data-i18n]").forEach(el => english[el.dataset.i18n] = el.innerHTML);
+        const pageButton = document.getElementById("page-lang");
+        let pageLang = "en";
+
+        function setPageLang(lang) {
+            pageLang = lang;
+            const table = lang === "tr" ? tr : english;
+            document.querySelectorAll("[data-i18n]").forEach(el => el.innerHTML = table[el.dataset.i18n]);
+            document.documentElement.lang = lang;
+            pageButton.textContent = lang === "tr" ? "English" : "Türkçe";
+            pageButton.setAttribute("aria-label", lang === "tr" ? "Show this page in English" : "Sayfayı Türkçe göster");
+            showLine(lang);
+        }
+
+        pageButton.addEventListener("click", () => {
+            const next = pageLang === "en" ? "tr" : "en";
+            localStorage.setItem("page-lang", next);
+            setPageLang(next);
+        });
+
+        setPageLang(localStorage.getItem("page-lang") || (navigator.language.startsWith("tr") ? "tr" : "en"));
+
+        // Make the visitor's own platform the main download. Phones get no highlight.
+        const agent = navigator.userAgent;
+        const os = /Android|iPhone|iPad/.test(agent) ? null
+            : /Windows/.test(agent) ? "windows"
+                : /Mac/.test(agent) ? "mac"
+                    : /Linux/.test(agent) ? "linux" : null;
+        if (os) document.querySelector(`[data-os="${os}"]`).classList.add("yours");
     </script>
 
 </body>

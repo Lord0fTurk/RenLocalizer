@@ -56,6 +56,35 @@ class SensitiveDataFilter(logging.Filter):
             record.args = None
         return True
 
+# Loggers that do not live under "RenLocalizer": module loggers (src.*) and the
+# translator classes, which log under their class name. Without these their
+# warnings and errors never reached the log file. Only those are attached:
+# the modules' INFO messages are per-line traces that flood the console.
+_EXTRA_LOGGER_NAMES = (
+    "src",
+    "GoogleTranslator",
+    "BingTranslator",
+    "NvidiaTranslator",
+    "OpenAITranslator",
+    "DeepSeekTranslator",
+    "OpenRouterTranslator",
+    "LocalLLMTranslator",
+    "GeminiTranslator",
+    "LibreTranslateTranslator",
+)
+
+
+def _attach_module_loggers(handlers, formatter) -> None:
+    for extra_name in _EXTRA_LOGGER_NAMES:
+        extra = logging.getLogger(extra_name)
+        for old in [h for h in extra.handlers if getattr(h, "_renlocalizer", False)]:
+            extra.removeHandler(old)
+        for handler in handlers:
+            handler._renlocalizer = True
+            extra.addHandler(handler)
+        extra.setLevel(logging.WARNING)
+
+
 def setup_logger(name: str = "RenLocalizer", log_file: str = "renlocalizer.log", level=logging.DEBUG):
     """Güvenli logger yapılandırması."""
     # Her zaman merkezi path_manager ile çözülmüş log dosya yolunu kullan
@@ -97,5 +126,8 @@ def setup_logger(name: str = "RenLocalizer", log_file: str = "renlocalizer.log",
     console_handler.setFormatter(formatter)
     console_handler.addFilter(SensitiveDataFilter())
     logger.addHandler(console_handler)
-    
+
+    if name == "RenLocalizer":
+        _attach_module_loggers(logger.handlers, formatter)
+
     return logger

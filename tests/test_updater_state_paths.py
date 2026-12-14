@@ -2,7 +2,7 @@
 
 import pytest
 
-from src.utils.updater import state, target as target_module
+from src.utils.updater import apply, state, target as target_module
 from src.utils.updater.target import UpdateTarget
 
 
@@ -85,3 +85,55 @@ def test_failed_rollback_keeps_backup_across_healthy_starts(tmp_path, installati
     state.mark_update_healthy(installation, tmp_path / "data")
 
     assert original.read_bytes() == b"recoverable"
+
+
+def _interrupted(installation, status, **extra):
+    saved = state.UpdateState(
+        status=status, kind="windows_zip", target_version="2.9.4", install_path=str(installation),
+        backup_dir=str(installation / "_update_backup"), staging_dir=str(installation / "_update_staging"),
+        transaction_id="a" * 32, **extra,
+    )
+    state.save_update_state(saved, installation)
+    return saved
+
+
+@pytest.mark.parametrize("status,swapped,running,settled", [
+    ("applying", False, "2.9.3", "cancelled"),
+    ("applying", True, "2.9.3", "failed"),
+    ("awaiting_health", True, "2.9.4", "health_ok"),
+    ("awaiting_health", True, "2.9.3", "failed"),
+])
+def test_update_whose_helper_died_no_longer_blocks_startup(installation, status, swapped, running, settled):
+    saved = _interrupted(installation, status)
+    backup = installation / "_update_backup"
+    backup.mkdir()
+    if swapped:
+        (backup / "RenLocalizer.exe").write_bytes(b"old")
+
+    assert state.recover_interrupted_update(saved, installation, running)
+
+    assert state.load_update_state(installation).status == settled
+    assert (backup / "RenLocalizer.exe").exists() is swapped
+
+
+def test_update_with_a_running_helper_is_left_alone(installation):
+    saved = _interrupted(installation, "applying")
+    assert state.acquire_update_lock(installation)  # what the helper holds
+    try:
+        assert not state.recover_interrupted_update(saved, installation, "2.9.3")
+    finally:
+        state.release_update_lock(installation)
+    assert state.load_update_state(installation).status == "applying"
+
+
+@pytest.mark.parametrize("status", ["failed", "rolled_back"])
+def test_update_failure_is_reported_once(installation, status):
+    _interrupted(installation, status)
+    backup = installation / "_update_backup"
+    backup.mkdir()
+    (backup / "RenLocalizer.exe").write_bytes(b"old")
+
+    assert state.mark_update_healthy(installation, installation)["event"] == status
+    assert state.mark_update_healthy(installation, installation) is None
+    with pytest.raises(OSError):  # the leftover files still protect themselves
+        apply.require_update_slot(target_module.resolve_update_target())

@@ -22,6 +22,17 @@ from src.utils.net import build_ssl_context
 # same work on again (Bing -> Google -> Bing would otherwise loop).
 IN_FALLBACK: contextvars.ContextVar[bool] = contextvars.ContextVar("rl_in_fallback", default=False)
 
+# Set by a caller that wants to see what an engine threw away (the editor):
+# {original text: translation that lost or broke a placeholder}.
+REFUSED: contextvars.ContextVar[Optional[Dict[str, str]]] = contextvars.ContextVar("rl_refused", default=None)
+
+
+def note_refused(source: str, candidate: str) -> None:
+    """Record an engine output that is about to be replaced by the source text."""
+    sink = REFUSED.get()
+    if sink is not None and candidate and candidate.strip() and candidate.strip() != (source or "").strip():
+        sink[source] = candidate
+
 
 class TranslationEngine(Enum):
     GOOGLE = "google"

@@ -253,9 +253,14 @@ def classify_translation_corruption(original: str, translated: str) -> Optional[
         return 'replacement_char'
     if len(trans) > max(len(orig) * 4, len(orig) + 80):
         return 'length_inflation'
-    if not validate_placeholders(original=orig, translated=trans):
+    # "[[" is an escaped "[" ("[[SHOUTING]" shows as "[SHOUTING]"): the word is
+    # text to translate, not a variable. The escape itself must survive.
+    if orig.count('[[') != trans.count('[['):
         return 'placeholder_set_mismatch'
-    if extract_validation_placeholders(orig) != extract_validation_placeholders(trans, source_text=orig):
+    orig_vars, trans_vars = orig.replace('[[', ''), trans.replace('[[', '')
+    if not validate_placeholders(original=orig_vars, translated=trans_vars):
+        return 'placeholder_set_mismatch'
+    if extract_validation_placeholders(orig_vars) != extract_validation_placeholders(trans_vars, source_text=orig_vars):
         return 'placeholder_set_mismatch'
     if '\u27e6' not in orig and '\u27e7' not in orig:
         if sorted(RENPY_TAG_RE.findall(orig)) != sorted(RENPY_TAG_RE.findall(trans)):
@@ -486,8 +491,8 @@ def get_effective_translation_batch_size(engine, config) -> int:
         # translate_batch() runs its chunks in parallel, up to ai_concurrency.
         # A step of one chunk (ai_batch_size) left a single request in flight
         # in scene/JSON/XML mode whatever the setting said (GitHub #21).
-        from src.core.ai_translator import ai_lines_per_request
-        concurrency = max(1, int(getattr(config.translation_settings, 'ai_concurrency', 1) or 1))
+        from src.core.ai_translator import ai_lines_per_request, ai_request_concurrency
+        concurrency = ai_request_concurrency(config)
         return max(requested, ai_lines_per_request(config, engine) * concurrency)
     return _get_eff(requested, engine)
 

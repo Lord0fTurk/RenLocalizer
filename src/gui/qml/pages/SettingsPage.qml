@@ -933,7 +933,7 @@ Item {
                             Label { text: appBackend.uiTrigger, appBackend.getTextWithDefault("label_openai_model", "Model Name:"); color: Theme.txt; font.bold: true; font.pixelSize: 13 }
                             TextField {
                                 id: settingsOpenaiModelField
-                                Layout.fillWidth: true; height: 40; text: appBackend.openaiModel; placeholderText: (text.length === 0 && !activeFocus) ? (appBackend.selectedEngine === "openrouter" ? "google/gemini-2.5-flash" : appBackend.selectedEngine === "deepseek" ? "deepseek-v4-flash" : "gpt-4o-mini") : ""
+                                Layout.fillWidth: true; height: 40; text: appBackend.openaiModel; placeholderText: (text.length === 0 && !activeFocus) ? (appBackend.selectedEngine === "openrouter" ? "deepseek/deepseek-v4.1-flash-1017" : appBackend.selectedEngine === "deepseek" ? "deepseek-v4-flash" : "gpt-4o-mini") : ""
                                 onEditingFinished: appBackend.openaiModel = text
                                 background: Rectangle {
                                     radius: 8; color: Theme.input
@@ -1506,8 +1506,8 @@ Item {
                             RlSlider {
                                 id: aiSceneSlider
                                 Layout.fillWidth: true
-                                from: 5; to: 50; stepSize: 5
-                                value: appBackend.aiSceneBatchSize
+                                from: appBackend.aiSceneLinesMin; to: 50; stepSize: 5
+                                value: Math.max(appBackend.aiSceneBatchSize, from)
                                 onMoved: appBackend.aiSceneBatchSize = Math.round(value)
                             }
                         }
@@ -1705,7 +1705,7 @@ Item {
                     ColumnLayout {
                         Layout.fillWidth: true; Layout.preferredWidth: 1; spacing: 6
                         Label { text: appBackend.uiTrigger, appBackend.getTextWithDefault("ai_tokens_label", "Max Tokens") + ": " + Math.round(aiTokensSlider.value); color: Theme.txt; font.bold: true; font.pixelSize: 13 }
-                        RlSlider { id: aiTokensSlider; Layout.fillWidth: true; from: 256; to: 8192; stepSize: 256; value: appBackend.aiMaxTokens; onMoved: appBackend.aiMaxTokens = value }
+                        RlSlider { id: aiTokensSlider; Layout.fillWidth: true; from: appBackend.aiMaxTokensMin; to: 8192; stepSize: 256; value: Math.max(appBackend.aiMaxTokens, from); onMoved: appBackend.aiMaxTokens = value }
                     }
                 }
 
@@ -1735,7 +1735,7 @@ Item {
                     ColumnLayout {
                         Layout.fillWidth: true; Layout.preferredWidth: 1; spacing: 6
                         Label { text: appBackend.uiTrigger, appBackend.getTextWithDefault("ai_concurrency_label", "AI Concurrency") + ": " + Math.round(aiConcSlider.value); color: Theme.txt; font.bold: true; font.pixelSize: 13 }
-                        RlSlider { id: aiConcSlider; Layout.fillWidth: true; from: 1; to: 10; stepSize: 1; value: appBackend.aiConcurrency; onMoved: appBackend.aiConcurrency = value }
+                        RlSlider { id: aiConcSlider; Layout.fillWidth: true; from: appBackend.aiConcurrencyMin; to: 10; stepSize: 1; value: Math.max(appBackend.aiConcurrency, from); onMoved: appBackend.aiConcurrency = value }
                     }
                 }
 

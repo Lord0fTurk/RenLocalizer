@@ -11,6 +11,8 @@ Dialog {
     padding: 0
     header: null
     footer: null
+    // Follow the body once it has wrapped; the first size estimate is one line high.
+    contentHeight: body.implicitHeight
     modal: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     standardButtons: Dialog.NoButton
@@ -49,6 +51,7 @@ Dialog {
     }
 
     contentItem: ColumnLayout {
+        id: body
         spacing: 16
 
         RowLayout {
@@ -118,7 +121,7 @@ Dialog {
 
             Label {
                 id: warnBodyLbl
-                anchors.fill: parent
+                anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
                 anchors.margins: 14
                 text: warningDialog.bodyText
                 color: Theme.txt
