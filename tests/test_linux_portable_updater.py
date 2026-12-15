@@ -36,7 +36,9 @@ with state.linux_runtime_lock(install):
     if version == "broken":
         raise SystemExit(7)
     token = os.environ.get(state.HEALTH_TOKEN_ENV, "")
-    state.mark_update_healthy(install, install, running_version=version, transaction_id=token)
+    answer = state.mark_update_healthy(install, install, running_version=version, transaction_id=token)
+    if answer:
+        (install / "event").write_text(answer["event"])
     (install / "launched").write_text(version)
     if token:
         time.sleep(1)
@@ -82,12 +84,19 @@ class LinuxPortableUpdaterTests(unittest.TestCase):
     def _wait_for(self, status: str, launched: str) -> None:
         previous = state.load_update_state(self.install)
         signal = self.install / "launched"
+        event = self.install / "event"
         results = {"health_ok", "rolled_back", "failed"}
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
             current = state.load_update_state(self.install)
-            if current and current.status in results:
-                self.assertEqual(current.status, status, current.error)
+            # The restarted app reports a failed or rolled-back update once and then
+            # clears the state file, so a poll can miss the state entirely; the
+            # launcher also records what it was told.
+            seen = current.status if current and current.status in results else None
+            if seen is None and event.is_file() and event.read_text(encoding="utf-8") in results:
+                seen = event.read_text(encoding="utf-8")
+            if seen:
+                self.assertEqual(seen, status, current.error if current else "")
                 if signal.is_file() and signal.read_text(encoding="utf-8") == launched:
                     if state.acquire_update_lock(self.install):
                         state.release_update_lock(self.install)
