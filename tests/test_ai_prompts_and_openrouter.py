@@ -81,7 +81,10 @@ def test_rate_limit_pause_is_shared_announced_once_and_stoppable():
 
 
 def _status_error(status, text):
-    import httpx
+    try:                      # openai 3.x moved from httpx to httpx2
+        import httpx2 as httpx
+    except ImportError:
+        import httpx
     from openai import APIStatusError
 
     response = httpx.Response(status, request=httpx.Request("POST", "http://x"), headers={"retry-after": "1"})

@@ -177,7 +177,10 @@ class _FakeClient:
 
 
 def _bad_request(message):
-    import httpx
+    try:                      # openai 3.x moved from httpx to httpx2
+        import httpx2 as httpx
+    except ImportError:
+        import httpx
     from openai import BadRequestError
 
     request = httpx.Request("POST", "http://test/v1/chat/completions")
