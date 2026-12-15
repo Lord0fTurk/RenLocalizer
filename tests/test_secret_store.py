@@ -248,3 +248,27 @@ def test_logs_hide_secrets_inside_exceptions_and_keep_other_text():
     assert "AbCdEf" not in out and out.endswith("(try 2)")
     plain = "GET https://translate.google.com/a?b=1 at 12:30:05 for user@example.com"
     assert _masked(plain) == plain
+
+
+def test_an_unreadable_config_file_does_not_wipe_the_store(env):
+    env.write({"api_keys": dict(KEYS)})
+    env.make()                       # keys move into the store
+    (env.data / "config.json").write_text("{ this is not json", encoding="utf-8")
+
+    cfg = env.make()                 # load fails, defaults are used
+    cfg.save_config()                # what the next close does
+
+    assert env.backend.data["api_keys.openai_api_key"] == KEYS["openai_api_key"]
+    assert cfg.api_keys.openai_api_key == KEYS["openai_api_key"]   # usable this session
+    assert list(env.data.glob("config.json.bad-*"))                # the broken file is kept
+
+
+def test_a_missing_config_file_does_not_wipe_the_store(env):
+    env.write({"api_keys": dict(KEYS)})
+    env.make()
+    (env.data / "config.json").unlink()
+
+    cfg = env.make()
+
+    assert env.backend.data["api_keys.openai_api_key"] == KEYS["openai_api_key"]
+    assert cfg.api_keys.openai_api_key == KEYS["openai_api_key"]

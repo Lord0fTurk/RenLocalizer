@@ -226,7 +226,6 @@ def test_native_game_extraction_only_removes_fully_extracted_archives(tmp_path, 
     if blocked:
         (tmp_path / "asset.txt").mkdir()
 
-    monkeypatch.setattr("src.utils.unrpa_adapter._check_unrpa", lambda: False)
     assert UnrpaAdapter().extract_game(tmp_path) is not blocked
     assert (tmp_path / "script.rpy").read_bytes() == b"dialogue"
     assert not list(tmp_path.glob("*.tmp"))
@@ -244,7 +243,6 @@ def test_native_extraction_preserves_locked_destination_and_archive(tmp_path, mo
     original = archive.read_bytes()
     target = tmp_path / "asset.txt"
     target.write_bytes(b"existing")
-    monkeypatch.setattr("src.utils.unrpa_adapter._check_unrpa", lambda: False)
 
     with target.open("rb"):
         assert not UnrpaAdapter().extract_game(tmp_path)

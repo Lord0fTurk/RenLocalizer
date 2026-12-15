@@ -140,6 +140,7 @@ def test_runtime_hook_unwraps_nested_strings_json(tmp_path: Path):
         "_rl_json": _json,
         "_rl_get_active_language": lambda: "turkish",
         "_rl_normalize_lookup_text": lambda s: s.strip().lower(),
+        "_rl_is_ascii": lambda s: all(ord(c) < 128 for c in s),
         "_rl_apply_runtime_language_direction": lambda lang: None,
         "_rl_translations": {},
         "_rl_translations_ci": {},

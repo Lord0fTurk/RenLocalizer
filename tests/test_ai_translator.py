@@ -814,9 +814,13 @@ class TestHyMT2ProfileBehavior:
 
         assert captured["messages"][0]["role"] == "system"
         assert captured["messages"][0]["content"] == "You are a translator."
-        # Generic path must not inject top_p/extra_body
+        # Generic path must not inject top_p or the Hy-MT sampling fields; the only
+        # extra_body it carries is the "do not think" request every local model gets.
         assert "top_p" not in captured
-        assert "extra_body" not in captured
+        assert captured["extra_body"] == {
+            "reasoning_effort": "none",
+            "chat_template_kwargs": {"enable_thinking": False},
+        }
 
     def test_call_api_forwards_sampling_kwargs(self):
         import asyncio

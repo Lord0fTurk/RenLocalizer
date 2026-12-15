@@ -36,7 +36,7 @@ def test_every_app_language_is_checkable_and_injectable():
     from src.utils.config import ConfigManager
 
     helper = FontHelper()
-    for lang in ConfigManager.get_all_languages(None):
+    for lang in ConfigManager.get_all_languages():
         name = lang["renpy"]
         assert helper.get_sample_text(name) or helper.check_font("missing.ttf", name).sample_text != f"Unknown language: {name}"
         assert _normalize_lang_code(name) in FONT_CANDIDATES or font_candidates(name)[0], name
