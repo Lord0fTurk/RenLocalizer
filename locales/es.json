@@ -1402,6 +1402,8 @@
     "log_empty_terms_none": "No hay términos vacíos para rellenar.",
     "log_tl_folder_detected": "🔄 Carpeta TL detectada — Modo de retraducción activo. Solo se rellenarán las traducciones vacías, las traducciones existentes se conservarán.",
     "cache_cleared_toast": "Translation cache cleared.",
+    "clear_tm_confirm": "Haz clic de nuevo para borrarlo todo",
+    "eta_minutes_left": "quedan unos %1 min",
     "engine_local_llm": "🖥️ Local LLM (Ollama / LM Studio)",
     "source_lang_auto": "🤖 Auto-detect",
     "ai_prompt_placeholder": "Translate the following Ren'Py visual novel dialogue accurately while keeping tags...",

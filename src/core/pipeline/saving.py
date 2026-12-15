@@ -441,13 +441,16 @@ def manage_runtime_hook(project_path: str, target_language: str, config, log_emi
         if not game_dir.exists():
             return
 
+        # The Font Injector writes zzz_renlocalizer_font.rpy next to the hook;
+        # it is the user's choice, not a stale hook copy, so it stays.
+        keep = {hook_filename, "zzz_renlocalizer_font.rpy"}
         for old in game_dir.glob("*_renlocalizer_*.rpy"):
-            if old.name != hook_filename:
+            if old.name not in keep:
                 old.unlink(missing_ok=True)
 
         should_exist = _is_runtime_hook_enabled(config)
 
-        target_lang = target_language or getattr(config.translation_settings, 'target_language', 'turkish') or 'turkish'
+        target_lang = target_language or getattr(config.translation_settings, 'target_language', None) or config.default_renpy_language()
         reverse_lang_map = {v.lower(): k for k, v in RENPY_TO_API_LANG.items()}
         renpy_lang = reverse_lang_map.get(target_lang.lower(), target_lang)
 
@@ -587,7 +590,7 @@ def create_language_init_file(game_dir: str, target_language: str, config, log_e
             if len(subdirs) == 1:
                 language_code = subdirs[0].lower()
             else:
-                language_code = 'turkish'
+                language_code = config.default_renpy_language() if config else 'english'
 
         try:
             current_name = f"zzz_{language_code}_language.rpy"

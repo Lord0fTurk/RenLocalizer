@@ -383,7 +383,7 @@ Dialog {
                             text: completionDialog.outputPath
                             color: Theme.txtDim
                             font.pixelSize: 11
-                            font.family: "Consolas"
+                            font.family: Theme.monoFamily
                             elide: Text.ElideMiddle
                             Layout.fillWidth: true
                         }

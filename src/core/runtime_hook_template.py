@@ -342,7 +342,7 @@ init -999 python:
         """Locate strings.json via hook file location or config.gamedir."""
         try:
             _hook_dir = _rld_os.path.dirname(_rld_os.path.abspath(__file__))
-            for _lang in (_RLD_DEFAULT_LANG, "turkish"):
+            for _lang in (_RLD_DEFAULT_LANG,):
                 path = _rld_os.path.join(_hook_dir, "tl", _lang, "strings.json")
                 if _rld_os.path.isfile(path):
                     return path
@@ -350,7 +350,7 @@ init -999 python:
             pass
         gamedir = getattr(config, 'gamedir', '')
         if gamedir:
-            for _lang in (_RLD_DEFAULT_LANG, "turkish"):
+            for _lang in (_RLD_DEFAULT_LANG,):
                 path = _rld_os.path.join(gamedir, "tl", _lang, "strings.json")
                 if _rld_os.path.isfile(path):
                     return path
@@ -503,14 +503,38 @@ init -999 python:
     # Fast regex patterns (pre-compiled)
     _rl_ws_re = _rl_re.compile(r"\s+")  # Pre-compiled whitespace normalizer (v2.8.4)
     _rl_hotkey_visible_re = _rl_re.compile(r"^.+\s\[[A-Za-z]\]$")
+    # Ren'Py 7 runs on Python 2.7, which has no str.casefold / str.isascii and
+    # no os.makedirs(exist_ok=). These keep one hook working on Ren'Py 7 and 8.
+    def _rl_casefold(text):
+        try:
+            return text.casefold()
+        except AttributeError:
+            return text.lower()
+
+    def _rl_is_ascii(text):
+        try:
+            text.encode("ascii")
+            return True
+        except Exception:
+            return False
+
+    def _rl_makedirs(path):
+        try:
+            _rl_os.makedirs(path)
+        except OSError:
+            if not _rl_os.path.isdir(path):
+                raise
+
+    try:
+        _rl_text_types = (str, unicode)  # noqa: F821  (Python 2 only)
+    except NameError:
+        _rl_text_types = (str,)
+
     _rl_placeholder_remnant_re = _rl_re.compile(
         r"(?i)(?:R[A-Z]{0,6}LPH[0-9A-F]{3,}|XRPYX_[A-Z0-9_]+|RNPY_[A-Z0-9_]+)"
     )
     _rl_placeholder_template_re = _rl_re.compile(
         r"(\[[^\]]+\]|\{[^\}]+\}|%\([^\)]+\)[sdi]|\%[sdi])"
-    )
-    _rl_punct_space_re = _rl_re.compile(
-        r"([.!?;:])(?![\s\.\!\?,;:\)\]\}}])(?=[A-Za-z0-9\u00C0-\u024F\u0370-\u03FF\u0400-\u04FF])"
     )
     _rl_normalize_translation_key_map = {{
         ord("\u2018"): "'", ord("\u2019"): "'", ord("\u02bc"): "'",
@@ -568,12 +592,6 @@ init -999 python:
                 return replacement[0].lower() + replacement[1:]
         return replacement
     
-    def _rl_fix_punct_spacing(text):
-        """Add space after punctuation stuck to next word (post-interpolation safe)."""
-        if not text:
-            return text
-        return _rl_punct_space_re.sub(r"\1 ", text)
-    
     def _rl_normalize_lookup_text(text):
         """Normalize for conservative fallback matching."""
         if not text:
@@ -583,7 +601,7 @@ init -999 python:
         except Exception:
             normalized = text
         normalized = _rl_ws_re.sub(" ", normalized).strip()
-        normalized = normalized.casefold()
+        normalized = _rl_casefold(normalized)
         return normalized
     
     def _rl_apply_runtime_language_direction(active_lang):
@@ -591,7 +609,7 @@ init -999 python:
         if not active_lang:
             return
         try:
-            if active_lang.casefold() in _rl_rtl_languages:
+            if _rl_casefold(active_lang) in _rl_rtl_languages:
                 try:
                     if hasattr(config, 'rtl'):
                         config.rtl = True
@@ -660,13 +678,13 @@ init -999 python:
     # pre-compiled regex templates built at load time.
     
     def _rl_get_template_prefix_key(prefix):
-        prefix = (prefix or '').casefold()
+        prefix = _rl_casefold(prefix or '')
         if len(prefix) < 2:
             return None
         return prefix[:4]
     
     def _rl_get_template_suffix_key(suffix):
-        suffix = (suffix or '').casefold()
+        suffix = _rl_casefold(suffix or '')
         if len(suffix) < 2:
             return None
         return suffix[-4:]
@@ -750,7 +768,7 @@ init -999 python:
     def _rl_get_phrase_anchor_keys(text):
         if not text:
             return []
-        words = [w.casefold() for w in _rl_phrase_word_re.findall(text)]
+        words = [_rl_casefold(w) for w in _rl_phrase_word_re.findall(text)]
         anchors = []
         for word in words[:6]:
             if len(word) < 4:
@@ -763,7 +781,7 @@ init -999 python:
                 break
         if anchors:
             return anchors
-        return [w.casefold() for w in words[:2] if len(w) >= 4]
+        return [_rl_casefold(w) for w in words[:2] if len(w) >= 4]
     
     def _rl_try_phrase_fallback(text):
         """Try to match long phrases (conservative, single match only)."""
@@ -929,7 +947,7 @@ init -999 python:
                         _rl_translations_ci[lower_k] = clean_v
                     
                     # Normalized lookup — only for keys with special/non-ASCII chars (v2.8.4+: skip ASCII to speed up loading)
-                    _k_has_special = not clean_k.isascii() or ("'" in clean_k or "\u2019" in clean_k or "\u2013" in clean_k or "\u2026" in clean_k)
+                    _k_has_special = not _rl_is_ascii(clean_k) or ("'" in clean_k or "\u2019" in clean_k or "\u2013" in clean_k or "\u2026" in clean_k)
                     if _k_has_special:
                         norm_k = _rl_normalize_lookup_text(clean_k)
                         if norm_k and norm_k not in _rl_translations_norm:
@@ -956,6 +974,10 @@ init -999 python:
         Layer 1: EXACT-MATCH database lookup (PRE-INTERPOLATION).
         Optimized hot path — no language sync, no fallback chain. (v2.8.4+)
         """
+        # Without this the ``+= 1`` below makes the counter a local and the
+        # first MRU hit raised UnboundLocalError, which the handler swallowed
+        # and answered with the untranslated source text.
+        global _rl_stats_mru_hits
         try:
             if not text or not _rl_loaded:
                 if _rl_prev_say_menu_filter:
@@ -1116,8 +1138,11 @@ init -999 python:
             
             # ── STORE AND RETURN ─────────────────────────────────────────────
             if translated is not None:
-                result = _rl_fix_punct_spacing(translated)
-                _rl_mru_update(text, result)  # Store punct-fixed; no re-fix on hit
+                # The text is stored exactly as translated. A "space after
+                # punctuation" pass used to run here and turned 1.2 into
+                # "1. 2", 10:30 into "10: 30" and example.com into "example. com".
+                result = translated
+                _rl_mru_update(text, result)
                 if _rl_prev_replace_text:
                     return _rl_prev_replace_text(result)
                 return result
@@ -1177,7 +1202,7 @@ init -999 python:
         # when Ren'Py stores "Turkish" but tl/ folder is "turkish" (v2.8.4+)
         try:
             active_lang = _rl_get_active_language()
-            if _rl_loaded_language.casefold() != active_lang.casefold():
+            if _rl_casefold(_rl_loaded_language) != _rl_casefold(active_lang):
                 _rl_load_translations()
                 return
         except Exception:
@@ -1233,7 +1258,7 @@ init -999 python:
                         try:
                             if hasattr(node, 'text'):
                                 text_val = node.text
-                                if isinstance(text_val, str) and len(text_val) > 1:
+                                if isinstance(text_val, _rl_text_types) and len(text_val) > 1:
                                     translated = _rl_replace_text(text_val)
                                     if translated != text_val:
                                         node.text = translated
@@ -1312,7 +1337,7 @@ init -999 python:
         try:
             lang = _rl_get_active_language()
             log_dir = _rl_os.path.join(config.gamedir, "tl", ".diagnostics", lang)
-            _rl_os.makedirs(log_dir, exist_ok=True)
+            _rl_makedirs(log_dir)
             log_file = _rl_os.path.join(log_dir, "runtime_missed_strings.jsonl")
             stripped = text.strip()
             words = stripped.split()

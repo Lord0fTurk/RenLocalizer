@@ -35,6 +35,9 @@ ApplicationWindow {
     property bool   isTranslating:   false
     property string currentStage:    "idle"
     property string stageCustomName: ""
+    // Wall-clock start and first count of the translating stage, for the time left
+    property double runStartMs: 0
+    property int runStartCount: 0
     property int    totalLines:      0
     property int    translatedLines: 0
     property real   successRate:     0.0
@@ -101,8 +104,10 @@ ApplicationWindow {
         }
 
         function onProgressChanged(current, total, text) {
-            if (total > 0) pageDashboard.progressBar.value = current / total
-            pageDashboard.progressLabel.text = text + " (" + current + "/" + total + ")"
+            // Only the translating stage reports lines. It owns the 40%..90% slice
+            // (parsing ends at 40, saving starts at 90), so the bar never runs back.
+            if (total > 0) pageDashboard.progressBar.value = 0.40 + 0.50 * Math.min(1, current / total)
+            pageDashboard.progressLabel.text = text + " (" + current + "/" + total + ")" + timeLeftText(current, total)
         }
 
         function onStageChanged(stage, displayName) {
@@ -118,6 +123,8 @@ ApplicationWindow {
         }
 
         function onTranslationStarted() {
+            runStartMs = 0
+            runStartCount = 0
             isTranslating = true
             statsVisible = false
             pageDashboard.progressBar.value = 0
@@ -239,6 +246,20 @@ ApplicationWindow {
                 onClicked: { editorCloseConfirmed = true; editorCloseDialog.close(); root.close() }
             }
         }
+    }
+
+    // " · about 4 min left", measured on this run only. Silent for the first
+    // 20 s and 20 lines: before that the rate says nothing, and lines answered
+    // from the cache arrive at once and would promise an impossible finish.
+    function timeLeftText(current, total) {
+        var now = Date.now()
+        if (runStartMs === 0 || current < runStartCount) { runStartMs = now; runStartCount = current; return "" }
+        var done = current - runStartCount
+        var elapsed = (now - runStartMs) / 1000
+        if (done < 20 || elapsed < 20 || current >= total) return ""
+        var seconds = (total - current) / (done / elapsed)
+        var minutes = seconds < 60 ? "<1" : Math.ceil(seconds / 60)
+        return "  ·  " + appBackend.getTextWithDefault("eta_minutes_left", "about %1 min left").replace("%1", minutes)
     }
 
     function showToast(msg, type) {

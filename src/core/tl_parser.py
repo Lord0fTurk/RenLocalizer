@@ -311,6 +311,23 @@ class TLParser:
         
         return tl_file
     
+    # Statements that look like ``word "text"`` but are not say lines. A voiced
+    # line sits in the translate block as ``voice "a.ogg"`` next to the say, and
+    # reading it as dialogue wrote the translation into the voice line.
+    _NON_SAY_KEYWORDS = frozenset({
+        "voice", "play", "queue", "stop", "show", "hide", "scene", "with",
+        "window", "pause", "jump", "call", "image", "define", "default",
+    })
+
+    def _match_say(self, regex, text):
+        """``regex.match`` that ignores ``voice "x.ogg"`` and similar statements."""
+        match = regex.match(text)
+        if match is not None and "speaker" in regex.groupindex:
+            speaker = (match.group("speaker") or "").strip()
+            if speaker in self._NON_SAY_KEYWORDS:
+                return None
+        return match
+
     def _parse_all_entries(self, lines: List[str], file_path: str) -> List[TranslationEntry]:
         """Tüm çeviri girişlerini parse et - her iki formatı da destekler"""
         entries = []
@@ -407,14 +424,14 @@ class TLParser:
             # DIALOGUE FORMAT: # character "text" yorumu ve karakter "" satırı
             if in_translate_block and block_type == 'dialogue':
                 # Önce karakterli diyalog kontrol et (# gg "Hello")
-                comment_match = self._dialogue_comment_re.match(stripped)
+                comment_match = self._match_say(self._dialogue_comment_re, stripped)
                 if comment_match:
                     original_text = self._unescape_string(comment_match.group('text'))
                     
                     # Sonraki satırda karakter "" olmalı
                     if i + 1 < len(lines):
                         next_stripped = lines[i + 1].strip()
-                        dialogue_match = self._dialogue_line_re.match(next_stripped)
+                        dialogue_match = self._match_say(self._dialogue_line_re, next_stripped)
                         
                         if dialogue_match:
                             char_name = dialogue_match.group('speaker')
@@ -700,7 +717,7 @@ class TLParser:
             
             # DIALOGUE FORMAT: # character "text" ve karakter ""
             if in_translate_block and block_type == 'dialogue':
-                comment_match = self._dialogue_comment_re.match(stripped)
+                comment_match = self._match_say(self._dialogue_comment_re, stripped)
                 if comment_match and i + 1 < len(lines):
                     original_text = self._unescape_string(comment_match.group('text'))
                     new_lines.append(line)  # yorum satırını ekle
@@ -708,7 +725,7 @@ class TLParser:
 
                     next_line = lines[i + 1]
                     next_stripped = next_line.strip()
-                    dialogue_match = self._dialogue_line_re.match(next_stripped)
+                    dialogue_match = self._match_say(self._dialogue_line_re, next_stripped)
                     
                     if dialogue_match:
                         char_name = dialogue_match.group('speaker')

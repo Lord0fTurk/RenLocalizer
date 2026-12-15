@@ -1403,6 +1403,8 @@
     "log_empty_terms_none": "入力する空の用語はありません。",
     "log_tl_folder_detected": "🔄 TLフォルダが検出されました — 再翻訳モードがアクティブです。空の翻訳のみが入力され、既存の翻訳は保持されます。",
     "cache_cleared_toast": "Translation cache cleared.",
+    "clear_tm_confirm": "もう一度クリックして全て削除",
+    "eta_minutes_left": "残り約 %1 分",
     "engine_local_llm": "🖥️ Local LLM (Ollama / LM Studio)",
     "source_lang_auto": "🤖 Auto-detect",
     "ai_prompt_placeholder": "Translate the following Ren'Py visual novel dialogue accurately while keeping tags...",

@@ -74,7 +74,6 @@ hidden_imports += collect_submodules('aiohttp')
 hidden_imports += collect_submodules('requests')
 hidden_imports += collect_submodules('packaging')
 hidden_imports += collect_submodules('charset_normalizer')
-hidden_imports += collect_submodules('unrpa')
 hidden_imports += collect_submodules('rpycdec')
 hidden_imports += ['decompiler']  # unrpyc -> decompiler package
 hidden_imports += collect_submodules('rich')

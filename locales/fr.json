@@ -1402,6 +1402,8 @@
     "log_empty_terms_none": "Aucun terme vide à remplir.",
     "log_tl_folder_detected": "🔄 Dossier TL détecté — Mode retraduction actif. Seules les traductions vides seront remplies, les traductions existantes seront conservées.",
     "cache_cleared_toast": "Translation cache cleared.",
+    "clear_tm_confirm": "Cliquez à nouveau pour tout effacer",
+    "eta_minutes_left": "environ %1 min restantes",
     "engine_local_llm": "🖥️ Local LLM (Ollama / LM Studio)",
     "source_lang_auto": "🤖 Auto-detect",
     "ai_prompt_placeholder": "Translate the following Ren'Py visual novel dialogue accurately while keeping tags...",

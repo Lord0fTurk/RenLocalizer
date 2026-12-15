@@ -22,17 +22,6 @@ from src.core.text_filter import (  # noqa: F401  (re-exported: the parser and t
 if TYPE_CHECKING:
     pass
 
-def _preserve_case(src: str, dst: str) -> str:
-    # Kaynak kelimenin büyük/küçük harfini hedefe uygula
-    if not src or not dst:
-        return dst
-    if src.isupper():
-        return dst.upper()
-    if src[0].isupper():
-        return dst.capitalize()
-    return dst
-
-
 def format_renpy_speaker(who: Optional[str]) -> str:
     """Format character/speaker name for Ren'Py script dialogue.
     
@@ -65,12 +54,18 @@ def format_renpy_speaker(who: Optional[str]) -> str:
 
 
 class RenPyOutputFormatter:
+    #: Language the translations are in (code or Ren'Py name); lets the glossary
+    #: capitalise by that language's rules. None = language-neutral rules.
+    target_language: Optional[str] = None
+
     def apply_glossary(self, text: str, glossary: dict, original_text: str = None) -> str:
         """
         Glossary'deki terimleri öncelik sırasına göre (uzun terim önce) metin içinde değiştirir.
         """
         from src.core.glossary_manager import GlossaryManager
-        return GlossaryManager.apply_glossary(text, glossary, original_text=original_text)
+        return GlossaryManager.apply_glossary(
+            text, glossary, original_text=original_text, target_language=self.target_language
+        )
     
     # File extensions that should never be translated
     SKIP_FILE_EXTENSIONS = (

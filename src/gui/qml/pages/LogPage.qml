@@ -183,19 +183,19 @@ Item {
 
                     Label {
                         text: model.ts || ""
-                        color: Theme.txtDim; font.pixelSize: 11; font.family: "Consolas, 'Courier New', monospace"
+                        color: Theme.txtDim; font.pixelSize: 11; font.family: Theme.monoFamily
                         Layout.preferredWidth: 65
                     }
                     Label {
                         text: logPrefix(model.level)
                         color: logColor(model.level)
-                        font.bold: true; font.pixelSize: 11; font.family: "Consolas, 'Courier New', monospace"
+                        font.bold: true; font.pixelSize: 11; font.family: Theme.monoFamily
                         Layout.preferredWidth: 55
                     }
                     Label {
                         text: model.message || ""
                         color: logColor(model.level)
-                        font.pixelSize: 11; font.family: "Consolas, 'Courier New', monospace"
+                        font.pixelSize: 11; font.family: Theme.monoFamily
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
                     }

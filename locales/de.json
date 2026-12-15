@@ -1402,6 +1402,8 @@
     "log_empty_terms_none": "Keine leeren Begriffe zum Ausfüllen.",
     "log_tl_folder_detected": "🔄 TL-Ordner erkannt — Neuübersetzungsmodus aktiv. Nur leere Übersetzungen werden ausgefüllt, vorhandene Übersetzungen bleiben erhalten.",
     "cache_cleared_toast": "Translation cache cleared.",
+    "clear_tm_confirm": "Zum Löschen noch einmal klicken",
+    "eta_minutes_left": "noch etwa %1 Min.",
     "engine_local_llm": "🖥️ Local LLM (Ollama / LM Studio)",
     "source_lang_auto": "🤖 Auto-detect",
     "ai_prompt_placeholder": "Translate the following Ren'Py visual novel dialogue accurately while keeping tags...",

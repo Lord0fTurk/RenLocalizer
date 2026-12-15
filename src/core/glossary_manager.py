@@ -54,14 +54,31 @@ COMMON_ENGLISH_STOPWORDS: frozenset = frozenset({
 })
 
 
-def preserve_case(src: str, dst: str) -> str:
-    """Kaynaktaki harf durumunu (upper/capitalize) hedefe uygula."""
+# Turkish and Azerbaijani pair i with İ and ı with I; Python's upper() would
+# answer I for both. Every other language uses the generic rules.
+_DOTTED_I_LANGUAGES = frozenset({"tr", "az", "turkish", "azerbaijani"})
+
+
+def _upper(text: str, language: Optional[str]) -> str:
+    if language and language.lower().split("-")[0].split("_")[0] in _DOTTED_I_LANGUAGES:
+        text = text.replace("i", "İ").replace("ı", "I")
+    return text.upper()
+
+
+def preserve_case(src: str, dst: str, language: Optional[str] = None) -> str:
+    """Apply the capitalisation of the source word to the replacement.
+
+    ``language`` is the language of ``dst`` (code or Ren'Py name); it only
+    matters for languages whose letter case is not the Python default.
+    """
     if not src or not dst:
         return dst
     if src.isupper():
-        return dst.upper()
+        return _upper(dst, language)
     if src[0].isupper():
-        return dst.capitalize()
+        # Only the first letter changes. ``str.capitalize()`` also lowercased
+        # the rest, so a two-word term "Karanlık Lord" became "Karanlık lord".
+        return _upper(dst[0], language) + dst[1:]
     return dst
 
 
@@ -171,6 +188,7 @@ class GlossaryManager:
         text: str,
         glossary: Dict[str, str],
         original_text: Optional[str] = None,
+        target_language: Optional[str] = None,
     ) -> str:
         """
         Çevrilmiş metin üzerinde terim sözlüğünü uygular.
@@ -216,7 +234,7 @@ class GlossaryManager:
 
             if pattern.search(result):
                 result = pattern.sub(
-                    lambda m, _dst=dst: preserve_case(m.group(0), _dst), result
+                    lambda m, _dst=dst: preserve_case(m.group(0), _dst, target_language), result
                 )
 
         return result

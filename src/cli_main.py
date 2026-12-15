@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Optional
 
 
-from src.utils.config import ConfigManager
+from src.utils.config import ConfigManager, detect_system_target_language
 from src.core.translation_pipeline import TranslationPipeline, PipelineResult
 from src.core.translator import TranslationManager, TranslationEngine, PseudoTranslator
 from src.core.local_llm_server import LlamaServerManager, cleanup_stale_server
@@ -619,7 +619,7 @@ def select_language(title: str = "Select Target Language") -> str:
     choice = print_menu(title, options, show_back=True, icons=icons)
     if choice == 0: return ""
     if choice <= len(LANGUAGES): return LANGUAGES[choice - 1][0]
-    return get_user_input("Language code", "tr")
+    return get_user_input("Language code", detect_system_target_language())
 
 
 def select_source_language() -> str:
@@ -640,7 +640,7 @@ def select_source_language() -> str:
 
 def interactive_mode() -> dict:
     """Run interactive setup wizard with Rich UI."""
-    config = {'input_path': '', 'target_lang': 'tr', 'source_lang': 'auto',
+    config = {'input_path': '', 'target_lang': detect_system_target_language(), 'source_lang': 'auto',
               'engine': 'google', 'verbose': False, 'deep_scan': False}
 
     clear_screen()
@@ -785,7 +785,7 @@ def _add_translate_options(p: argparse.ArgumentParser, suppress: bool) -> None:
         return argparse.SUPPRESS if suppress else value
 
     p.add_argument("--config", default=d(None), help="JSON file overriding settings (same sections as config.json)")
-    p.add_argument("--target-lang", "-t", default=d("tr"), help="Target language: code or name, e.g. tr, ru, spanish (default: tr)")
+    p.add_argument("--target-lang", "-t", default=d(detect_system_target_language()), help="Target language: code or name, e.g. tr, ru, spanish (default: the system language)")
     p.add_argument("--source-lang", "-s", default=d("auto"), help="Source language code (default: auto)")
     p.add_argument("--engine", "-e", default=d("google"), choices=[e[0] for e in ENGINES], help="Translation engine (default: google)")
     p.add_argument("--api-key", default=d(None), help="API key for openai/deepseek/gemini (or OPENAI_API_KEY / DEEPSEEK_API_KEY / GEMINI_API_KEY)")

@@ -55,7 +55,7 @@ from .validating import (
 )
 from .extraction import (
     run_extraction, cleanup_legacy_mod_files,
-    make_source_translatable, escape_rpy_string,
+    escape_rpy_string,
     is_nontranslatable_identifier_entry,
     generate_all_strings_file, generate_native_tlid_content, merge_tl_content,
     reopen_stale_tl_entries, collect_coverage_warnings,
@@ -152,7 +152,7 @@ class TranslationPipeline:
 
         self.game_exe_path: Optional[str] = None
         self.project_path: Optional[str] = None
-        self.target_language: str = "turkish"
+        self.target_language: str = "english"  # set from the settings in configure()
         self.retranslate_from_scratch: bool = False
         self._active_backup_dir: Optional[Path] = None
         self._active_backup_tl_dir: Optional[Path] = None
@@ -742,9 +742,6 @@ class TranslationPipeline:
             tl_files, self.config, self.diagnostic_report, self._record_translation_guard_event
         )
 
-    def _make_source_translatable(self, game_dir):
-        return make_source_translatable(game_dir, self.config, self.log_message.emit, self._log_error)
-
     def _run_extraction(self, project_path):
         return run_extraction(project_path, self.config, self.log_message.emit, self._log_error)
 
@@ -1206,7 +1203,8 @@ class TranslationPipeline:
             return self._stopped_result()
 
         self._set_stage(PipelineStage.GENERATING, self.config.get_ui_text("stage_generating"))
-        self._make_source_translatable(game_dir)
+        # The game's own .rpy files are never rewritten: wrapping literals in _()
+        # edited dialogue (a 'text' inside a quoted line) and left no backup.
 
         if self.should_stop:
             return self._stopped_result()
@@ -2017,6 +2015,7 @@ class TranslationPipeline:
         # translation_id -> engine output the guard refused (the editor shows it).
         self._rejected_outputs: Dict[str, str] = {}
         formatter = RenPyOutputFormatter()
+        formatter.target_language = self.target_language
         try:
             _engine_val = getattr(self.engine, 'value', str(self.engine))
             _active_tr = self.translation_manager.translators.get(self.engine)

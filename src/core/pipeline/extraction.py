@@ -143,111 +143,6 @@ def is_nontranslatable_identifier_entry(entry) -> bool:
         return False
 
 
-def make_source_translatable(game_dir: str, config, log_emit, log_error) -> int:
-    """
-    Kaynak .rpy dosyalarındaki UI metinlerini çevrilebilir hale getirir.
-    textbutton "Text" -> textbutton _("Text")
-    Returns: Değiştirilen dosya sayısı
-    """
-    from src.utils.encoding import read_text_safely, save_text_safely
-
-    patterns = [
-        (r"(textbutton\s+)(['\"])([^'\"]+)\2(?=\s|$|:)",
-         r'\1_(\2\3\2)'),
-        (r"(\btext\s+)(['\"])([^'\"\[\]]+)\2(?=\s|$|:)",
-         r'\1_(\2\3\2)'),
-        (r"(tooltip\s+)(['\"])([^'\"]+)\2",
-         r'\1_(\2\3\2)'),
-        (r"(renpy\.notify\s*\(\s*)(['\"])([^'\"]+)\2(\s*\))",
-         r'\1_(\2\3\2)\4'),
-        (r"(Notify\s*\(\s*)(['\"])([^'\"]+)\2(\s*\))",
-         r'\1_(\2\3\2)\4'),
-        (r"(title\s*=\s*)(['\"])([^'\"]+)\2",
-         r'\1_(\2\3\2)'),
-        (r"(message\s*=\s*)(['\"])([^'\"]+)\2",
-         r'\1_(\2\3\2)'),
-        (r"(\byes\s*=\s*)(['\"])([^'\"]+)\2",
-         r'\1_(\2\3\2)'),
-        (r"(\bno\s*=\s*)(['\"])([^'\"]+)\2",
-         r'\1_(\2\3\2)'),
-        (r"(\balt\s*=\s*)(['\"])([^'\"]+)\2",
-         r'\1_(\2\3\2)'),
-    ]
-
-    skip_patterns = [
-        r'_\s*\(\s*[\'"]',
-        r'[\'\"]\s*\+\s*[\'"]',
-        r'^\s*#',
-        r'^\s*$',
-        r'define\s+',
-        r'default\s+',
-        r'=\s*[\'"][^\'"]*[\'"]\s*$',
-        r'[\'"][^\'"]*\[[^\]]+\][^\'"]*[\'"]',
-        r'\.format\s*\(',
-        r'[\'"][^\'"]*\{\s*\}[^\'"]*[\'"]',
-        r'[\'"][^\'"]*\{\d+[^}]*\}[^\'"]*[\'"]',
-        r'[\'"][^\'"]*\{:[^}]+\}[^\'"]*[\'"]',
-    ]
-
-    modified_count = 0
-    rpy_dir = os.path.join(game_dir, 'rpy')
-    if not os.path.isdir(rpy_dir):
-        rpy_dir = game_dir
-
-    try:
-        for root, dirs, files in os.walk(rpy_dir):
-            if 'tl' in dirs:
-                dirs.remove('tl')
-            dirs[:] = [d for d in dirs if d.lower() != 'renpy']
-
-            for filename in files:
-                if not filename.lower().endswith('.rpy'):
-                    continue
-
-                filepath = os.path.join(root, filename)
-                try:
-                    content = read_text_safely(Path(filepath))
-                    if content is None:
-                        log_emit('warning', f"{filename} dosyası okunamadı (encoding)")
-                        continue
-
-                    original_content = content
-
-                    for pattern, replacement in patterns:
-                        lines = content.split('\n')
-                        new_lines = []
-                        for line in lines:
-                            should_skip = False
-                            for skip in skip_patterns:
-                                if re.search(skip, line):
-                                    should_skip = True
-                                    break
-                            if not should_skip:
-                                line = re.sub(pattern, replacement, line)
-                            new_lines.append(line)
-                        content = '\n'.join(new_lines)
-
-                    if content != original_content:
-                        save_text_safely(Path(filepath), content, encoding='utf-8-sig', newline='\n')
-                        modified_count += 1
-
-                except Exception as e:
-                    msg = f"Dosya işlenemedi {filename}: {e}"
-                    log_emit("warning", msg)
-                    log_error(msg)
-                    continue
-
-        if modified_count > 0:
-            log_emit("info", config.get_log_text('source_files_made_translatable', count=modified_count)
-                if config else f"{modified_count} dosya çevrilebilir hale getirildi.")
-
-    except Exception as e:
-        log_emit("warning", config.get_log_text('source_files_error', error=str(e))
-            if config else f"Kaynak dosya hatası: {e}")
-
-    return modified_count
-
-
 def _decode_literal_candidate(raw_literal: str) -> str:
     try:
         value = ast.literal_eval(raw_literal)
@@ -692,7 +587,7 @@ def generate_all_strings_file(
 def generate_native_tlid_content(
     entries: List[dict],
     game_dir: str,
-    target_language: str = "turkish",
+    target_language: str = "english",
     source_language: str = "english",
     engine=None,
     translation_manager=None,
@@ -1118,6 +1013,21 @@ def drop_shipped_duplicate_strings(lang_dir: str, unescape) -> int:
     return total
 
 
+def _trim_blank_lines(text: str) -> str:
+    """Drop leading/trailing blank lines but keep the first line's indentation.
+
+    ``str.strip()`` also removes the spaces in front of the first ``old "..."``
+    line, which leaves it at column 0 under ``translate x strings:`` and Ren'Py
+    refuses to parse the block.
+    """
+    lines = text.split('\n')
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    return '\n'.join(lines).rstrip()
+
+
 def merge_tl_content(existing_content: str, new_content: str, renpy_lang: str) -> str:
     """
     Merge newly generated TL content (dialogue blocks + strings block) into an existing TL file.
@@ -1135,17 +1045,17 @@ def merge_tl_content(existing_content: str, new_content: str, renpy_lang: str) -
             continue
         in_header = False
         body_lines.append(line)
-    body_text = '\n'.join(body_lines).strip()
+    body_text = _trim_blank_lines('\n'.join(body_lines))
     if not body_text:
         return existing_content
 
     # Split new content into dialogue part and strings part
     new_strings_idx = body_text.find(strings_header)
     if new_strings_idx >= 0:
-        new_dialogue = body_text[:new_strings_idx].strip()
-        new_strings = body_text[new_strings_idx + len(strings_header):].strip()
+        new_dialogue = _trim_blank_lines(body_text[:new_strings_idx])
+        new_strings = _trim_blank_lines(body_text[new_strings_idx + len(strings_header):])
     else:
-        new_dialogue = body_text.strip()
+        new_dialogue = _trim_blank_lines(body_text)
         new_strings = ""
 
     # Collect existing TLIDs from existing_content (excluding 'strings')
@@ -1183,7 +1093,7 @@ def merge_tl_content(existing_content: str, new_content: str, renpy_lang: str) -
         if old_text not in seen_new_olds:
             seen_new_olds.add(old_text)
             filtered_string_parts.append(entry_text)
-    filtered_new_strings = '\n\n'.join(filtered_string_parts).strip()
+    filtered_new_strings = _trim_blank_lines('\n\n'.join(filtered_string_parts))
 
     # If no new dialogue or string entries survived deduplication, keep existing content
     if not filtered_new_dialogue and not filtered_new_strings:
@@ -1198,7 +1108,7 @@ def merge_tl_content(existing_content: str, new_content: str, renpy_lang: str) -
             parts.append(filtered_new_dialogue)
         parts.append(strings_header)
         if after_strings.strip():
-            parts.append(after_strings.strip())
+            parts.append(_trim_blank_lines(after_strings))
         if filtered_new_strings:
             parts.append(filtered_new_strings)
         return '\n\n'.join(parts) + '\n'

@@ -1403,6 +1403,8 @@
     "log_empty_terms_none": "هیچ عبارت خالی برای پر کردن وجود ندارد.",
     "log_tl_folder_detected": "🔄 پوشه TL شناسایی شد — حالت ترجمه مجدد فعال است. فقط ترجمه‌های خالی پر می‌شوند، ترجمه‌های موجود حفظ می‌شوند.",
     "cache_cleared_toast": "Translation cache cleared.",
+    "clear_tm_confirm": "برای پاک کردن همه، دوباره کلیک کنید",
+    "eta_minutes_left": "حدود %1 دقیقه مانده",
     "engine_local_llm": "🖥️ Local LLM (Ollama / LM Studio)",
     "source_lang_auto": "🤖 Auto-detect",
     "ai_prompt_placeholder": "Translate the following Ren'Py visual novel dialogue accurately while keeping tags...",

@@ -119,15 +119,18 @@ Dialog {
             border.color: Theme.borderControl
             border.width: 1
 
-            Label {
+            TextEdit {
                 id: warnBodyLbl
                 anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
                 anchors.margins: 14
                 text: warningDialog.bodyText
                 color: Theme.txt
-                wrapMode: Text.Wrap
+                wrapMode: TextEdit.Wrap
                 font.pixelSize: 13
-                lineHeight: 1.3
+                // The text is an error someone may need to copy into a bug report.
+                readOnly: true
+                selectByMouse: true
+                selectionColor: Theme.alpha(Theme.accent, 0.35)
             }
         }
 

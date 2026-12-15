@@ -2632,7 +2632,14 @@ class RenPyParser:
         text = read_text_safely(Path(file_path))
         if text is None:
             raise IOError(f"Cannot read file: {file_path}")
-        return text.splitlines()
+        # Ren'Py's lexer splits on \n only (after \r\n / \r). str.splitlines()
+        # also breaks at U+2028, U+0085, \x0b, \x0c, \x1c-\x1e, which shifted
+        # every later line number (and so every translation id) in a script
+        # that has one of them inside a string.
+        lines = re.split(r"\r\n|\r|\n", text)
+        if lines and lines[-1] == "":
+            lines.pop()
+        return lines
 
     #: A wrapped string is joined from at most this many physical lines; a
     #: runaway scan on a malformed file would otherwise swallow the script.

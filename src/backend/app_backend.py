@@ -19,7 +19,7 @@ import urllib.request
 from pathlib import Path
 from typing import Optional
 
-from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot, pyqtProperty, QUrl
+from PyQt6.QtCore import QObject, QTimer, pyqtSignal, pyqtSlot, pyqtProperty, QUrl
 from PyQt6.QtGui import QDesktopServices, QIcon
 from PyQt6.QtWidgets import QSystemTrayIcon
 
@@ -208,6 +208,13 @@ class AppBackend(QObject):
         # ── ConfigManager ────────────────────────────────────────────────
         self.config = ConfigManager()
 
+        # Settings are plain attribute writes; write them out shortly after they
+        # change instead of only on a clean exit (a crash used to lose them).
+        self._autosave_timer = QTimer(self)
+        self._autosave_timer.setInterval(5000)
+        self._autosave_timer.timeout.connect(self._autosave_config)
+        self._autosave_timer.start()
+
         # ── Migration to 2.8.6 ───────────────────────────────────────────
         # Reset previously forced-false settings to True once.
         migration_marker = Path(self.config.data_dir) / ".migrated_286"
@@ -237,7 +244,7 @@ class AppBackend(QObject):
         self._estimate: dict = {}
         self._run_started: float = 0.0
         self._target_language: str = (
-            self.config.translation_settings.target_language or "turkish"
+            self.config.translation_settings.target_language or self.config.default_renpy_language()
         )
         self._is_translating: bool = False
         self._preparing_builtin_server: bool = False
@@ -1441,12 +1448,14 @@ class AppBackend(QObject):
             os.path.basename(norm).lower() == "tl"
             or (len(path_parts) >= 2 and path_parts[-2].lower() == "tl")
             or (
-                os.path.isdir(path)
+                # Cheap tests first: the tree walk below used to run for every
+                # ordinary game folder, on the GUI thread.
+                "tl" in norm.lower().replace("\\", "/").split("/")
+                and os.path.isdir(path)
+                and not os.path.isdir(os.path.join(path, "game"))
                 and any(
                     f.lower().endswith(".rpy") for _, _, fs in os.walk(path) for f in fs
                 )
-                and not os.path.isdir(os.path.join(path, "game"))
-                and "tl" in norm.lower().replace("\\", "/").split("/")
             )
         )
 
@@ -1749,7 +1758,7 @@ class AppBackend(QObject):
             
             # Ensure target and source languages are freshly synced from config
             effective_target = self.config.normalize_renpy_language_code(
-                self.config.translation_settings.target_language or self._target_language or "turkish"
+                self.config.translation_settings.target_language or self._target_language or self.config.default_renpy_language()
             )
             self._target_language = effective_target
             effective_source = self.config.translation_settings.source_language or "auto"
@@ -1967,6 +1976,12 @@ class AppBackend(QObject):
         except Exception as exc:
             self.logger.exception("[AppBackend] saveSettings error")
             self.logMessage.emit("error", f"❌ Settings save failed: {exc}")
+
+    def _autosave_config(self) -> None:
+        try:
+            self.config.save_if_changed()
+        except Exception:
+            self.logger.exception("[AppBackend] autosave failed")
 
     @pyqtSlot()
     def persistSettingsOnExit(self) -> None:

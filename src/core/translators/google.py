@@ -69,6 +69,15 @@ class GoogleTranslator(BaseTranslator):
         """Clean up background probe task and HTTP session."""
         if hasattr(self, "_router") and self._router is not None:
             self._router.close()
+        bing = getattr(self, "_bing_fallback", None)
+        if bing is not None:
+            # Built lazily on the first hand-off; its session would otherwise
+            # outlive this translator (and be reused on a later event loop).
+            self._bing_fallback = None
+            try:
+                await bing.close()
+            except Exception as exc:
+                self.logger.debug("Bing fallback close failed: %s", exc)
         await super().close()
 
     # Default values (can be overridden from config)

@@ -59,8 +59,8 @@ class ToolboxBackend(QObject):
             from src.tools.font_helper import check_font_for_project
 
             target_lang = getattr(
-                self.config.translation_settings, "target_language", "turkish"
-            )
+                self.config.translation_settings, "target_language", None
+            ) or self.config.default_renpy_language()
             # The selected path may be the game's EXE; fonts live under game/.
             summary = check_font_for_project(self.app._tool_game_dir(), target_lang)
             total = summary.get("fonts_checked", 0)
@@ -109,8 +109,8 @@ class ToolboxBackend(QObject):
             from src.tools.font_injector import inject_font
 
             target_lang = getattr(
-                self.config.translation_settings, "target_language", "turkish"
-            )
+                self.config.translation_settings, "target_language", None
+            ) or self.config.default_renpy_language()
             result = inject_font(self.app._tool_game_dir(), target_lang)
             if result.get("success"):
                 self.app.logMessage.emit(

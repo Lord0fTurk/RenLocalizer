@@ -4,7 +4,7 @@
 PyQt6>=6.6,<6.11
 
 # HTTP and async support
-aiohttp>=3.11.0
+aiohttp>=3.14.5
 requests>=2.32.0
 
 # Text Encoding, Serialization & Language Detection
@@ -19,7 +19,6 @@ openai>=2.0.0
 google-genai>=3.0.0
 
 # RPA Extraction
-unrpa>=2.3.0
 
 # RPYC Decompilation (opsiyonel — complementary to binary AST reader)
 # unrpyc: pip install git+https://github.com/CensoredUsername/unrpyc.git (PyPI'da yok)

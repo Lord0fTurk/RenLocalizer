@@ -1402,6 +1402,8 @@
     "log_empty_terms_none": "没有需要填充的空术语。",
     "log_tl_folder_detected": "🔄 检测到TL文件夹 — 重新翻译模式已激活。仅填充空翻译，现有翻译将被保留。",
     "cache_cleared_toast": "Translation cache cleared.",
+    "clear_tm_confirm": "再次点击以全部清除",
+    "eta_minutes_left": "约剩 %1 分钟",
     "engine_local_llm": "🖥️ Local LLM (Ollama / LM Studio)",
     "source_lang_auto": "🤖 Auto-detect",
     "ai_prompt_placeholder": "Translate the following Ren'Py visual novel dialogue accurately while keeping tags...",

@@ -5,10 +5,13 @@ Configuration Manager
 Manages application settings and configuration.
 """
 
+import functools
 import json
 import logging
 import locale
 import os
+import shutil
+import time
 import sys
 import threading
 from pathlib import Path
@@ -189,13 +192,64 @@ def detect_system_language() -> str:
         return "en"
 
 
+# Locale language parts that the language pool spells differently.
+_TARGET_LANG_ALIASES = {"nb": "no", "nn": "no", "iw": "he", "in": "id", "fil": "tl"}
+
+
+@functools.lru_cache(maxsize=1)
+def detect_system_target_language() -> str:
+    """API code of the operating system's language, when the app can translate into it.
+
+    Used for a first start (nothing saved yet): a German Windows proposes
+    German, a Brazilian one Portuguese, and so on. Anything the language pool
+    does not have falls back to English. Saved settings are never touched.
+    """
+    codes = {item["api"].lower(): item["api"] for item in ConfigManager.get_all_languages()}
+    candidates: list[str] = []
+    forced = os.environ.get("RENLOCALIZER_TARGET_LANG", "").strip()
+    if forced:
+        candidates.append(forced)  # tests and unusual setups; not shown in the UI
+    try:
+        if os.name == "nt" and not forced:
+            import ctypes
+
+            name = locale.windows_locale.get(ctypes.windll.kernel32.GetUserDefaultUILanguage())
+            if name:
+                candidates.append(name)
+    except Exception:
+        logging.getLogger(__name__).debug("Could not read the Windows UI language")
+    try:
+        loc = locale.getlocale()[0]
+        if loc:
+            candidates.append(loc)
+    except Exception:
+        logging.getLogger(__name__).debug("Could not read the locale")
+    for env_var in ("LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"):
+        value = os.environ.get(env_var, "")
+        if value:
+            candidates.append(value.split(":")[0])
+
+    for raw in candidates:
+        lang, _, region = raw.replace("-", "_").split(".")[0].partition("_")
+        lang, region = lang.lower(), region.upper()
+        if lang == "zh":
+            wanted = "zh-tw" if region in ("TW", "HK", "MO") else "zh-cn"
+            if wanted in codes:
+                return codes[wanted]
+            continue
+        lang = _TARGET_LANG_ALIASES.get(lang, lang)
+        if lang in codes:
+            return codes[lang]
+    return codes.get("en", "en")
+
+
 @dataclass
 class TranslationSettings:
     """Translation-related settings."""
 
     selected_engine: str = "google"  # Persisted engine selection (see _valid_engines in __post_init__)
     source_language: str = "auto"
-    target_language: str = "tr"
+    target_language: str = field(default_factory=detect_system_target_language)
     max_concurrent_threads: int = 8  # Lowered from 32 to prevent instant Google bans
     request_delay: float = (
         0.15  # Delay between requests (seconds) — also used by Google translator
@@ -457,7 +511,7 @@ class TranslationSettings:
 
         # --- String sanitisation ---
         self.source_language = str(self.source_language).strip() or "auto"
-        self.target_language = str(self.target_language).strip() or "tr"
+        self.target_language = str(self.target_language).strip() or detect_system_target_language()
         self.openai_base_url = str(self.openai_base_url).strip()
         self.local_llm_url = (
             str(self.local_llm_url).strip() or "http://localhost:11434/v1"
@@ -652,8 +706,41 @@ class ConfigManager:
             "never_translate.json", default={}
         )
 
+        # What the file on disk holds, as save_if_changed() sees it. Autosave
+        # stays off until a load succeeded (or there was no file), so a read
+        # error can never be answered by writing defaults over the user's file.
+        self._saved_snapshot: Optional[str] = None
+        self._autosave_ok = False
+
         # Load existing configuration
         self.load_config()
+
+    def _settings_snapshot(self) -> str:
+        """Everything save_config() persists, as one comparable string."""
+        return json.dumps(
+            {
+                "translation_settings": asdict(self.translation_settings),
+                "api_keys": asdict(self.api_keys),
+                "app_settings": asdict(self.app_settings),
+                "proxy_settings": asdict(self.proxy_settings),
+            },
+            sort_keys=True,
+            default=str,
+        )
+
+    def save_if_changed(self) -> bool:
+        """Save only when a setting differs from what was last written or loaded.
+
+        Most settings are plain attribute writes, so without this they reached
+        the disk only on a clean exit and a crash or kill lost them.
+        Returns True when a save happened.
+        """
+        # No lock here: _lock is not re-entrant and save_config() takes it.
+        if not self._autosave_ok:
+            return False
+        if self._settings_snapshot() == self._saved_snapshot:
+            return False
+        return self.save_config()
 
     def save_config(self, app_settings: Optional[AppSettings] = None) -> bool:
         """Save configuration to file safely (Atomic & Thread-Safe)."""
@@ -663,6 +750,7 @@ class ConfigManager:
                 if app_settings is not None:
                     self.app_settings = app_settings
 
+                snapshot = self._settings_snapshot()
                 config_data = {
                     "translation_settings": asdict(self.translation_settings),
                     "api_keys": asdict(self.api_keys),
@@ -692,6 +780,8 @@ class ConfigManager:
 
                     # Atomic replace
                     shutil.move(temp_path, str(self.config_file))
+                    self._saved_snapshot = snapshot
+                    self._autosave_ok = True
                     self.logger.info("Configuration saved successfully (Atomic)")
                     return True
                 except Exception as e:
@@ -767,6 +857,17 @@ class ConfigManager:
                 self.logger.warning(
                     "The system credential store did not accept '%s'; it stays in config.json.", name
                 )
+
+    def _set_aside_unreadable_config(self) -> None:
+        """Keep a copy of a config.json that could not be read, so a save does not destroy it."""
+        try:
+            if self.config_file.exists():
+                stamp = time.strftime("%Y%m%d-%H%M%S")
+                backup = self.config_file.with_name(f"{self.config_file.name}.bad-{stamp}")
+                shutil.copy2(self.config_file, backup)
+                self.logger.warning(f"Unreadable config.json copied to {backup.name}")
+        except Exception as backup_error:
+            self.logger.debug(f"Could not back up the unreadable config: {backup_error}")
 
     def _load_secrets_from_vault(self) -> bool:
         """Fill blank secrets from the store; True when config.json still held some."""
@@ -1021,10 +1122,17 @@ class ConfigManager:
                     # Keys that were still in config.json are in the store now;
                     # rewrite the file so the plain-text copies are gone.
                     self.save_config()
+                # Taken after the keys came back from the store, so the first
+                # autosave tick has nothing to rewrite.
+                self._autosave_ok = True
+                self._saved_snapshot = self._settings_snapshot()
             else:
                 self.logger.info(
                     "Config file not found. Creating default configuration."
                 )
+                # Read the store first: saving defaults with nothing loaded
+                # would delete every key the user has in the credential store.
+                self._load_secrets_from_vault()
                 self.save_config()  # Create the file with default values immediately
 
             # Auto-detect system language if not set or if using defaults
@@ -1041,6 +1149,13 @@ class ConfigManager:
 
         except Exception as e:
             self.logger.error(f"Error loading configuration: {e}")
+            self._set_aside_unreadable_config()
+            # The file is unusable, but the keys live in the credential store:
+            # load them so the next save does not treat them as removed.
+            try:
+                self._load_secrets_from_vault()
+            except Exception as vault_error:
+                self.logger.warning(f"Could not read the credential store: {vault_error}")
             # Even if config loading fails, set system language
             detected_lang = detect_system_language()
             self.app_settings.ui_language = detected_lang
@@ -1070,6 +1185,15 @@ class ConfigManager:
         """Get API language code to Ren'Py language code mapping."""
         return {item["api"].lower(): item["renpy"] for item in self.get_all_languages()}
 
+    @classmethod
+    def default_renpy_language(cls) -> str:
+        """Ren'Py language key for the operating system's language (see detect_system_target_language)."""
+        api = detect_system_target_language().lower()
+        for item in cls.get_all_languages():
+            if item["api"].lower() == api:
+                return item["renpy"]
+        return "english"
+
     def normalize_renpy_language_code(self, code: Any) -> str:
         """Normalize a language code to the Ren'Py folder key.
 
@@ -1078,7 +1202,7 @@ class ConfigManager:
         """
         value = str(code or "").strip()
         if not value:
-            return "turkish"
+            return self.default_renpy_language()
 
         lowered = value.lower()
         renpy_codes = {
@@ -1105,8 +1229,13 @@ class ConfigManager:
         try:
             filename = self.translation_settings.glossary_file
             path = self.data_dir / filename
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump(self.glossary, f, indent=4, ensure_ascii=False)
+            # Temp file + replace: opening the real file with "w" emptied it
+            # first, so a crash mid-write lost the whole glossary.
+            from src.utils.encoding import save_json_safely
+
+            if not save_json_safely(path, self.glossary, indent=4):
+                self.logger.error(f"Glossary could not be written to {path}")
+                return False
             self.logger.info(f"Glossary saved to {path}")
             return True
         except Exception as e:
@@ -1184,7 +1313,8 @@ class ConfigManager:
         """Get supported language codes and names (API code -> English name)."""
         return {item["api"]: item["english"] for item in self.get_all_languages()}
 
-    def get_all_languages(self) -> list:
+    @staticmethod
+    def get_all_languages() -> list:
         """
         Central language list - single source of truth.
         Returns list of dicts with 'renpy', 'api', 'english', and 'native' keys.

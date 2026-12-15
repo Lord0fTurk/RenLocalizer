@@ -139,6 +139,11 @@ QtObject {
     readonly property color white:       "#FFFFFF"
     readonly property color black:       "#000000"
 
+    // QML takes one family name, not a CSS list: "Consolas, monospace" fell back to
+    // the proportional default on Linux and macOS.
+    readonly property string monoFamily: Qt.platform.os === "windows" ? "Consolas"
+        : (Qt.platform.os === "osx" || Qt.platform.os === "macos") ? "Menlo" : "DejaVu Sans Mono"
+
     // A translucent step of a colour: Theme.alpha(Theme.error, 0.15)
     function alpha(c, a) {
         return Qt.rgba(c.r, c.g, c.b, a)

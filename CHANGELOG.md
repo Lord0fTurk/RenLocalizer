@@ -6,6 +6,20 @@ render_with_liquid: false
 
 #### [2.9.3] - 2026-12-14
 
+- **The default target language now follows your operating system** (English when the system language is not supported) instead of Turkish. Saved settings are not touched. The glossary capitalises replacements by the target language's own rules (Turkish and Azerbaijani `i/İ`, `ı/I`).
+- **Thinking is turned off for every AI engine by default**, which shortens the run and lowers the cost. OpenAI reasoning models start at the lowest effort they accept, local models (Ollama, LM Studio, llama.cpp) are asked not to think, and Gemini uses the lowest setting each model family allows. A model that refuses the setting is asked again without it.
+- **Hybrid is the recommended output mode;** the "Recommended" badge moved from Native TLID to Hybrid.
+- **In-game translation works on Ren'Py 7 again:** the runtime hook no longer uses Python 3 only calls, so it loads on Ren'Py 7 (Python 2.7) and Ren'Py 8.
+- Fixed: a cached line shown in game could come back untranslated (an error in the translation cache lookup of the runtime hook), and numbers such as `1.2` were turned into `1. 2`.
+- Fixed: OpenAI reasoning models (`o*`, `gpt-5` and newer) rejected requests because of `max_tokens` and `temperature`; the right parameters are now sent and the app learns from a refusal.
+- Fixed: a translated speaker label could be cut from a line that legitimately contained a colon.
+- Fixed: the game's own `.rpy` files are never rewritten any more.
+- Fixed: an unreadable `config.json` is kept as `config.json.bad-<time>` instead of being overwritten, and saved API keys are still loaded from the credential store.
+- Fixed: indentation of merged translation files, the font helper file being deleted with the hook, voiced lines being damaged when a translation file is updated, LibreTranslate and DeepL edge cases (Traditional Chinese, placeholders), and glossary capitalisation of multi-word terms.
+- Fixed: a project name could escape the save folder; Ren'Py line splitting now only breaks on real line endings.
+- **Safer archives:** RPA archives are opened only with the built-in reader (restricted unpickler and path checks); the `unrpa` package is no longer used. Old RPA-1.0 and a few rare variants are not supported any more.
+- Clear translation memory now asks for a second click; the progress bar no longer jumps backwards, shows the time left, settings are autosaved, and error boxes can be selected and copied. Log and code text use a monospaced font.
+- Dependencies: `aiohttp` 3.14.5 or newer.
 - **Fixed: the game did not start after translating** when it ships its own compiled translation without sources (`A translation for "…" already exists`). Those lines are now left to the game's translation and are not sent to the engine; running the translation again repairs an affected game.
 - **OpenRouter was very slow:** OpenRouter now sends at least 8 requests in parallel (the general concurrency default of 1–2 was meant for local servers), and model reasoning is turned off for translation.
 - **Rate limits are no longer silent:** when a provider answers 429, all requests pause together and the log says which model is limited and for how long.

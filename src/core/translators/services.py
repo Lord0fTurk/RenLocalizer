@@ -11,6 +11,7 @@ import logging
 import random
 import re
 import urllib.parse
+from xml.sax.saxutils import escape as _xml_escape, unescape as _xml_unescape
 from typing import Dict, List, Optional, Tuple
 
 from src.core.constants import USER_AGENTS, BING_EDGE_TRANSLATE_ENDPOINT
@@ -180,8 +181,8 @@ class DeepLTranslator(BaseTranslator):
                 return "PT-PT"
             if l == "zh-cn":
                 return "ZH"
-            if l == "zh-tw":
-                return "ZH"
+            if l in ("zh-tw", "zh-hant"):
+                return "ZH-HANT"  # plain "ZH" is Simplified Chinese
 
         # Source mappings
         if l == "en":
@@ -263,6 +264,10 @@ class DeepLTranslator(BaseTranslator):
                 else r.text
             )
             p_text, p_holders = protect_renpy_syntax(source_text)
+            # tag_handling=xml parses the text: a bare "&", "<" or ">" in the
+            # dialogue ("Tom & Jerry", "5 < 10") made DeepL answer 400 or cut
+            # the sentence. The protect tokens contain none of these.
+            p_text = _xml_escape(p_text)
             # Map XRPYX to <x id="N"/> tags
             # We must be careful not to break the mapping
             temp_text = p_text
@@ -370,7 +375,10 @@ class DeepLTranslator(BaseTranslator):
                                 )
                                 for r in requests
                             ]
-                        if attempt < self.MAX_RETRIES - 1:
+                        # Only rate limits and server errors can change on a
+                        # second try; a 400/403/404 would be refused again.
+                        retryable = resp.status in (429, 500, 502, 503, 504, 529)
+                        if retryable and attempt < self.MAX_RETRIES - 1:
                             await asyncio.sleep(self.RETRY_DELAYS[attempt])
                             continue
                         return [
@@ -407,6 +415,10 @@ class DeepLTranslator(BaseTranslator):
                                     rf'<x\s+i\s*=\s*"{j}"\s*/>', re.IGNORECASE
                                 )
                                 final_v = pattern.sub(ph, final_v)
+
+                        # Undo the XML escaping BEFORE the originals come back:
+                        # a restored tag may legitimately hold "&".
+                        final_v = _xml_unescape(final_v)
 
                         # Apply standard restoration
                         final_text = restore_renpy_syntax(final_v, all_placeholders[i])
@@ -804,14 +816,16 @@ class LibreTranslateTranslator(BaseTranslator):
                                 injected = inject_missing_placeholders(
                                     restored, req.text, placeholders, missing
                                 )
-                                if (
-                                    not validate_translation_integrity(
-                                        injected, placeholders
-                                    )
-                                    or restored.strip()
-                                ):
+                                still_missing = validate_translation_integrity(
+                                    injected, placeholders
+                                )
+                                # ``or restored.strip()`` used to be part of this
+                                # test: any non-empty text counted as repaired, so
+                                # a line that still lacked its tags was reported
+                                # as a success.
+                                if not still_missing:
                                     restored = injected
-                                    missing = False
+                                    missing = []
 
                             if missing:
                                 note_refused(orig_text, restored)

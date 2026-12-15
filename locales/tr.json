@@ -1403,6 +1403,8 @@
     "log_empty_terms_none": "Doldurulacak boş terim yok.",
     "log_tl_folder_detected": "🔄 TL klasörü tespit edildi — Yeniden çeviri modu aktif. Sadece boş çeviriler doldurulacak, mevcut çeviriler korunacak.",
     "cache_cleared_toast": "Çeviri belleği temizlendi.",
+    "clear_tm_confirm": "Emin misin? Silmek için tekrar tıkla",
+    "eta_minutes_left": "yaklaşık %1 dk kaldı",
     "engine_local_llm": "🖥️ Yerel LLM (Ollama / LM Studio)",
     "source_lang_auto": "🤖 Otomatik Tespit",
     "ai_prompt_placeholder": "Ren'Py görsel roman diyaloğunu etiketleri koruyarak doğru şekilde çevir...",

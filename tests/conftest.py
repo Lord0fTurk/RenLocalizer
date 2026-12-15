@@ -21,6 +21,10 @@ if _PROJECT_ROOT not in sys.path:
 # (Windows Credential Manager / Secret Service); see src/utils/secret_store.py.
 os.environ["RENLOCALIZER_NO_KEYRING"] = "1"
 
+# The default target language follows the operating system. Pin it so the suite
+# means the same on every machine; tests of the detection itself override it.
+os.environ["RENLOCALIZER_TARGET_LANG"] = "tr"
+
 # Force Qt offscreen platform plugin in headless environments if not already specified
 if "QT_QPA_PLATFORM" not in os.environ and sys.platform != "win32":
     os.environ["QT_QPA_PLATFORM"] = "offscreen"

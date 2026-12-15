@@ -418,6 +418,7 @@ def _parse_scene_batch(
     response_text: str,
     count: int,
     expected_speakers: Optional[List[Optional[str]]] = None,
+    source_texts: Optional[List[str]] = None,
 ) -> List[Optional[str]]:
     """Parses screenplay/scene formatted lines from model output.
 
@@ -460,9 +461,22 @@ def _parse_scene_batch(
             )
             if spk and content.lower().startswith(f"{spk.lower()}:"):
                 content = content[len(spk) + 1 :].strip()
-            elif ":" in content and spk:
+            elif ":" in content and spk and not (
+                source_texts is not None
+                and idx < len(source_texts)
+                and ":" in (source_texts[idx] or "")
+            ):
+                # The model translated the speaker label ("Mother:" -> "Anne:").
+                # Only safe when the source line itself has no colon: with one,
+                # "Listen: we go" or "at 12:30" would lose its own first words.
+                # Without the source texts the colon is never stripped.
                 parts = content.split(":", 1)
-                if len(parts) == 2 and len(parts[0].strip()) <= 30 and not any(p in parts[0] for p in ("⟦", "<", "[", "{")):
+                if (
+                    source_texts is not None
+                    and len(parts) == 2
+                    and len(parts[0].strip()) <= 30
+                    and not any(p in parts[0] for p in ("⟦", "<", "[", "{"))
+                ):
                     content = parts[1].strip()
 
             results[idx] = content
@@ -715,6 +729,86 @@ class AsyncBaseAITranslator(BaseTranslator):
 
     # Fields a provider needs on every chat request (None = nothing extra).
     _provider_body_rejected: bool = False
+    # Chat Completions parameter drift: o-series / gpt-5 models refuse
+    # ``max_tokens`` (they want ``max_completion_tokens``) and any temperature
+    # other than the default. Learned per translator, flipped at most once each.
+    _token_param_override: Optional[str] = None
+    _temperature_rejected: bool = False
+
+    _REASONING_MODEL_RE = re.compile(r"^(?:o\d|gpt-[5-9](?!-chat))", re.IGNORECASE)
+
+    # Thinking costs time and money and a translation does not need it. The
+    # lowest setting differs by model ("none" on newer ones, "minimal" on
+    # gpt-5, "low" on the o-series); a 400 that names reasoning_effort moves
+    # to the next value, and past the last one the field is dropped.
+    _REASONING_EFFORT_LADDER = ("none", "minimal", "low")
+    _reasoning_rung: int = 0
+
+    def _reasoning_effort(self) -> Optional[str]:
+        if not self._is_official_openai_endpoint():
+            return None
+        if not self._REASONING_MODEL_RE.match(str(getattr(self, "_model", "") or "")):
+            return None
+        if self._reasoning_rung >= len(self._REASONING_EFFORT_LADDER):
+            return None
+        return self._REASONING_EFFORT_LADDER[self._reasoning_rung]
+
+    def _is_official_openai_endpoint(self) -> bool:
+        base = str(getattr(self, "_base_url", "") or "").lower()
+        return type(self).__name__ == "OpenAITranslator" and (not base or "api.openai.com" in base)
+
+    def _token_limit_param(self) -> str:
+        """Name of the output-limit field this endpoint accepts."""
+        if self._token_param_override:
+            return self._token_param_override
+        # api.openai.com takes max_completion_tokens on every current chat
+        # model; compatible servers (DeepSeek, OpenRouter, Ollama...) keep the
+        # older name unless they say otherwise.
+        return "max_completion_tokens" if self._is_official_openai_endpoint() else "max_tokens"
+
+    def _omits_temperature(self) -> bool:
+        if self._temperature_rejected:
+            return True
+        return self._is_official_openai_endpoint() and bool(
+            self._REASONING_MODEL_RE.match(str(getattr(self, "_model", "") or ""))
+        )
+
+    def _learn_sampling_rejection(self, exc: Exception) -> bool:
+        """After a 400, adapt temperature/limit fields to what the server said.
+
+        Returns True when something changed and the request is worth repeating.
+        """
+        text = str(exc).lower()
+        if "reasoning_effort" in text and self._reasoning_effort() is not None:
+            self._reasoning_rung += 1
+            self.logger.warning(
+                f"[{self.__class__.__name__}] Model refuses reasoning_effort (400). "
+                f"Trying {self._reasoning_effort() or 'no reasoning setting'}."
+            )
+            return True
+        if "temperature" in text and not self._omits_temperature():
+            self._temperature_rejected = True
+            self.logger.warning(
+                f"[{self.__class__.__name__}] Model refuses a custom temperature (400). Retrying without it."
+            )
+            return True
+        if "max_completion_tokens" in text and self._token_limit_param() == "max_tokens":
+            self._token_param_override = "max_completion_tokens"
+            self.logger.warning(
+                f"[{self.__class__.__name__}] Server wants max_completion_tokens (400). Retrying with it."
+            )
+            return True
+        if (
+            "max_completion_tokens" in text
+            and "unsupported" in text
+            and self._token_limit_param() == "max_completion_tokens"
+        ):
+            self._token_param_override = "max_tokens"
+            self.logger.warning(
+                f"[{self.__class__.__name__}] Server wants max_tokens (400). Retrying with it."
+            )
+            return True
+        return False
 
     def _provider_extra_body(self) -> Optional[Dict[str, Any]]:
         return None
@@ -1042,9 +1136,13 @@ class AsyncBaseAITranslator(BaseTranslator):
                 kwargs: Dict[str, Any] = {
                     "model": self._model,
                     "messages": messages,
-                    "temperature": self._get_temperature(),
-                    "max_tokens": self._get_max_tokens(),
+                    self._token_limit_param(): self._get_max_tokens(),
                 }
+                if not self._omits_temperature():
+                    kwargs["temperature"] = self._get_temperature()
+                effort = self._reasoning_effort()
+                if effort is not None:
+                    kwargs["reasoning_effort"] = effort
                 if top_p is not None:
                     kwargs["top_p"] = top_p
                 body: Dict[str, Any] = {}
@@ -1090,6 +1188,16 @@ class AsyncBaseAITranslator(BaseTranslator):
                 return content
 
             except Exception as exc:
+                if (
+                    _OPENAI_AVAILABLE and isinstance(exc, APIStatusError) and exc.status_code == 400
+                    and self._learn_sampling_rejection(exc)
+                ):
+                    return await self._call_api(
+                        system_prompt, user_content,
+                        use_json_schema=use_json_schema,
+                        top_p=top_p,
+                        extra_body=extra_body,
+                    )
                 if _OPENAI_AVAILABLE and isinstance(exc, APIStatusError) and exc.status_code == 400:
                     # Layered compatibility fallback for local servers
                     # (LM Studio / Ollama / llama.cpp variants):
@@ -1551,7 +1659,7 @@ class AsyncBaseAITranslator(BaseTranslator):
 
             # Parse response according to mode, with graceful multi-tier fallback
             if batch_format == "scene":
-                parsed = _parse_scene_batch(response, len(chunk), speakers_list)
+                parsed = _parse_scene_batch(response, len(chunk), speakers_list, protected_list)
                 if all(x is None for x in parsed):
                     # In case model returned JSON or XML unexpectedly
                     parsed = _parse_json_batch(response, len(chunk))
@@ -1562,7 +1670,7 @@ class AsyncBaseAITranslator(BaseTranslator):
                 if all(x is None for x in parsed):
                     parsed = _parse_json_batch(response, len(chunk))
                     if all(x is None for x in parsed):
-                        parsed = _parse_scene_batch(response, len(chunk), speakers_list)
+                        parsed = _parse_scene_batch(response, len(chunk), speakers_list, protected_list)
             else:
                 # Try parsing as JSON first
                 parsed = _parse_json_batch(response, len(chunk))
@@ -1580,7 +1688,7 @@ class AsyncBaseAITranslator(BaseTranslator):
                         )
                     parsed = _parse_xml_batch(response, len(chunk))
                     if all(x is None for x in parsed):
-                        parsed = _parse_scene_batch(response, len(chunk), speakers_list)
+                        parsed = _parse_scene_batch(response, len(chunk), speakers_list, protected_list)
 
             if outcome.get("truncated"):
                 # The last line that came back may have been cut in the middle.
@@ -1932,6 +2040,20 @@ class LocalLLMTranslator(OpenAITranslator):
 
     _ALLOW_FORCED_MODEL_PROFILE: bool = True
 
+    def _provider_extra_body(self) -> Optional[Dict[str, Any]]:
+        """Ask thinking models (Qwen3, gpt-oss, DeepSeek-R1 distills...) not to think.
+
+        Thinking multiplies the time per line and its tokens count against the
+        output limit. ``reasoning_effort: none`` is honoured by Ollama and
+        llama.cpp; ``chat_template_kwargs`` is llama.cpp's switch for templates
+        that read ``enable_thinking``. A server that validates strictly answers
+        400 and the request is repeated without these fields.
+        """
+        return {
+            "reasoning_effort": "none",
+            "chat_template_kwargs": {"enable_thinking": False},
+        }
+
     def __init__(
         self,
         api_key: Optional[str] = None,
@@ -2048,20 +2170,35 @@ def _build_gemini_safety_settings(safety_level: str = "BLOCK_NONE") -> List[Any]
 
 
 def _build_gemini_thinking_config(model: Optional[str] = None) -> Optional[Any]:
+    """Keep thinking as low as the model allows; a translation does not need it.
+
+    Thinking costs time and money and its tokens can stall ``response.text``.
+    What "as low as possible" means depends on the family (Google's thinking guide):
+      - 2.5 Flash / Flash-Lite: ``thinking_budget=0`` turns it off.
+      - 2.5 Pro cannot turn it off; 128 is its smallest budget.
+      - Gemini 3 and newer use ``thinking_level`` (and reject a budget next to
+        it): "minimal" for Flash models, "low" for Pro (no "minimal").
+      - 1.x models have no thinking config at all.
+    Anything the family rules do not know gets the budget form; a 400 about it
+    is answered by sending the request without a thinking config.
     """
-    Returns ThinkingConfig with thinking_budget=0 for translation tasks.
-    Prevents reasoning models (gemini-3.1-flash-lite, gemini-2.5-flash) from
-    consuming unnecessary thought tokens or stalling response.text.
-    Skips 1.x models which do not support ThinkingConfig.
-    """
-    if model and ("1.5" in model.lower() or "1.0" in model.lower()):
+    name = (model or "").lower()
+    if "1.5" in name or "1.0" in name:
         return None
-    if _GEMINI_MODE == "google_genai" and genai is not None and hasattr(genai, "types") and hasattr(genai.types, "ThinkingConfig"):
-        try:
-            return genai.types.ThinkingConfig(thinking_budget=0)
-        except Exception:
-            return None
-    return None
+    if not (_GEMINI_MODE == "google_genai" and genai is not None and hasattr(genai, "types")
+            and hasattr(genai.types, "ThinkingConfig")):
+        return None
+    thinking_config = genai.types.ThinkingConfig
+    try:
+        if re.search(r"gemini-[3-9]", name):
+            if "thinking_level" not in getattr(thinking_config, "model_fields", {}):
+                return None  # an SDK that predates thinking levels
+            return thinking_config(thinking_level="low" if "pro" in name else "minimal")
+        if "2.5" in name and "pro" in name:
+            return thinking_config(thinking_budget=128)
+        return thinking_config(thinking_budget=0)
+    except Exception:
+        return None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -2073,11 +2210,14 @@ class GeminiTranslator(BaseTranslator):
     Google Gemini translator supporting official google.genai and legacy SDKs.
     Features:
       - Full safety filter customization (default BLOCK_NONE for VN dialogue)
-      - Zero-budget thinking config to prevent runaway reasoning tokens
+      - Thinking kept at the model's lowest setting (see _build_gemini_thinking_config)
       - Token-efficient XML batching to respect free tier RPM limits
       - Exponential backoff on rate limits (429)
       - Automatic fallback delegation to GoogleTranslator
     """
+
+    #: set when the model answered 400 to the thinking setting chosen for it
+    _thinking_rejected: bool = False
 
     def __init__(
         self,
@@ -2195,7 +2335,7 @@ class GeminiTranslator(BaseTranslator):
         if safety_settings:
             kwargs["safety_settings"] = safety_settings
 
-        thinking_cfg = _build_gemini_thinking_config(self._model)
+        thinking_cfg = None if self._thinking_rejected else _build_gemini_thinking_config(self._model)
         if thinking_cfg is not None:
             kwargs["thinking_config"] = thinking_cfg
 
@@ -2380,14 +2520,38 @@ class GeminiTranslator(BaseTranslator):
                 max_tokens=max_tokens,
                 temperature=temperature,
             )
-            response = await asyncio.wait_for(
-                self._client.aio.models.generate_content(
-                    model=self._model,
-                    contents=contents,
-                    config=config,
-                ),
-                timeout=self._timeout,
-            )
+            try:
+                response = await asyncio.wait_for(
+                    self._client.aio.models.generate_content(
+                        model=self._model,
+                        contents=contents,
+                        config=config,
+                    ),
+                    timeout=self._timeout,
+                )
+            except Exception as exc:
+                if self._thinking_rejected or "think" not in str(exc).lower():
+                    raise
+                # The model refuses the thinking setting we picked for it:
+                # remember it and ask again without one.
+                self._thinking_rejected = True
+                self.logger.warning(
+                    "[GeminiTranslator] %s does not accept the thinking setting (%s); "
+                    "continuing without one.", self._model, type(exc).__name__,
+                )
+                config = self._build_content_config(
+                    system_prompt=system_instruction,
+                    max_tokens=max_tokens,
+                    temperature=temperature,
+                )
+                response = await asyncio.wait_for(
+                    self._client.aio.models.generate_content(
+                        model=self._model,
+                        contents=contents,
+                        config=config,
+                    ),
+                    timeout=self._timeout,
+                )
         elif self._client:
             loop = asyncio.get_running_loop()
             gen_cfg = None

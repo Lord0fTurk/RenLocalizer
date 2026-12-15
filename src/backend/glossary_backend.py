@@ -112,7 +112,7 @@ class GlossaryBackend(QObject):
             ts = getattr(self.config, "translation_settings", None)
             raw_src = getattr(ts, "source_language", "auto") if ts else "auto"
             raw_tgt = getattr(self.app, "_target_language", None) or (
-                getattr(ts, "target_language", "turkish") if ts else "turkish"
+                getattr(ts, "target_language", None) or self.config.default_renpy_language()
             )
             src_lang = _normalize_lang_code(raw_src) if raw_src != "auto" else "auto"
             tgt_lang = _normalize_lang_code(raw_tgt)

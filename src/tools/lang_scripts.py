@@ -132,7 +132,7 @@ def _language_table() -> Dict[str, str]:
     try:
         from src.utils.config import ConfigManager
 
-        for item in ConfigManager.get_all_languages(None):
+        for item in ConfigManager.get_all_languages():
             api = str(item.get("api", "")).lower()
             for key in ("renpy", "api", "english"):
                 value = str(item.get(key, "")).strip().lower()

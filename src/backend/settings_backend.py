@@ -743,7 +743,7 @@ class SettingsBackend:
         return languages
 
     def get_target_language(self) -> str:
-        return self.config.translation_settings.target_language or "turkish"
+        return self.config.translation_settings.target_language or self.config.default_renpy_language()
 
     def set_target_language(self, lang: str) -> None:
         normalized = self.config.normalize_renpy_language_code(lang)

@@ -99,6 +99,19 @@ def normalize_project_name(name: str) -> str:
     name = name.strip('-_ ')
     return name
 
+def _safe_id_part(value: str) -> str:
+    """Make a name from the game's own files safe to use as a folder name.
+
+    ``config.save_directory`` is free text written by the game's author. A
+    value such as ``..\\..\\x`` would send the cache folder outside the data
+    folder. Ordinary ids (letters, digits, ``-``, ``_``) pass through unchanged,
+    so existing caches keep their names.
+    """
+    cleaned = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", value)
+    cleaned = re.sub(r"\.{2,}", "_", cleaned).strip(" .")
+    return cleaned or "project"
+
+
 def get_project_id(project_path: str, game_exe_path: Optional[str] = None) -> str:
     """
     Extracts a robust and stable project identifier for translation memory (cache).
@@ -122,7 +135,7 @@ def get_project_id(project_path: str, game_exe_path: Optional[str] = None) -> st
             if match:
                 val = match.group(1).strip()
                 if val:
-                    return f"renpy_{val}"
+                    return f"renpy_{_safe_id_part(val)}"
             # 1.2 Try config.name
             match = re.search(r'define\s+config\.name\s*=\s*(?:_\()?["\']([^"\']+)["\']', content)
             if match:

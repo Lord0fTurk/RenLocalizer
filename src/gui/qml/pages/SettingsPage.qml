@@ -500,6 +500,7 @@ Item {
                                 Label { text: appBackend.outputMode === "hybrid" ? "●" : "○"; color: appBackend.outputMode === "hybrid" ? Theme.txt : Theme.txtDim; font.pixelSize: 16 }
                                 Icon { glyph: Icons.sparkles; size: 14; color: appBackend.outputMode === "hybrid" ? Theme.txt : Theme.txt2 }
                                 Label { text: appBackend.uiTrigger, appBackend.getTextWithDefault("mode_hybrid_btn", "Hybrid"); color: Theme.txt; font.bold: appBackend.outputMode === "hybrid"; font.pixelSize: 12 }
+                                IconLabel { glyph: Icons.sparkles; text: appBackend.uiTrigger, appBackend.getTextWithDefault("badge_recommended", "Recommended"); color: Theme.success; font.pixelSize: 10; font.bold: true; spacing: 4; Layout.leftMargin: 6 }
                                 Item { Layout.fillWidth: true }
                             }
                         }
@@ -524,7 +525,6 @@ Item {
                                 Label { text: appBackend.outputMode === "native" ? "●" : "○"; color: appBackend.outputMode === "native" ? Theme.txt : Theme.txtDim; font.pixelSize: 16 }
                                 Icon { glyph: Icons.zap; size: 14; color: appBackend.outputMode === "native" ? Theme.txt : Theme.txt2 }
                                 Label { text: appBackend.uiTrigger, appBackend.getTextWithDefault("mode_native_btn", "Native TLID"); color: appBackend.outputMode === "native" ? Theme.txt : Theme.txt; font.bold: appBackend.outputMode === "native"; font.pixelSize: 12 }
-                                IconLabel { glyph: Icons.sparkles; text: appBackend.uiTrigger, appBackend.getTextWithDefault("badge_recommended", "Recommended"); color: Theme.success; font.pixelSize: 10; font.bold: true; spacing: 4; Layout.leftMargin: 6 }
                                 Item { Layout.fillWidth: true }
                             }
                         }
@@ -640,9 +640,19 @@ Item {
                         Label { text: appBackend.uiTrigger, appBackend.getTextWithDefault("clear_tm_desc", "Daha önce önbelleğe alınan tüm çeviri eşleşmelerini temizler."); color: Theme.txt2; font.pixelSize: 11 }
                     }
                     Button {
+                        id: clearTmButton
+                        // The cache holds paid work: the first click only arms the button.
+                        property bool armed: false
                         Layout.preferredWidth: 180; height: 38
-                        text: appBackend.uiTrigger, appBackend.getTextWithDefault("lite_clear_cache_btn", "Önbelleği Temizle")
-                        onClicked: if (appBackend.clearTranslationCache()) showToast(appBackend.getTextWithDefault("cache_cleared_toast", "Translation cache cleared."), "success")
+                        text: appBackend.uiTrigger, armed
+                            ? appBackend.getTextWithDefault("clear_tm_confirm", "Click again to clear everything")
+                            : appBackend.getTextWithDefault("lite_clear_cache_btn", "Önbelleği Temizle")
+                        Timer { id: clearTmDisarm; interval: 4000; onTriggered: clearTmButton.armed = false }
+                        onClicked: {
+                            if (!armed) { armed = true; clearTmDisarm.restart(); return }
+                            armed = false; clearTmDisarm.stop()
+                            if (appBackend.clearTranslationCache()) showToast(appBackend.getTextWithDefault("cache_cleared_toast", "Translation cache cleared."), "success")
+                        }
                         background: Rectangle { radius: 8; color: parent.hovered ? Theme.dangerHover : Theme.danger; border.color: Theme.dangerBorder; border.width: 1 }
                         contentItem: IconLabel { glyph: Icons.eraser; text: parent.text; color: Theme.white; font.bold: true; font.pixelSize: 11 }
                     }

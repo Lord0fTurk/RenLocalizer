@@ -1403,6 +1403,8 @@
     "log_empty_terms_none": "Нет пустых терминов для заполнения.",
     "log_tl_folder_detected": "🔄 Обнаружена папка TL — Режим повторного перевода активен. Будут заполнены только пустые переводы, существующие переводы сохранятся.",
     "cache_cleared_toast": "Translation cache cleared.",
+    "clear_tm_confirm": "Нажмите ещё раз, чтобы очистить",
+    "eta_minutes_left": "осталось около %1 мин",
     "engine_local_llm": "🖥️ Local LLM (Ollama / LM Studio)",
     "source_lang_auto": "🤖 Auto-detect",
     "ai_prompt_placeholder": "Translate the following Ren'Py visual novel dialogue accurately while keeping tags...",
