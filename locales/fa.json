@@ -1606,5 +1606,11 @@
     "dash_engine_ui_on": "روشن",
     "dash_engine_ui_hint": "پیام‌های سیستمی Ren'Py را نیز ترجمه کن (renpy/common).",
     "mode_hybrid_btn": "ترکیبی",
-    "desc_hybrid_mode": "TLID بومی برای دیالوگ‌ها + strings.json سبک فقط برای متون پایتون/رابط کاربری. سریع با پوشش کامل."
+    "desc_hybrid_mode": "TLID بومی برای دیالوگ‌ها + strings.json سبک فقط برای متون پایتون/رابط کاربری. سریع با پوشش کامل.",
+    "dev_filter_runtime": "ترجمه‌نشده در بازی",
+    "dev_runtime_miss_detail": "بازی این متن را بدون ترجمهٔ متناظر نمایش داد.",
+    "editor_retry_selected": "ترجمهٔ دوبارهٔ خط",
+    "editor_missing_empty": "برای این خط ترجمه‌ای ذخیره نشده است.",
+    "editor_missing_source": "متن ذخیره‌شده با متن اصلی یکسان است.",
+    "editor_runtime_no_match": "در فایل‌های ترجمهٔ فعلی خطی دقیقاً مطابق با این متن وجود ندارد."
 }

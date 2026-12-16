@@ -1605,5 +1605,11 @@
     "dash_engine_ui_on": "An",
     "dash_engine_ui_hint": "Auch Ren'Py-Systemmeldungen übersetzen (renpy/common).",
     "mode_hybrid_btn": "Hybrid",
-    "desc_hybrid_mode": "Natives TLID für Dialoge + leichtes strings.json nur für Python-/UI-Texte. Schnell bei voller Abdeckung."
+    "desc_hybrid_mode": "Natives TLID für Dialoge + leichtes strings.json nur für Python-/UI-Texte. Schnell bei voller Abdeckung.",
+    "dev_filter_runtime": "Im Spiel fehlend",
+    "dev_runtime_miss_detail": "Das Spiel hat diesen Text ohne passende Laufzeitübersetzung angezeigt.",
+    "editor_retry_selected": "Zeile neu übersetzen",
+    "editor_missing_empty": "Für diese Zeile ist keine Übersetzung gespeichert.",
+    "editor_missing_source": "Der gespeicherte Text entspricht dem Original.",
+    "editor_runtime_no_match": "In den aktuellen Übersetzungsdateien gibt es keine genau passende Zeile."
 }

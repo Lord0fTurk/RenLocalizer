@@ -4,10 +4,10 @@ render_with_liquid: false
 
 # RenLocalizer Changelog
 
-#### [2.9.3] - 2026-12-14
+#### [2.9.3] - 2026-12-16
 
 - **The default target language now follows your operating system** (English when the system language is not supported) instead of Turkish. Saved settings are not touched. The glossary capitalises replacements by the target language's own rules (Turkish and Azerbaijani `i/İ`, `ı/I`).
-- **Thinking is turned off for every AI engine by default**, which shortens the run and lowers the cost. OpenAI reasoning models start at the lowest effort they accept, local models (Ollama, LM Studio, llama.cpp) are asked not to think, and Gemini uses the lowest setting each model family allows. A model that refuses the setting is asked again without it.
+- **Thinking is turned off for every AI engine by default**, which shortens the run and lowers the cost. OpenAI reasoning models start at the lowest effort they accept, local models (Ollama, LM Studio, llama.cpp) are asked not to think, and Gemini uses the lowest setting each model family allows. A model that refuses the setting is asked again without it, also when several requests are running at once.
 - **Hybrid is the recommended output mode;** the "Recommended" badge moved from Native TLID to Hybrid.
 - **In-game translation works on Ren'Py 7 again:** the runtime hook no longer uses Python 3 only calls, so it loads on Ren'Py 7 (Python 2.7) and Ren'Py 8.
 - Fixed: a cached line shown in game could come back untranslated (an error in the translation cache lookup of the runtime hook), and numbers such as `1.2` were turned into `1. 2`.
@@ -25,7 +25,7 @@ render_with_liquid: false
 - **Rate limits are no longer silent:** when a provider answers 429, all requests pause together and the log says which model is limited and for how long.
 - **New AI prompts:** one shared prompt for OpenAI-compatible engines, local models and Gemini. It describes the placeholders that are actually sent, no longer shows Turkish example sentences for every target language, and gives guidance on tone, names and formal/informal address. Hy-MT models keep their model-card templates.
 - The default OpenRouter model is now `deepseek/deepseek-v4.1-flash-1017` (was `google/gemini-2.5-flash`).
-- **A temporary rate limit no longer ends the run:** it is treated as "out of quota" only when nothing has succeeded for 5 minutes. A truly empty account (HTTP 402 / `insufficient_quota`) still stops at once.
+- **A temporary rate limit no longer ends the run:** it is treated as "out of quota" only when nothing has succeeded for 5 minutes after the first refusal. A truly empty account (HTTP 402 / `insufficient_quota`) still stops at once.
 - **A wrong OpenRouter key is caught before the run starts.**
 - **AI translator warnings and errors are now written to the log file.**
 - OpenRouter sends 30 lines per scene request (cheaper) with a higher output limit; answers cut off at the limit are detected, and missing lines are asked again in parallel.

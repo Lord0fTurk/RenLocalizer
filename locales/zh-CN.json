@@ -1605,5 +1605,11 @@
     "dash_engine_ui_on": "开启",
     "dash_engine_ui_hint": "同时翻译 Ren'Py 系统提示 (renpy/common)。",
     "mode_hybrid_btn": "混合",
-    "desc_hybrid_mode": "对话使用原生 TLID + 轻量级 strings.json 仅用于 Python/UI 文本。兼顾速度与完整覆盖。"
+    "desc_hybrid_mode": "对话使用原生 TLID + 轻量级 strings.json 仅用于 Python/UI 文本。兼顾速度与完整覆盖。",
+    "dev_filter_runtime": "游戏中未翻译",
+    "dev_runtime_miss_detail": "游戏显示了这段文本，但没有匹配的翻译。",
+    "editor_retry_selected": "重新翻译此行",
+    "editor_missing_empty": "此行没有已保存的翻译。",
+    "editor_missing_source": "已保存的文本与原文相同。",
+    "editor_runtime_no_match": "当前翻译文件中没有完全匹配的行。"
 }

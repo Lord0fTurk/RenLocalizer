@@ -119,7 +119,8 @@ def test_a_rate_limit_is_not_quota_until_nothing_has_succeeded_for_a_while():
     result = asyncio.run(translator.translate_single(_request("Hello there")))
     assert not result.success and not result.quota_exceeded
 
-    translator._last_success -= 1000
+    translator._rate_limited_since = time.monotonic() - 1000
+    translator._last_rate_limit = time.monotonic()
     result = asyncio.run(translator.translate_single(_request("Hello there")))
     assert result.quota_exceeded
 

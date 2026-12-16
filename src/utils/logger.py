@@ -71,6 +71,9 @@ _EXTRA_LOGGER_NAMES = (
     "LocalLLMTranslator",
     "GeminiTranslator",
     "LibreTranslateTranslator",
+    "DeepLTranslator",
+    "PseudoTranslator",
+    "EndpointRouter",
 )
 
 

@@ -1605,5 +1605,11 @@
     "dash_engine_ui_on": "Oui",
     "dash_engine_ui_hint": "Traduire aussi les messages système de Ren'Py (renpy/common).",
     "mode_hybrid_btn": "Hybride",
-    "desc_hybrid_mode": "TLID natif pour les dialogues + strings.json léger uniquement pour les textes Python/UI. Rapide et complet."
+    "desc_hybrid_mode": "TLID natif pour les dialogues + strings.json léger uniquement pour les textes Python/UI. Rapide et complet.",
+    "dev_filter_runtime": "Manquants en jeu",
+    "dev_runtime_miss_detail": "Le jeu a affiché ce texte sans traduction correspondante.",
+    "editor_retry_selected": "Retraduire la ligne",
+    "editor_missing_empty": "Cette ligne n'a aucune traduction enregistrée.",
+    "editor_missing_source": "Le texte enregistré est identique à l'original.",
+    "editor_runtime_no_match": "Aucune ligne identique n'existe dans les fichiers de traduction actuels."
 }

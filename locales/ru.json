@@ -1606,5 +1606,11 @@
     "dash_engine_ui_on": "Вкл",
     "dash_engine_ui_hint": "Также переводить системные сообщения Ren'Py (renpy/common).",
     "mode_hybrid_btn": "Гибрид",
-    "desc_hybrid_mode": "Нативный TLID для диалогов + лёгкий strings.json только для Python/UI-текста. Быстро и с полным покрытием."
+    "desc_hybrid_mode": "Нативный TLID для диалогов + лёгкий strings.json только для Python/UI-текста. Быстро и с полным покрытием.",
+    "dev_filter_runtime": "Пропущено в игре",
+    "dev_runtime_miss_detail": "Игра показала этот текст без подходящего перевода.",
+    "editor_retry_selected": "Перевести строку заново",
+    "editor_missing_empty": "Для этой строки нет сохранённого перевода.",
+    "editor_missing_source": "Сохранённый текст совпадает с оригиналом.",
+    "editor_runtime_no_match": "В текущих файлах перевода нет точно совпадающей строки."
 }

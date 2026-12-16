@@ -154,7 +154,7 @@ Most translation tools treat a Ren'Py script like plain text, and the game crash
 | Linux x64 portable `.tar.gz` | Install updates from inside RenLocalizer when the extracted folder is writable. |
 | Linux AppImage and macOS DMG | RenLocalizer opens the release page so you can download and install the new package manually. |
 
-Install RenLocalizer 2.9.2 manually when upgrading from 2.9.1. For in-app updates, RenLocalizer verifies the download and restores the previous version if the new version fails to start.
+Install the latest version manually when upgrading from 2.9.1 or older. For in-app updates, RenLocalizer verifies the download and restores the previous version if the new version fails to start.
 
 <details>
 <summary><b>The game still starts in English.</b></summary>
@@ -300,7 +300,6 @@ It builds on these open-source projects:
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) | MIT | Built-in GGUF runner. The official `llama-server` build is downloaded on request (verified by SHA256) and managed by RenLocalizer; it is **not** bundled with the release. |
 | [PyQt6 / Qt](https://www.qt.io) | GPL-3.0 / LGPL-3.0 | Desktop interface (QML) |
 | [Lucide](https://lucide.dev) | ISC | Interface icons. A subset of the Lucide icon font ships in `src/gui/qml/fonts/` with its license (`LUCIDE_LICENSE.txt`). |
-| [unrpa](https://github.com/Lattyware/unrpa) | GPL-3.0 | `.rpa` archive extraction |
 | [rpycdec](https://pypi.org/project/rpycdec/) | MIT | Complementary `.rpyc` decompilation |
 | [rich](https://github.com/Textualize/rich) | MIT | Command-line interface |
 

@@ -1606,5 +1606,11 @@
     "dash_engine_ui_on": "オン",
     "dash_engine_ui_hint": "Ren'Py のシステムメッセージも翻訳する (renpy/common)。",
     "mode_hybrid_btn": "ハイブリッド",
-    "desc_hybrid_mode": "会話はネイティブ TLID、Python/UI テキストのみ軽量な strings.json を使用。高速で完全カバー。"
+    "desc_hybrid_mode": "会話はネイティブ TLID、Python/UI テキストのみ軽量な strings.json を使用。高速で完全カバー。",
+    "dev_filter_runtime": "ゲーム内で未翻訳",
+    "dev_runtime_miss_detail": "このテキストは、一致する翻訳がないままゲーム内に表示されました。",
+    "editor_retry_selected": "行を再翻訳",
+    "editor_missing_empty": "この行には保存済みの翻訳がありません。",
+    "editor_missing_source": "保存されたテキストは原文と同じです。",
+    "editor_runtime_no_match": "現在の翻訳ファイルに完全に一致する行はありません。"
 }

@@ -197,7 +197,7 @@ OPENROUTER_MIN_CONCURRENCY = 8
 OPENROUTER_MIN_SCENE_LINES = 30
 OPENROUTER_MIN_MAX_TOKENS = 4096
 # A rate limit is temporary. The run is stopped as "quota" only when no request
-# has succeeded for this long.
+# has succeeded for this long after the first 429.
 RATE_LIMIT_GIVE_UP_SECONDS = 300
 
 
@@ -697,7 +697,9 @@ class AsyncBaseAITranslator(BaseTranslator):
         self._semaphore: Optional[asyncio.Semaphore] = None
         # time.monotonic() until which every request waits after a 429.
         self._cooldown_until: float = 0.0
-        self._last_success: float = time.monotonic()
+        # First 429 since the last success, and the latest one (None = not limited).
+        self._rate_limited_since: Optional[float] = None
+        self._last_rate_limit: float = 0.0
         self._last_call_content_filtered: bool = False
         self._last_call_quota_exceeded: bool = False
         self._last_call_error: Optional[str] = None
@@ -773,26 +775,37 @@ class AsyncBaseAITranslator(BaseTranslator):
             self._REASONING_MODEL_RE.match(str(getattr(self, "_model", "") or ""))
         )
 
-    def _learn_sampling_rejection(self, exc: Exception) -> bool:
+    def _learn_sampling_rejection(self, exc: Exception, sent: Dict[str, Any]) -> bool:
         """After a 400, adapt temperature/limit fields to what the server said.
 
-        Returns True when something changed and the request is worth repeating.
+        ``sent`` holds the fields of the refused request. Requests run in
+        parallel, so another one may have learned the same thing meanwhile: the
+        answer is compared with what was sent, not with the current settings.
+        Returns True when the request is worth repeating.
         """
         text = str(exc).lower()
-        if "reasoning_effort" in text and self._reasoning_effort() is not None:
+        if "reasoning_effort" in text and "reasoning_effort" in sent:
+            if self._reasoning_effort() != sent["reasoning_effort"]:
+                return True
             self._reasoning_rung += 1
             self.logger.warning(
                 f"[{self.__class__.__name__}] Model refuses reasoning_effort (400). "
                 f"Trying {self._reasoning_effort() or 'no reasoning setting'}."
             )
             return True
-        if "temperature" in text and not self._omits_temperature():
+        if "temperature" in text and "temperature" in sent:
+            if self._omits_temperature():
+                return True
             self._temperature_rejected = True
             self.logger.warning(
                 f"[{self.__class__.__name__}] Model refuses a custom temperature (400). Retrying without it."
             )
             return True
-        if "max_completion_tokens" in text and self._token_limit_param() == "max_tokens":
+        if "max_completion_tokens" in text and "max_tokens" in sent:
+            if self._token_limit_param() == "max_completion_tokens":
+                return True
+            if self._token_param_override is not None:
+                return False  # the server refused both names
             self._token_param_override = "max_completion_tokens"
             self.logger.warning(
                 f"[{self.__class__.__name__}] Server wants max_completion_tokens (400). Retrying with it."
@@ -801,8 +814,12 @@ class AsyncBaseAITranslator(BaseTranslator):
         if (
             "max_completion_tokens" in text
             and "unsupported" in text
-            and self._token_limit_param() == "max_completion_tokens"
+            and "max_completion_tokens" in sent
         ):
+            if self._token_limit_param() == "max_tokens":
+                return True
+            if self._token_param_override is not None:
+                return False  # the server refused both names
             self._token_param_override = "max_tokens"
             self.logger.warning(
                 f"[{self.__class__.__name__}] Server wants max_tokens (400). Retrying with it."
@@ -1101,6 +1118,17 @@ class AsyncBaseAITranslator(BaseTranslator):
             message = default.format(**values)
         self.emit_log("warning", message)
 
+    def _note_rate_limit(self) -> float:
+        """Record a 429; returns for how many seconds nothing has succeeded since the first."""
+        now = time.monotonic()
+        # An old 429 says nothing after a pause (file preparation, an idle editor);
+        # a pause the provider itself asked for does not count as one.
+        idle = now - max(self._last_rate_limit, self._cooldown_until)
+        if self._rate_limited_since is None or idle > RATE_LIMIT_GIVE_UP_SECONDS:
+            self._rate_limited_since = now
+        self._last_rate_limit = now
+        return now - self._rate_limited_since
+
     async def _wait_for_cooldown(self) -> None:
         while True:
             remaining = self._cooldown_until - time.monotonic()
@@ -1115,25 +1143,29 @@ class AsyncBaseAITranslator(BaseTranslator):
         use_json_schema: bool = False,
         top_p: Optional[float] = None,
         extra_body: Optional[Dict[str, Any]] = None,
+        skip_provider_fields: bool = False,
     ) -> Optional[str]:
         """Makes a single API call with retry + jitter backoff. Returns response text or None.
 
         system_prompt=None omits the system message entirely (required by
         translation-specialized models such as Tencent Hy-MT that are trained
         without a system prompt). top_p/extra_body are only forwarded when set.
+        skip_provider_fields repeats a request the server refused without them.
         """
         client = self._get_client()
         retries = self._get_retry_count()
         self._set_call_outcome()
 
         for attempt in range(retries + 1):
+            kwargs: Dict[str, Any] = {}
+            provider_fields: Dict[str, Any] = {}
             try:
                 messages: List[Dict[str, str]] = []
                 if system_prompt:
                     messages.append({"role": "system", "content": system_prompt})
                 messages.append({"role": "user", "content": user_content})
 
-                kwargs: Dict[str, Any] = {
+                kwargs = {
                     "model": self._model,
                     "messages": messages,
                     self._token_limit_param(): self._get_max_tokens(),
@@ -1145,9 +1177,9 @@ class AsyncBaseAITranslator(BaseTranslator):
                     kwargs["reasoning_effort"] = effort
                 if top_p is not None:
                     kwargs["top_p"] = top_p
-                body: Dict[str, Any] = {}
-                if not self._provider_body_rejected:
-                    body.update(self._provider_extra_body() or {})
+                if not (skip_provider_fields or self._provider_body_rejected):
+                    provider_fields = self._provider_extra_body() or {}
+                body: Dict[str, Any] = dict(provider_fields)
                 if extra_body is not None:
                     body.update(extra_body)
                 if body:
@@ -1175,7 +1207,7 @@ class AsyncBaseAITranslator(BaseTranslator):
                 content = response.choices[0].message.content or None
                 if content:
                     self.logger.debug(f"[{self.__class__.__name__}] Raw Response (truncated): {content[:300]}")
-                    self._last_success = time.monotonic()
+                    self._rate_limited_since = None
                     cut_off = finish_reason == "length"
                     if cut_off:
                         self.logger.warning(
@@ -1190,23 +1222,24 @@ class AsyncBaseAITranslator(BaseTranslator):
             except Exception as exc:
                 if (
                     _OPENAI_AVAILABLE and isinstance(exc, APIStatusError) and exc.status_code == 400
-                    and self._learn_sampling_rejection(exc)
+                    and self._learn_sampling_rejection(exc, kwargs)
                 ):
                     return await self._call_api(
                         system_prompt, user_content,
                         use_json_schema=use_json_schema,
                         top_p=top_p,
                         extra_body=extra_body,
+                        skip_provider_fields=skip_provider_fields,
                     )
                 if _OPENAI_AVAILABLE and isinstance(exc, APIStatusError) and exc.status_code == 400:
                     # Layered compatibility fallback for local servers
                     # (LM Studio / Ollama / llama.cpp variants):
                     # 1) extra_body fields (top_k, repetition_penalty) may be
                     #    rejected by servers that validate unknown keys.
-                    if extra_body is None and not self._provider_body_rejected and self._provider_extra_body():
-                        # The provider's own fields (e.g. DeepSeek "thinking") are
-                        # refused: remember it and retry without them.
-                        self._provider_body_rejected = True
+                    if extra_body is None and provider_fields:
+                        # The provider's own fields (e.g. DeepSeek "thinking") may be
+                        # what was refused. Every parallel request that carried them
+                        # repeats itself; they are dropped for good once one succeeds.
                         self.logger.warning(
                             f"[{self.__class__.__name__}] Server rejected the provider request fields (400). "
                             "Retrying without them."
@@ -1216,10 +1249,10 @@ class AsyncBaseAITranslator(BaseTranslator):
                             use_json_schema=use_json_schema,
                             top_p=top_p,
                             extra_body=None,
+                            skip_provider_fields=True,
                         )
-                        if retried is None:
-                            # Failed without the fields too: they were not the cause.
-                            self._provider_body_rejected = False
+                        if retried is not None:
+                            self._provider_body_rejected = True
                         return retried
                     if extra_body is not None:
                         self.logger.warning(
@@ -1231,6 +1264,7 @@ class AsyncBaseAITranslator(BaseTranslator):
                             use_json_schema=use_json_schema,
                             top_p=top_p,
                             extra_body=None,
+                            skip_provider_fields=skip_provider_fields,
                         )
                     # 2) Then drop JSON Schema constraints (existing behaviour).
                     if use_json_schema:
@@ -1242,6 +1276,7 @@ class AsyncBaseAITranslator(BaseTranslator):
                             system_prompt, user_content,
                             use_json_schema=False,
                             top_p=top_p,
+                            skip_provider_fields=skip_provider_fields,
                         )
 
                 if _OPENAI_AVAILABLE and isinstance(exc, APIStatusError):
@@ -1304,10 +1339,12 @@ class AsyncBaseAITranslator(BaseTranslator):
                     self._set_call_outcome(quota_exceeded=out_of_credit, error=err_text)
                     return None
 
+                limited_for = self._note_rate_limit() if is_quota else 0.0
+
                 if attempt >= retries:
                     give_up = False
                     if is_quota:
-                        give_up = time.monotonic() - self._last_success >= RATE_LIMIT_GIVE_UP_SECONDS
+                        give_up = limited_for >= RATE_LIMIT_GIVE_UP_SECONDS
                         self.logger.warning(f"[{self.__class__.__name__}] Rate limited after {retries} retries.")
                     else:
                         self.logger.warning(f"[{self.__class__.__name__}] API error after {retries} retries: {exc}")
@@ -2530,7 +2567,9 @@ class GeminiTranslator(BaseTranslator):
                     timeout=self._timeout,
                 )
             except Exception as exc:
-                if self._thinking_rejected or "think" not in str(exc).lower():
+                # Judge by what this request carried: a parallel one may have
+                # learned the refusal while it was running.
+                if getattr(config, "thinking_config", None) is None or "think" not in str(exc).lower():
                     raise
                 # The model refuses the thinking setting we picked for it:
                 # remember it and ask again without one.
