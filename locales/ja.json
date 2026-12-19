@@ -468,7 +468,6 @@
     "log_tl_normalized": "{count}個の.rpyファイルをUTF-8-SIGに正規化しました",
     "log_tl_started": "🚀 TLフォルダ翻訳プロセスを開始しました...",
     "log_translation_files_creating": "翻訳ファイルを作成中：{lang}",
-    "log_unrpa_not_installed": "unrpaライブラリがインストールされていません。「pip install unrpa」を実行してください",
     "log_update_available": "アップデートがあります：{version}",
     "log_update_check_failed": "アップデートの確認に失敗しました：{error}",
     "log_welcome": "ようこそ！翻訳したいゲームを選択してください。",
@@ -570,6 +569,8 @@
     "pipeline_no_game_scripts": "ゲームフォルダーにゲームのスクリプト（.rpy/.rpyc）が見つからないため、翻訳対象がありません。.rpa アーカイブを使うゲームなら、展開できたか確認してください。",
     "activate_language_title": "翻訳した言語でゲームを起動",
     "activate_language_desc": "起動時にゲームを翻訳先の言語へ切り替える小さなファイルを game/ に追加します。tl/ のファイルだけが必要な場合（翻訳を自分で配布し、言語をプレイヤーに選ばせる場合など）はオフにしてください。",
+    "delete_rpa_title": ".rpaアーカイブを展開後に削除",
+    "delete_rpa_desc": "game/ への展開が完了した各アーカイブを削除します（ディスク容量を節約。ゲームは展開されたファイルを使用します）。バックアップとしてすべてのアーカイブをそのまま残す場合はオフにしてください。",
     "tool_lang_activate_title": "言語の有効化",
     "tool_lang_activate_desc": "Ren'Py は tl/ フォルダーの言語を自動では一覧表示しません。下で翻訳を選ぶとゲームがその言語で起動します。元の言語に戻すには有効化を解除してください。",
     "tool_lang_no_tl": "game/tl に翻訳フォルダーがありません。先にゲームを翻訳してください。",
@@ -660,7 +661,6 @@
         "diagnostic_written": "診断レポート書込完了：{path}",
         "source_files_made_translatable": "{count}ソースファイルを翻訳可能化",
         "log_rpa_failed_rpyc_continue": "RPA抽出失敗、RPYCファイルあり。RPYCリーダーで続行...",
-        "log_unrpa_not_installed": "unrpaライブラリ未インストール。「pip install unrpa」を実行",
         "log_rpa_extracting": "RPAアーカイブ抽出中：{path}",
         "log_rpa_not_found_or_extracted": "RPAファイルなし、または既に抽出済み",
         "log_rpyc_continue": "RPYCファイル利用可能、続行...",
@@ -1612,5 +1612,10 @@
     "editor_retry_selected": "行を再翻訳",
     "editor_missing_empty": "この行には保存済みの翻訳がありません。",
     "editor_missing_source": "保存されたテキストは原文と同じです。",
-    "editor_runtime_no_match": "現在の翻訳ファイルに完全に一致する行はありません。"
+    "editor_runtime_no_match": "現在の翻訳ファイルに完全に一致する行はありません。",
+    "dash_lines_count": "{done} / {total} 行",
+    "dash_step_prepare": "準備",
+    "dash_step_translate": "翻訳",
+    "dash_step_save": "保存",
+    "eta_under_minute": "残り1分未満"
 }

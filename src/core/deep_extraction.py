@@ -62,6 +62,26 @@ class DeepExtractionConfig:
             return defaults
 
 
+_TEXT_TAG_RE = re.compile(r'\{[^{}]*\}')
+_SENTENCE_END_RE = re.compile(r'[.!?…。！？]["\'”’)\]*~]*$')
+
+
+def is_sentence_value(value: str | None) -> bool:
+    """True for a define/default value that is a written sentence.
+
+    Such a value is shown to the player ("[line_1]", a diary page) and is taken
+    even when deep extraction is off. Names, titles and identifiers are not:
+    translating those would rename people and places.
+    """
+    text = _TEXT_TAG_RE.sub('', value or '').strip()
+    if '://' in text or re.search(r'\.[A-Za-z0-9]{2,4}$', text):
+        return False
+    words = [w for w in text.split() if any(c.isalpha() for c in w)]
+    if len(words) >= 6:
+        return True
+    return len(words) >= 2 and bool(_SENTENCE_END_RE.search(text))
+
+
 class DeepVariableAnalyzer:
     """Heuristics for determining whether a variable/key likely contains
     translatable text or technical data (paths, IDs, flags).

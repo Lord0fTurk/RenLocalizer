@@ -68,6 +68,7 @@ class SettingsBackend:
             "rpyc_reader": [],
             "deep_scan": [],
             "activate_language_on_launch": [],
+            "delete_rpa_after_extract": [],
             "translate_character_names": [],
             "selected_engine": [],
             # OpenAI
@@ -243,6 +244,13 @@ class SettingsBackend:
     def set_activate_language_on_launch(self, val: bool) -> None:
         self.config.translation_settings.activate_language_on_launch = bool(val)
         self._emit("activate_language_on_launch")
+
+    def get_delete_rpa_after_extract(self) -> bool:
+        return bool(getattr(self.config.app_settings, "delete_rpa_after_extract", True))
+
+    def set_delete_rpa_after_extract(self, val: bool) -> None:
+        self.config.app_settings.delete_rpa_after_extract = bool(val)
+        self._emit("delete_rpa_after_extract")
 
     def get_translate_character_names(self) -> bool:
         return bool(getattr(self.config.translation_settings, "translate_character_names", False))
@@ -827,6 +835,7 @@ class SettingsBackend:
         trans_char_names = getattr(
             self.config.translation_settings, "translate_character_names", False
         )
+        delete_rpa = getattr(self.config.app_settings, "delete_rpa_after_extract", True)
         ai_profile = getattr(
             self.config.translation_settings, "ai_model_profile", "auto"
         )
@@ -919,6 +928,7 @@ class SettingsBackend:
             # Engine & AI
             self.config.translation_settings.selected_engine = selected_engine_str
             self.config.translation_settings.activate_language_on_launch = activate_lang
+            self.config.app_settings.delete_rpa_after_extract = delete_rpa
             self.config.translation_settings.translate_character_names = trans_char_names
             self.config.translation_settings.ai_model_profile = ai_profile
             self.config.translation_settings.ai_batch_format = ai_bformat

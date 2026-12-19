@@ -47,6 +47,7 @@ from src.core.deep_extraction import (
     DeepExtractionConfig,
     FStringReconstructor,
     confidence_band,
+    is_sentence_value,
     resolve_minimum_extraction_confidence,
     score_extraction_confidence,
     _shared_analyzer as _deep_var_analyzer,
@@ -1850,6 +1851,23 @@ class ASTTextExtractor:
         except RecursionError:
             pass # Stop processing this branch deeply to prevent crash
 
+    def _extract_sentence_value(self, node: Any) -> None:
+        """`default line_1 = "A whole sentence."`: taken whatever the deep
+        extraction switch says, like the .rpy parser does. The AST walk below
+        cannot see it: a lone string literal parses as a module docstring."""
+        code = getattr(node, 'code', None)
+        source = getattr(code, 'source', code)
+        if not isinstance(source, str) or _deep_var_analyzer.is_likely_translatable(
+            getattr(node, 'varname', '')
+        ) is False:
+            return
+        try:
+            value = ast.literal_eval(source.strip())
+        except (ValueError, SyntaxError, MemoryError, RecursionError):
+            return
+        if isinstance(value, str) and is_sentence_value(value):
+            self._add_text(value, getattr(node, 'linenumber', 0), 'define_text', context='define')
+
     def _extract_from_code_obj(self, code_obj: Any, line_number: int, var_name: str = "") -> None:
         """Extract strings from a code-like object using AST parsing and fallback to Regex.
         
@@ -2328,6 +2346,7 @@ class ASTTextExtractor:
         
         # Define statement - check for translatable strings
         elif isinstance(node, FakeDefine):
+            self._extract_sentence_value(node)
             if self._is_deep_feature_enabled('deep_extraction_bare_defines'):
                 code = getattr(node, 'code', None)
                 if code:
@@ -2337,6 +2356,7 @@ class ASTTextExtractor:
 
         # Default statement - check for translatable strings
         elif isinstance(node, FakeDefault):
+            self._extract_sentence_value(node)
             if self._is_deep_feature_enabled('deep_extraction_bare_defaults'):
                 code = getattr(node, 'code', None)
                 if code:

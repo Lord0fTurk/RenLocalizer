@@ -470,7 +470,6 @@
   "log_tl_normalized": ".rpy 파일 {count}개를 UTF-8-SIG로 통일했습니다.",
   "log_tl_started": "🚀 TL 폴더 번역을 시작했습니다...",
   "log_translation_files_creating": "번역 파일을 만들고 있습니다: {lang}",
-  "log_unrpa_not_installed": "unrpa 라이브러리가 설치되어 있지 않습니다. 'pip install unrpa'를 실행합니다.",
   "log_update_available": "업데이트 사용 가능: {version}",
   "log_update_check_failed": "업데이트를 확인하지 못했습니다: {error}",
   "log_welcome": "환영합니다! 번역할 게임을 선택합니다.",
@@ -572,6 +571,8 @@
   "pipeline_no_game_scripts": "게임 폴더에서 스크립트(.rpy/.rpyc)를 찾지 못해 번역할 내용이 없습니다. .rpa 파일을 사용하는 게임이라면 압축을 풀 수 있는지 확인합니다.",
   "activate_language_title": "번역된 언어로 게임 시작",
   "activate_language_desc": "게임을 시작할 때 대상 언어로 전환하는 작은 파일을 game/에 추가합니다. 번역을 직접 배포하고 플레이어가 언어를 선택하게 하는 등 tl/ 파일만 필요한 경우에는 이 옵션을 끕니다.",
+  "delete_rpa_title": ".rpa 아카이브를 추출 후 삭제",
+  "delete_rpa_desc": "파일을 game/에 추출한 각 아카이브를 삭제합니다(디스크 공간 절약, 게임은 추출된 파일을 사용). 모든 아카이브를 백업으로 그대로 두려면 끄세요.",
   "tool_lang_activate_title": "게임 언어 활성화",
   "tool_lang_activate_desc": "Ren'Py는 tl/ 폴더의 언어를 자동으로 표시하지 않습니다. 아래에서 번역을 선택하면 게임을 해당 언어로 시작합니다. 원본 언어로 돌아가려면 활성화를 해제합니다.",
   "tool_lang_no_tl": "game/tl에서 번역 폴더를 찾지 못했습니다. 먼저 게임을 번역합니다.",
@@ -666,7 +667,6 @@
     "diagnostic_written": "진단 보고서를 저장했습니다: {path}",
     "source_files_made_translatable": "원본 파일 {count}개를 번역할 수 있도록 준비했습니다",
     "log_rpa_failed_rpyc_continue": "RPA 압축을 풀지 못했지만 RPYC 파일을 찾았습니다. RPYC 판독기로 계속 진행합니다...",
-    "log_unrpa_not_installed": "unrpa 라이브러리가 설치되어 있지 않습니다. 'pip install unrpa'를 실행합니다.",
     "log_rpa_extracting": "RPA 압축을 풀고 있습니다: {path}",
     "log_rpa_not_found_or_extracted": "RPA 파일이 없거나 이미 압축을 풀었습니다.",
     "log_rpyc_continue": "RPYC 파일을 찾았으므로 계속 진행합니다...",
@@ -1612,5 +1612,10 @@
     "editor_retry_selected": "이 줄 다시 번역",
     "editor_missing_empty": "이 줄에 저장된 번역이 없습니다.",
     "editor_missing_source": "저장된 텍스트가 원문과 같습니다.",
-    "editor_runtime_no_match": "현재 번역 파일에 이 텍스트와 정확히 일치하는 줄이 없습니다."
+    "editor_runtime_no_match": "현재 번역 파일에 이 텍스트와 정확히 일치하는 줄이 없습니다.",
+    "dash_lines_count": "{done} / {total}줄",
+    "dash_step_prepare": "준비",
+    "dash_step_translate": "번역",
+    "dash_step_save": "저장",
+    "eta_under_minute": "1분 미만 남음"
 }

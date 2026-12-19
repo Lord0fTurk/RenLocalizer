@@ -445,7 +445,6 @@
     "log_tl_normalized": "已将 {count} 个 .rpy 文件标准化为 UTF-8-SIG。",
     "log_tl_started": "🚀 TL 文件夹翻译流程已启动...",
     "log_translation_files_creating": "创建翻译文件：{lang}",
-    "log_unrpa_not_installed": "unrpa 库未安装。请运行“pip install unrpa”。",
     "log_update_available": "可用更新：{version}",
     "log_update_check_failed": "更新检查失败：{error}",
     "log_welcome": "欢迎！请选择您要翻译的游戏。",
@@ -547,6 +546,8 @@
     "pipeline_no_game_scripts": "游戏文件夹中未找到游戏脚本（.rpy/.rpyc），没有可翻译的游戏内容。如果游戏使用 .rpa 归档，请确认已成功解压。",
     "activate_language_title": "以翻译后的语言启动游戏",
     "activate_language_desc": "在 game/ 中添加一个小文件，使游戏启动时切换到目标语言。如果只需要 tl/ 文件（例如自行发布翻译并让玩家选择语言），请关闭此项。",
+    "delete_rpa_title": "提取后删除 .rpa 压缩包",
+    "delete_rpa_desc": "将文件提取到 game/ 后删除对应压缩包（节省磁盘空间；游戏会使用提取出的文件）。关闭后所有压缩包将原样保留作为备份。",
     "tool_lang_activate_title": "语言激活",
     "tool_lang_activate_desc": "Ren'Py 不会自动列出 tl/ 文件夹中的语言。请在下方选择一种翻译，让游戏以该语言启动；或移除激活以恢复原始语言。",
     "tool_lang_no_tl": "game/tl 中没有翻译文件夹。请先翻译游戏。",
@@ -637,7 +638,6 @@
         "diagnostic_written": "已写入诊断报告：{path}",
         "source_files_made_translatable": "已将 {count} 个源文件转换为可翻译状态",
         "log_rpa_failed_rpyc_continue": "RPA 提取失败，但找到了 RPYC 文件。正在继续使用 RPYC 读取器...",
-        "log_unrpa_not_installed": "未安装 unrpa 库。请运行 'pip install unrpa'。",
         "log_rpa_extracting": "正在提取 RPA 档案：{path}",
         "log_rpa_not_found_or_extracted": "未找到 RPA 文件，或已提取过。",
         "log_rpyc_continue": "RPYC 文件可用，继续处理...",
@@ -1611,5 +1611,10 @@
     "editor_retry_selected": "重新翻译此行",
     "editor_missing_empty": "此行没有已保存的翻译。",
     "editor_missing_source": "已保存的文本与原文相同。",
-    "editor_runtime_no_match": "当前翻译文件中没有完全匹配的行。"
+    "editor_runtime_no_match": "当前翻译文件中没有完全匹配的行。",
+    "dash_lines_count": "{done} / {total} 行",
+    "dash_step_prepare": "准备",
+    "dash_step_translate": "翻译",
+    "dash_step_save": "保存",
+    "eta_under_minute": "剩余不到 1 分钟"
 }

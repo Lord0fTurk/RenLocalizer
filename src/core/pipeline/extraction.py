@@ -32,10 +32,6 @@ def run_extraction(project_path: str, config, log_emit, log_error) -> bool:
         from pathlib import Path as _Path
 
         adapter = UnrpaAdapter()
-        if not adapter.is_available():
-            log_emit("error", config.get_log_text('log_unrpa_not_installed'))
-            return False
-
         project_path_obj = _Path(project_path)
         game_dir = project_path_obj / "game"
 
@@ -48,7 +44,8 @@ def run_extraction(project_path: str, config, log_emit, log_error) -> bool:
         log_emit("info", config.get_log_text('log_rpa_extracting', path=game_dir))
 
         try:
-            success = adapter.extract_game(game_dir)
+            delete_archives = bool(getattr(config.app_settings, 'delete_rpa_after_extract', True))
+            success = adapter.extract_game(game_dir, delete_archives=delete_archives)
             if success:
                 log_emit("info", config.get_log_text('unren_completed'))
                 return True

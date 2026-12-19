@@ -33,6 +33,7 @@ from src.core.deep_extraction import (
     FStringReconstructor,
     MultiLineStructureParser,
     confidence_band,
+    is_sentence_value,
     resolve_minimum_extraction_confidence,
     score_extraction_confidence,
     _shared_analyzer as _module_deep_var_analyzer,
@@ -1621,43 +1622,47 @@ class RenPyParser:
             # --- V2.7.1: Secondary Pass for Bare Define Strings ---
             # Captures: define quest_title = "The Dark Forest"
             # Uses DeepVariableAnalyzer to filter non-translatable var names
-            if self._is_deep_feature_enabled('deep_extraction_bare_defines'):
-                bare_def_match = self.bare_define_string_re.match(raw_line)
-                if bare_def_match:
-                    var_name = bare_def_match.group('var_name')
-                    if self._deep_var_analyzer.is_likely_translatable(var_name):
-                        self._process_secondary_extraction(
-                            match=bare_def_match,
-                            text_type=TextType.DEFINE_TEXT,
-                            raw_line=raw_line,
-                            idx=idx,
-                            lines=lines,
-                            stripped_line=stripped_line,
-                            current_path=current_path,
-                            seen_texts=seen_texts,
-                            entries=entries,
-                            file_path=file_path
-                        )
+            bare_def_match = self.bare_define_string_re.match(raw_line)
+            if bare_def_match and (
+                self._is_deep_feature_enabled('deep_extraction_bare_defines')
+                or is_sentence_value(bare_def_match.group('quote').strip('"\'`'))
+            ):
+                var_name = bare_def_match.group('var_name')
+                if self._deep_var_analyzer.is_likely_translatable(var_name):
+                    self._process_secondary_extraction(
+                        match=bare_def_match,
+                        text_type=TextType.DEFINE_TEXT,
+                        raw_line=raw_line,
+                        idx=idx,
+                        lines=lines,
+                        stripped_line=stripped_line,
+                        current_path=current_path,
+                        seen_texts=seen_texts,
+                        entries=entries,
+                        file_path=file_path
+                    )
 
             # --- V2.7.1: Secondary Pass for Bare Default Strings ---
             # Captures: default player_title = "Recruit"
-            if self._is_deep_feature_enabled('deep_extraction_bare_defaults'):
-                bare_default_match = self.bare_default_string_re.match(raw_line)
-                if bare_default_match:
-                    var_name = bare_default_match.group('var_name')
-                    if self._deep_var_analyzer.is_likely_translatable(var_name):
-                        self._process_secondary_extraction(
-                            match=bare_default_match,
-                            text_type=TextType.DEFINE_TEXT,
-                            raw_line=raw_line,
-                            idx=idx,
-                            lines=lines,
-                            stripped_line=stripped_line,
-                            current_path=current_path,
-                            seen_texts=seen_texts,
-                            entries=entries,
-                            file_path=file_path
-                        )
+            bare_default_match = self.bare_default_string_re.match(raw_line)
+            if bare_default_match and (
+                self._is_deep_feature_enabled('deep_extraction_bare_defaults')
+                or is_sentence_value(bare_default_match.group('quote').strip('"\'`'))
+            ):
+                var_name = bare_default_match.group('var_name')
+                if self._deep_var_analyzer.is_likely_translatable(var_name):
+                    self._process_secondary_extraction(
+                        match=bare_default_match,
+                        text_type=TextType.DEFINE_TEXT,
+                        raw_line=raw_line,
+                        idx=idx,
+                        lines=lines,
+                        stripped_line=stripped_line,
+                        current_path=current_path,
+                        seen_texts=seen_texts,
+                        entries=entries,
+                        file_path=file_path
+                    )
 
             # --- v2.7.2: Secondary Pass for generic Python Method/Function calls ---
             # Using DeepExtractionConfig.TIER1_TEXT_CALLS to filter meaningful calls

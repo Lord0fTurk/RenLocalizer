@@ -582,6 +582,19 @@ Item {
 
                 Rectangle { Layout.fillWidth: true; height: 1; color: Theme.cardBorder }
 
+                // .rpa arşivleri çıkarıldıktan sonra silinsin mi
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 10
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Label { text: appBackend.uiTrigger, appBackend.getTextWithDefault("delete_rpa_title", "Delete .rpa archives after extraction"); color: Theme.txt; font.bold: true; font.pixelSize: 13 }
+                        Label { text: appBackend.uiTrigger, appBackend.getTextWithDefault("delete_rpa_desc", "Removes each archive once its files are extracted to game/ (saves disk space; the game uses the extracted files). Turn off to keep every archive untouched as a backup."); color: Theme.txt2; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                    }
+                    RlSwitch { checked: appBackend.deleteRpaAfterExtract; onToggled: appBackend.deleteRpaAfterExtract = checked }
+                }
+
+                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.cardBorder }
+
                 // Karakter ve Konuşmacı İsimlerini Çevir (Character("Name") toggle)
                 RowLayout {
                     Layout.fillWidth: true; spacing: 10

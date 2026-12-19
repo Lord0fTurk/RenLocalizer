@@ -156,6 +156,7 @@ class AppBackend(QObject):
     scanEngineCommonChanged = pyqtSignal()
     enableDeepScanChanged = pyqtSignal()
     activateLanguageOnLaunchChanged = pyqtSignal()
+    deleteRpaAfterExtractChanged = pyqtSignal()
     translateCharacterNamesChanged = pyqtSignal()
     enableDesktopNotificationsChanged = pyqtSignal()
     developerModeChanged = pyqtSignal()
@@ -302,6 +303,7 @@ class AppBackend(QObject):
         self.settings.on("scan_engine_common", lambda: self.scanEngineCommonChanged.emit())
         self.settings.on("deep_scan", lambda: self.enableDeepScanChanged.emit())
         self.settings.on("activate_language_on_launch", lambda: self.activateLanguageOnLaunchChanged.emit())
+        self.settings.on("delete_rpa_after_extract", lambda: self.deleteRpaAfterExtractChanged.emit())
         self.settings.on("translate_character_names", lambda: self.translateCharacterNamesChanged.emit())
         self.settings.on("selected_engine", lambda engine_str: self.selectedEngineChanged.emit(engine_str))
         self.settings.on("selected_engine", lambda _engine: self.openaiModelChanged.emit())
@@ -734,6 +736,14 @@ class AppBackend(QObject):
     @activateLanguageOnLaunch.setter
     def activateLanguageOnLaunch(self, val: bool) -> None:
         self.settings.set_activate_language_on_launch(val)
+
+    @pyqtProperty(bool, notify=deleteRpaAfterExtractChanged)
+    def deleteRpaAfterExtract(self) -> bool:
+        return self.settings.get_delete_rpa_after_extract()
+
+    @deleteRpaAfterExtract.setter
+    def deleteRpaAfterExtract(self, val: bool) -> None:
+        self.settings.set_delete_rpa_after_extract(val)
 
     @pyqtProperty(bool, notify=translateCharacterNamesChanged)
     def translateCharacterNames(self) -> bool:

@@ -511,6 +511,15 @@ def test_progress_bar_is_one_slice_per_stage_and_never_runs_back():
     assert "pageDashboard.progressBar.value = current / total" not in main
 
 
+def test_progress_line_holds_only_the_count_and_the_time_left():
+    """The source line used to share one label with them and pushed both out of view."""
+    root = Path(__file__).resolve().parent.parent
+    main = (root / "src" / "gui" / "qml" / "Main.qml").read_text(encoding="utf-8")
+    page = (root / "src" / "gui" / "qml" / "pages" / "DashboardPage.qml").read_text(encoding="utf-8")
+    assert "progressLabel.text" not in main + page
+    assert "progressLabel.done = current" in main and "progressLabel.timeLeft = timeLeftText(" in main
+
+
 def test_monospace_font_is_a_single_family_name():
     root = Path(__file__).resolve().parent.parent
     for path in (root / "src" / "gui" / "qml").rglob("*.qml"):

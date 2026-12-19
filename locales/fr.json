@@ -445,7 +445,6 @@
     "log_tl_normalized": "{count} TL files normalized to UTF-8",
     "log_tl_started": "🚀 Processus de traduction du dossier TL démarré...",
     "log_translation_files_creating": "Création de fichiers de traduction : {lang}",
-    "log_unrpa_not_installed": "La bibliothèque unrpa n'est pas installée. Veuillez exécuter 'pip install unrpa'.",
     "log_update_available": "Mise à jour disponible : {version}",
     "log_update_check_failed": "Échec de la vérification de la mise à jour : {error}",
     "log_welcome": "Bienvenue ! Veuillez choisir le jeu à traduire.",
@@ -547,6 +546,8 @@
     "pipeline_no_game_scripts": "Aucun script du jeu (.rpy/.rpyc) n'a été trouvé dans le dossier ; il n'y a rien à traduire. Si le jeu utilise des archives .rpa, vérifiez qu'elles ont pu être extraites.",
     "activate_language_title": "Lancer le jeu dans la langue traduite",
     "activate_language_desc": "Ajoute un petit fichier dans game/ qui bascule le jeu dans la langue cible au lancement. Désactivez-le si vous ne voulez que les fichiers tl/ (par ex. pour distribuer la traduction et laisser le joueur choisir la langue).",
+    "delete_rpa_title": "Supprimer les archives .rpa après extraction",
+    "delete_rpa_desc": "Supprime chaque archive une fois ses fichiers extraits dans game/ (économise de l'espace ; le jeu utilise les fichiers extraits). Désactivez pour conserver toutes les archives intactes comme sauvegarde.",
     "tool_lang_activate_title": "Activation de la langue",
     "tool_lang_activate_desc": "Ren'Py ne liste pas de lui-même les langues du dossier tl/. Choisissez une traduction ci-dessous pour que le jeu démarre dans cette langue, ou retirez l'activation pour revenir à la langue d'origine.",
     "tool_lang_no_tl": "Aucun dossier de traduction dans game/tl. Traduisez d'abord le jeu.",
@@ -635,7 +636,6 @@
         "diagnostic_written": "Rapport de diagnostic écrit : {path}",
         "source_files_made_translatable": "{count} fichiers source rendus traduisibles",
         "log_rpa_failed_rpyc_continue": "L'extraction RPA a échoué, mais des fichiers RPYC ont été trouvés. Poursuite avec le lecteur RPYC...",
-        "log_unrpa_not_installed": "La bibliothèque unrpa n'est pas installée. Veuillez exécuter 'pip install unrpa'.",
         "log_rpa_extracting": "Extraction des archives RPA : {path}",
         "log_rpa_not_found_or_extracted": "Fichier RPA introuvable ou déjà extrait.",
         "log_rpyc_continue": "Fichiers RPYC disponibles, poursuite du processus...",
@@ -1611,5 +1611,10 @@
     "editor_retry_selected": "Retraduire la ligne",
     "editor_missing_empty": "Cette ligne n'a aucune traduction enregistrée.",
     "editor_missing_source": "Le texte enregistré est identique à l'original.",
-    "editor_runtime_no_match": "Aucune ligne identique n'existe dans les fichiers de traduction actuels."
+    "editor_runtime_no_match": "Aucune ligne identique n'existe dans les fichiers de traduction actuels.",
+    "dash_lines_count": "{done} / {total} lignes",
+    "dash_step_prepare": "Préparer",
+    "dash_step_translate": "Traduire",
+    "dash_step_save": "Enregistrer",
+    "eta_under_minute": "moins d'une minute restante"
 }

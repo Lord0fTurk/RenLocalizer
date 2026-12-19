@@ -470,7 +470,6 @@
     "log_tl_normalized": "Normalized {count} .rpy files to UTF-8-SIG.",
     "log_tl_started": "🚀 TL Folder translation process started...",
     "log_translation_files_creating": "Creating translation files: {lang}",
-    "log_unrpa_not_installed": "unrpa library is not installed. Please run 'pip install unrpa'.",
     "log_update_available": "Update available: {version}",
     "log_update_check_failed": "Update check failed: {error}",
     "log_welcome": "Welcome! Please select the game you want to translate.",
@@ -572,6 +571,8 @@
     "pipeline_no_game_scripts": "No game scripts (.rpy/.rpyc) were found in the game folder, so there is nothing of the game to translate. If the game uses .rpa archives, check that they could be extracted.",
     "activate_language_title": "Start the game in the translated language",
     "activate_language_desc": "Adds a small file to game/ that switches the game to the target language at launch. Turn off if you only want the tl/ files (e.g. to ship the translation yourself and let players choose the language).",
+    "delete_rpa_title": "Delete .rpa archives after extraction",
+    "delete_rpa_desc": "Removes each archive once its files are extracted to game/ (saves disk space; the game uses the extracted files). Turn off to keep every archive untouched as a backup.",
     "tool_lang_activate_title": "Language Activation",
     "tool_lang_activate_desc": "Ren'Py does not list the languages in the tl/ folder by itself. Pick a translation below to make the game start in that language, or remove the activation to return to the original language.",
     "tool_lang_no_tl": "No translation folders found in game/tl. Translate the game first.",
@@ -666,7 +667,6 @@
         "diagnostic_written": "Diagnostic report written: {path}",
         "source_files_made_translatable": "{count} source files made translatable",
         "log_rpa_failed_rpyc_continue": "RPA extraction failed, but RPYC files found. Continuing with RPYC Reader...",
-        "log_unrpa_not_installed": "unrpa library is not installed. Please run 'pip install unrpa'.",
         "log_rpa_extracting": "Extracting RPA archives: {path}",
         "log_rpa_not_found_or_extracted": "RPA file not found or already extracted.",
         "log_rpyc_continue": "RPYC files available, continuing...",
@@ -1612,5 +1612,10 @@
     "editor_retry_selected": "Retranslate line",
     "editor_missing_empty": "This line has no saved translation.",
     "editor_missing_source": "The saved text matches the original.",
-    "editor_runtime_no_match": "No exact line exists in the current translation files."
+    "editor_runtime_no_match": "No exact line exists in the current translation files.",
+    "dash_lines_count": "{done} / {total} lines",
+    "dash_step_prepare": "Prepare",
+    "dash_step_translate": "Translate",
+    "dash_step_save": "Save",
+    "eta_under_minute": "less than a minute left"
 }

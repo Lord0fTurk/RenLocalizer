@@ -175,12 +175,10 @@ init -999 python:
             with open(json_path, "r", encoding="utf-8") as _rl_f:
                 data = _rl_f.read()
             parsed = _rl_json.loads(data)
-            if isinstance(parsed, dict) and "translations" in parsed:
-                _rl_translations = parsed["translations"]
-            elif isinstance(parsed, dict):
-                _rl_translations = parsed
-            else:
-                _rl_translations = {{}}
+            # Not isinstance(x, dict): `dict` is RevertableDict in Ren'Py's store.
+            if not hasattr(parsed, "items"):
+                parsed = {{}}
+            _rl_translations = parsed.get("translations", parsed)
             _rl_loaded = True
             _rl_loaded_language = _rl_get_active_language()
             _rl_mru_cache.clear()
@@ -886,12 +884,41 @@ init -999 python:
 
         return None
     
+    # "- " + task.Description: Ren'Py looks up the joined text, finds nothing and
+    # fills in the variables, so the list item reaches replace_text as
+    # "- Meet Ann at noon" while the table holds "Meet [friend] at noon".
+    _rl_bullet_templates = []         # (literal length, regex, variables, translation)
+    _rl_variable_re = _rl_re.compile(r"\[[^\[\]]+\]")
+
+    def _rl_make_bullet_template(source, target):
+        variables = _rl_variable_re.findall(source)
+        literals = _rl_variable_re.split(source)
+        if not variables or "[[" in source or len(set(variables)) != len(variables):
+            return None
+        if set(variables) != set(_rl_variable_re.findall(target)):
+            return None
+        size = len([c for c in "".join(literals) if c.isalpha()])
+        if size < 8:
+            return None
+        pattern = "(.+?)".join([_rl_re.escape(part) for part in literals])
+        return (size, _rl_re.compile("^" + pattern + "$"), variables, target)
+
+    def _rl_match_bullet_template(text):
+        for _size, _regex, _variables, _target in _rl_bullet_templates:
+            _m = _regex.match(text)
+            if _m:
+                _values = {{}}
+                for _i, _name in enumerate(_variables):
+                    _values[_name] = _m.group(_i + 1)
+                return _rl_variable_re.sub(lambda _v: _values[_v.group(0)], _target)
+        return None
+
     def _rl_load_translations():
         """Load strings.json with full template extraction and indexing."""
         global _rl_translations, _rl_translations_ci, _rl_translations_norm
         global _rl_phrase_variants, _rl_phrase_index, _rl_loaded, _rl_loaded_language
         global _rl_template_map, _rl_template_prefix_index, _rl_template_suffix_index, _rl_template_general
-        global _rl_mru_cache, _rl_alias_cache, _rl_miss_set
+        global _rl_mru_cache, _rl_alias_cache, _rl_miss_set, _rl_bullet_templates
         
         json_path = _rl_find_strings_json()
         if not json_path:
@@ -914,12 +941,12 @@ init -999 python:
                 return False
             
             _parsed = _rl_json.loads(data)
-            if isinstance(_parsed, dict) and isinstance(_parsed.get("translations"), dict):
-                _rl_translations = _parsed["translations"]
-            elif isinstance(_parsed, dict):
-                _rl_translations = _parsed
-            else:
-                _rl_translations = {{}}
+            # Never isinstance(x, dict): in Ren'Py's store `dict` is RevertableDict,
+            # and json returns plain dicts, so the test is always False.
+            if not hasattr(_parsed, "items"):
+                _parsed = {{}}
+            _inner_map = _parsed.get("translations")
+            _rl_translations = _inner_map if hasattr(_inner_map, "items") else _parsed
             
             # Clear caches and build fresh (v4.2.0: graceful, not .clear())
             _rl_translations_ci = {{}}
@@ -930,6 +957,7 @@ init -999 python:
             _rl_template_prefix_index = {{}}
             _rl_template_suffix_index = {{}}
             _rl_template_general = []
+            _rl_bullet_templates = []
             _rl_mru_cache = {{}}  # ← v2.8.4: Dict-based MRU clear
             _rl_miss_set = set()  # ← v2.8.4+: Clear confirmed-miss set on reload
             _rl_alias_cache = {{}}  # ← v4.2.0: Clear alias cache
@@ -952,6 +980,11 @@ init -999 python:
                         norm_k = _rl_normalize_lookup_text(clean_k)
                         if norm_k and norm_k not in _rl_translations_norm:
                             _rl_translations_norm[norm_k] = clean_v
+
+                    if "[" in clean_k:
+                        _tmpl = _rl_make_bullet_template(clean_k, clean_v)
+                        if _tmpl is not None:
+                            _rl_bullet_templates.append(_tmpl)
                     
                     # NOTE: Phrase/template index building removed (v2.8.4+).
                     # These were built but never consulted in the hot path after
@@ -959,6 +992,9 @@ init -999 python:
                     # _rl_replace_text. Building them for 50K entries costs
                     # significant startup time (regex findall × entry count).
             
+            # Most literal text first: the most specific template wins.
+            _rl_bullet_templates.sort(key=lambda _t: -_t[0])
+
             _rl_loaded = True
             _rl_loaded_language = _rl_get_active_language()
             _rl_apply_runtime_language_direction(_rl_loaded_language)
@@ -1126,6 +1162,8 @@ init -999 python:
                             _ci_inner = _rl_translations_ci.get(_inner.strip().lower())
                             if _ci_inner is not None:
                                 _inner_tr = _rl_apply_case(_inner.strip(), _ci_inner)
+                        if _inner_tr is None and _inner:
+                            _inner_tr = _rl_match_bullet_template(_inner.strip())
                         if _inner_tr is not None:
                             leading = text[:len(text) - len(text.lstrip())]
                             trailing = text[len(text.rstrip()):]

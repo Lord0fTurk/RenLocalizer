@@ -8,6 +8,9 @@ render_with_liquid: false
 
 - **The default target language now follows your operating system** (English when the system language is not supported) instead of Turkish. Saved settings are not touched. The glossary capitalises replacements by the target language's own rules (Turkish and Azerbaijani `i/İ`, `ı/I`).
 - **Thinking is turned off for every AI engine by default**, which shortens the run and lowers the cost. OpenAI reasoning models start at the lowest effort they accept, local models (Ollama, LM Studio, llama.cpp) are asked not to think, and Gemini uses the lowest setting each model family allows. A model that refuses the setting is asked again without it, also when several requests are running at once.
+- **Fixed: texts such as quest and task lists stayed in the original language in game.** The runtime hook loaded zero translations on every Ren'Py version (2.9.2 is affected too), so in Hybrid and Standard mode only the texts Ren'Py translates by itself were shown translated. **Translate the game once more to replace the hook file;** finished lines come from the cache.
+- Fixed: list items that contain a variable (`- Enroll my [group] ...`) are now translated in game.
+- Fixed: whole sentences kept in a variable (`default line_1 = "..."`, diary pages) were not extracted. Names and short titles in variables are still left alone.
 - **Hybrid is the recommended output mode;** the "Recommended" badge moved from Native TLID to Hybrid.
 - **In-game translation works on Ren'Py 7 again:** the runtime hook no longer uses Python 3 only calls, so it loads on Ren'Py 7 (Python 2.7) and Ren'Py 8.
 - Fixed: a cached line shown in game could come back untranslated (an error in the translation cache lookup of the runtime hook), and numbers such as `1.2` were turned into `1. 2`.
@@ -25,6 +28,10 @@ render_with_liquid: false
 - **Rate limits are no longer silent:** when a provider answers 429, all requests pause together and the log says which model is limited and for how long.
 - **New AI prompts:** one shared prompt for OpenAI-compatible engines, local models and Gemini. It describes the placeholders that are actually sent, no longer shows Turkish example sentences for every target language, and gives guidance on tone, names and formal/informal address. Hy-MT models keep their model-card templates.
 - The default OpenRouter model is now `deepseek/deepseek-v4.1-flash-1017` (was `google/gemini-2.5-flash`).
+- **Archive extraction now follows Ren'Py:** a file that already sits in `game/` (a loose patch next to the archive) is never overwritten, because Ren'Py reads loose files before archives. Archives are extracted into `game/` even when they sit in a sub-folder, and when two archives hold the same file the one that sorts last by name wins, as in the game.
+- **New setting "Delete .rpa archives after extraction"** (Settings, General & Output; CLI `--no-delete-rpa`). On by default as before; turn it off to keep every archive untouched as a backup.
+- Archives written by older or other tools open again: Python 2 style names with non-ASCII letters, protocol-2 archives with a prefix, and the short-lived ALT-1.0 header. An archive with no files is no longer reported as a failure.
+- A header that points outside the file or at an index larger than 64 MB is refused at once instead of reading gigabytes into memory; large files are copied in chunks.
 - **A temporary rate limit no longer ends the run:** it is treated as "out of quota" only when nothing has succeeded for 5 minutes after the first refusal. A truly empty account (HTTP 402 / `insufficient_quota`) still stops at once.
 - **A wrong OpenRouter key is caught before the run starts.**
 - **AI translator warnings and errors are now written to the log file.**
@@ -41,6 +48,10 @@ render_with_liquid: false
 - **Engine errors, such as a rejected API key, now open a warning box**, and the message names the engine you selected.
 - Fixed: long lines in the log panel on the Translate page were cut off; they now wrap. Long text also fits in the warning box.
 - The engine list now shows just "OpenRouter".
+- **Clearer progress while translating:** the line count and the time left have their own places and are no longer cut off, and the run panel shows which stage is running (prepare, translate, save).
+- Fixed: the app could freeze while choosing a game folder with many files.
+- Fixed: the glossary file could be damaged when saving was interrupted.
+- Fixed: six texts on the Editor and Developer pages were shown in English in German, Spanish, Persian, French, Japanese, Russian and Chinese.
 
 #### [2.9.2] - 2026-11-29
 

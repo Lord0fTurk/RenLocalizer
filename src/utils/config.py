@@ -580,6 +580,9 @@ class AppSettings:
     output_format: str = "old_new"
     # UnRen integration (Auto RPA Extraction)
     unren_auto_download: bool = True
+    # Remove each .rpa once it is fully extracted (saves disk space). Off keeps
+    # the archives untouched; Ren'Py uses the extracted loose files either way.
+    delete_rpa_after_extract: bool = True
     # Path to Ren'Py SDK directory (for engine lint). Leave empty for auto-detection.
     renpy_sdk_path: str = ""
     # Desktop notifications for translation completion and error events

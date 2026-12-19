@@ -473,7 +473,6 @@
     "log_tl_normalized": "{count} .rpy dosyası UTF-8-SIG formatına normalize edildi.",
     "log_tl_started": "🚀 TL Klasörü çeviri işlemi başlatıldı...",
     "log_translation_files_creating": "Çeviri dosyaları oluşturuluyor: {lang}",
-    "log_unrpa_not_installed": "unrpa kütüphanesi yüklü değil. Lütfen 'pip install unrpa' çalıştırın.",
     "log_update_available": "Yeni güncelleme mevcut: {version}",
     "log_update_check_failed": "Güncelleme kontrolü başarısız: {error}",
     "log_welcome": "Hoş geldiniz! Lütfen çevirmek istediğiniz oyunu seçin.",
@@ -575,6 +574,8 @@
     "pipeline_no_game_scripts": "Oyun klasöründe oyuna ait script (.rpy/.rpyc) bulunamadı, çevrilecek oyun metni yok. Oyun .rpa arşivi kullanıyorsa arşivlerin açılabildiğini kontrol edin.",
     "activate_language_title": "Oyunu çevrilen dilde başlat",
     "activate_language_desc": "game/ klasörüne, oyunu açılışta hedef dile geçiren küçük bir dosya ekler. Yalnızca tl/ dosyalarını istiyorsanız kapatın (ör. çeviriyi kendiniz dağıtıp dili oyuncuya seçtirecekseniz).",
+    "delete_rpa_title": "Çıkarmadan sonra .rpa arşivlerini sil",
+    "delete_rpa_desc": "Dosyaları game/ klasörüne çıkarılan her arşivi siler (disk alanı kazandırır; oyun çıkarılan dosyaları kullanır). Arşivleri yedek olarak olduğu gibi bırakmak için kapatın.",
     "tool_lang_activate_title": "Dil Etkinleştirme",
     "tool_lang_activate_desc": "Ren'Py, tl/ klasöründeki dilleri kendiliğinden listelemez. Oyunun o dilde açılması için aşağıdan bir çeviri seçin ya da orijinal dile dönmek için etkinleştirmeyi kaldırın.",
     "tool_lang_no_tl": "game/tl içinde çeviri klasörü bulunamadı. Önce oyunu çevirin.",
@@ -662,7 +663,6 @@
         "diagnostic_written": "Tanılama raporu yazıldı: {path}",
         "source_files_made_translatable": "{count} kaynak dosya çevrilebilir hale getirildi",
         "log_rpa_failed_rpyc_continue": "RPA çıkarma başarısız oldu, ancak RPYC dosyaları bulundu. RPYC Reader ile devam ediliyor...",
-        "log_unrpa_not_installed": "unrpa kütüphanesi yüklü değil. Lütfen 'pip install unrpa' çalıştırın.",
         "log_rpa_extracting": "RPA arşivleri çıkarılıyor: {path}",
         "log_rpa_not_found_or_extracted": "RPA dosyası bulunamadı veya zaten çıkarılmış.",
         "log_rpyc_continue": "RPYC dosyaları mevcut, devam ediliyor...",
@@ -1612,5 +1612,10 @@
     "editor_retry_selected": "Satırı yeniden çevir",
     "editor_missing_empty": "Bu satırın kayıtlı bir çevirisi yok.",
     "editor_missing_source": "Kayıtlı metin kaynakla aynı.",
-    "editor_runtime_no_match": "Mevcut çeviri dosyalarında bu metinle birebir eşleşen bir satır yok."
+    "editor_runtime_no_match": "Mevcut çeviri dosyalarında bu metinle birebir eşleşen bir satır yok.",
+    "dash_lines_count": "{done} / {total} satır",
+    "dash_step_prepare": "Hazırlık",
+    "dash_step_translate": "Çeviri",
+    "dash_step_save": "Kayıt",
+    "eta_under_minute": "1 dakikadan az kaldı"
 }

@@ -55,7 +55,19 @@ Item {
 
     // Main.qml writes the run's progress here; the panel and the dock both read it.
     QtObject { id: progressBar; property real value: 0.0 }
-    QtObject { id: progressLabel; property string text: "" }
+    QtObject {
+        id: progressLabel
+        property int done: 0
+        property int total: 0
+        property string timeLeft: ""
+        readonly property string count: total > 0
+            ? (appBackend.uiTrigger, appBackend.getTextWithDefault("dash_lines_count", "{done} / {total} lines")
+                .replace("{done}", done).replace("{total}", total))
+            : ""
+    }
+    // 0 preparing (checks, archives, reading the scripts), 1 translating, 2 saving
+    readonly property int runStep: currentStage === "translating" ? 1
+        : (currentStage === "saving" || currentStage === "completed" ? 2 : 0)
 
     // The line being translated (speaker, original, translation), once per batch.
     property string liveSpeaker: ""
@@ -176,7 +188,33 @@ Item {
         }
     }
 
-    // Status line + progress, shared by the panel and the dock.
+    // One stage of the run: done (check), current (bold), or still to come (dim).
+    component RunStep: RowLayout {
+        id: step
+        property int index: 0
+        property string label: ""
+        readonly property bool passed: pageDashboard.runStep > index
+        readonly property bool current: pageDashboard.runStep === index
+        spacing: 6
+        Item {
+            implicitWidth: 12; implicitHeight: 12
+            Icon { anchors.centerIn: parent; visible: step.passed; glyph: Icons.circleCheck; size: 14; color: Theme.txt2 }
+            Rectangle {
+                anchors.centerIn: parent; visible: !step.passed
+                width: 8; height: 8; radius: 4
+                color: step.current ? Theme.accent : "transparent"
+                border.width: 1; border.color: step.current ? Theme.accent : Theme.txtDim
+            }
+        }
+        Label {
+            text: step.label
+            font.pixelSize: 12; font.weight: step.current ? Font.DemiBold : Font.Normal
+            color: step.current ? Theme.txt : (step.passed ? Theme.txt2 : Theme.txtDim)
+        }
+    }
+    component StepLink: Rectangle { Layout.fillWidth: true; Layout.minimumWidth: 8; implicitHeight: 1; color: Theme.cardBorder }
+
+    // Status line, progress and stages of the run panel.
     component RunStatus: ColumnLayout {
         spacing: 0
         RowLayout {
@@ -196,18 +234,36 @@ Item {
         Rectangle {
             visible: isTranslating
             Layout.topMargin: 12; Layout.fillWidth: true
-            implicitHeight: 4; radius: 2; color: Theme.cardBorder
+            implicitHeight: 6; radius: 3; color: Theme.cardBorder
             Rectangle {
                 width: parent.width * Math.max(0, Math.min(1, progressBar.value))
-                height: parent.height; radius: 2; color: Theme.accent
+                height: parent.height; radius: 3; color: Theme.accent
                 Behavior on width { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
             }
         }
-        Label {
-            visible: isTranslating && text.length > 0
-            Layout.topMargin: 8; Layout.fillWidth: true
-            text: progressLabel.text
-            color: Theme.txt2; font.pixelSize: 12; elide: Text.ElideRight
+        RowLayout {
+            visible: isTranslating && progressLabel.total > 0
+            Layout.topMargin: 10; Layout.fillWidth: true
+            spacing: 12
+            Label {
+                Layout.fillWidth: true; elide: Text.ElideRight
+                text: progressLabel.count
+                color: Theme.txt; font.pixelSize: 13
+            }
+            Label {
+                text: progressLabel.timeLeft
+                color: Theme.txt2; font.pixelSize: 12
+            }
+        }
+        RowLayout {
+            visible: isTranslating
+            Layout.topMargin: 18; Layout.fillWidth: true
+            spacing: 8
+            RunStep { index: 0; label: appBackend.uiTrigger, appBackend.getTextWithDefault("dash_step_prepare", "Prepare") }
+            StepLink {}
+            RunStep { index: 1; label: appBackend.uiTrigger, appBackend.getTextWithDefault("dash_step_translate", "Translate") }
+            StepLink {}
+            RunStep { index: 2; label: appBackend.uiTrigger, appBackend.getTextWithDefault("dash_step_save", "Save") }
         }
     }
 
@@ -1520,7 +1576,8 @@ Item {
                             Layout.fillWidth: true; elide: Text.ElideRight
                             color: Theme.txt2; font.pixelSize: 12
                             text: appBackend.uiTrigger, isTranslating
-                                ? (Math.round(progressBar.value * 100) + "%   " + progressLabel.text)
+                                ? [Math.round(progressBar.value * 100) + "%", progressLabel.count, progressLabel.timeLeft]
+                                    .filter(function(part) { return part.length > 0 }).join("  ·  ")
                                 : (pageDashboard.finished
                                     ? appBackend.getTextWithDefault("dash_done", "Translated {done} of {total} lines").replace("{done}", translatedLines).replace("{total}", totalLines)
                                     : (pageDashboard.canResume

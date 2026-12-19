@@ -480,6 +480,8 @@ def run_translate_command(args) -> int:
     # command-line flags override them. These were hard-coded off before, so
     # .rpa archives were never extracted (issue #20) and .rpyc never read.
     auto_unren = _flag_or(args, 'extract_rpa', getattr(config.app_settings, 'unren_auto_download', True))
+    config.app_settings.delete_rpa_after_extract = _flag_or(
+        args, 'delete_rpa', getattr(config.app_settings, 'delete_rpa_after_extract', True))
     include_rpyc = _flag_or(args, 'rpyc', getattr(ts, 'enable_rpyc_reader', True))
     ts.scan_engine_common = _flag_or(args, 'engine_common', getattr(ts, 'scan_engine_common', False))
     include_deep_scan = bool(getattr(args, 'deep_scan', False)) or bool(getattr(ts, 'enable_deep_scan', False))
@@ -799,6 +801,9 @@ def _add_translate_options(p: argparse.ArgumentParser, suppress: bool) -> None:
                    help="Retranslate all lines from scratch (backs up existing tl/<lang> and bypasses cache/TM)")
     p.add_argument("--extract-rpa", action=argparse.BooleanOptionalAction, default=d(None),
                    help="Extract .rpa archives first (default: the app setting, normally on)")
+    p.add_argument("--delete-rpa", action=argparse.BooleanOptionalAction, default=d(None),
+                   help="Delete each .rpa after it is extracted (default: the app setting, normally on; "
+                        "--no-delete-rpa keeps the archives)")
     p.add_argument("--rpyc", action=argparse.BooleanOptionalAction, default=d(None),
                    help="Read compiled .rpyc scripts (default: the app setting)")
     p.add_argument("--engine-common", action=argparse.BooleanOptionalAction, default=d(None),
@@ -873,7 +878,7 @@ def main() -> int:
                 source_lang=config['source_lang'], engine=config['engine'],
                 verbose=config.get('verbose', False), deep_scan=config.get('deep_scan', False),
                 config=None, lt_url='', lt_key='', command='translate',
-                tl=config.get('tl', False), extract_rpa=None, rpyc=None, language_init=None,
+                tl=config.get('tl', False), extract_rpa=None, delete_rpa=None, rpyc=None, language_init=None,
                 api_key=None, model=None, base_url=None,
             )
             return run_translate_command(ns)

@@ -235,19 +235,204 @@ def test_native_game_extraction_only_removes_fully_extracted_archives(tmp_path, 
         assert not archive.exists()
 
 
+def _place(dest: Path, files: dict) -> Path:
+    """Build an RPA-3.0 archive at ``dest`` (name and folder of the caller's choosing)."""
+    scratch = dest.parent / "_scratch"
+    scratch.mkdir(parents=True, exist_ok=True)
+    built = _build_rpa3(scratch, files)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    built.replace(dest)
+    return dest
+
+
+def _raw_archive(path: Path, header_fmt: bytes, index_bytes: bytes, body: bytes, key: int = 0) -> Path:
+    """RPA archive from a hand-made index pickle; header_fmt gets (offset, key)."""
+    header_len = len(header_fmt % (0, key))
+    offset = header_len + len(body)
+    path.write_bytes((header_fmt % (offset, key)) + body + zlib.compress(index_bytes))
+    return path
+
+
+class TestLooseFilesWin:
+    """Ren'Py reads the loose file before the archive, so extraction must keep it."""
+
+    def test_existing_file_is_not_overwritten(self, tmp_path):
+        rpa = _place(tmp_path / "game" / "scripts.rpa", {"script.rpyc": b"OLD", "other.rpy": b"x"})
+        (tmp_path / "game" / "script.rpyc").write_bytes(b"PATCHED")
+
+        parser = RPAParser()
+        assert parser.extract_archive(rpa, tmp_path / "game") is True
+
+        assert (tmp_path / "game" / "script.rpyc").read_bytes() == b"PATCHED"
+        assert (tmp_path / "game" / "other.rpy").read_bytes() == b"x"
+        assert (parser.last_result.extracted, parser.last_result.skipped_existing) == (1, 1)
+
+    def test_overwrite_can_be_requested(self, tmp_path):
+        rpa = _place(tmp_path / "game" / "a.rpa", {"script.rpyc": b"OLD"})
+        (tmp_path / "game" / "script.rpyc").write_bytes(b"PATCHED")
+        assert RPAParser().extract_archive(rpa, tmp_path / "game", overwrite=True) is True
+        assert (tmp_path / "game" / "script.rpyc").read_bytes() == b"OLD"
+
+    def test_a_folder_in_the_way_is_still_an_error(self, tmp_path):
+        rpa = _place(tmp_path / "game" / "a.rpa", {"asset.txt": b"x"})
+        (tmp_path / "game" / "asset.txt").mkdir()
+        assert RPAParser().extract_archive(rpa, tmp_path / "game") is False
+
+    def test_empty_archive_is_not_a_failure(self, tmp_path):
+        rpa = _place(tmp_path / "game" / "empty.rpa", {})
+        assert RPAParser().extract_archive(rpa, tmp_path / "game") is True
+
+
+class TestAdapterFollowsRenpy:
+    def test_sub_folder_archive_is_extracted_into_game_root(self, tmp_path):
+        from src.utils.unrpa_adapter import UnrpaAdapter
+
+        game = tmp_path / "game"
+        rpa = _place(game / "sub" / "patch.rpa", {"images/bg.png": b"PNG"})
+
+        assert UnrpaAdapter().extract_game(game) is True
+        assert (game / "images" / "bg.png").read_bytes() == b"PNG"
+        assert not (game / "sub" / "images").exists()
+        assert not rpa.exists()
+
+    def test_the_archive_sorting_last_wins_like_in_renpy(self, tmp_path):
+        from src.utils.unrpa_adapter import UnrpaAdapter
+
+        game = tmp_path / "game"
+        _place(game / "a_fix.rpa", {"script.rpyc": b"FROM_A_FIX"})
+        _place(game / "scripts.rpa", {"script.rpyc": b"FROM_SCRIPTS"})
+
+        assert UnrpaAdapter().extract_game(game) is True
+        assert (game / "script.rpyc").read_bytes() == b"FROM_SCRIPTS"
+
+    def test_loose_patch_survives_extraction(self, tmp_path):
+        from src.utils.unrpa_adapter import UnrpaAdapter
+
+        game = tmp_path / "game"
+        game.mkdir()
+        (game / "script.rpyc").write_bytes(b"PATCHED")
+        _place(game / "scripts.rpa", {"script.rpyc": b"OLD"})
+
+        assert UnrpaAdapter().extract_game(game) is True
+        assert (game / "script.rpyc").read_bytes() == b"PATCHED"
+
+    def test_archives_are_kept_when_deleting_is_off(self, tmp_path):
+        from src.utils.unrpa_adapter import UnrpaAdapter
+
+        game = tmp_path / "game"
+        rpa = _place(game / "scripts.rpa", {"script.rpy": b"x"})
+        original = rpa.read_bytes()
+
+        assert UnrpaAdapter().extract_game(game, delete_archives=False) is True
+        assert (game / "script.rpy").read_bytes() == b"x"
+        assert rpa.read_bytes() == original
+
+
+class TestFormats:
+    def test_alt_1_0_header(self, tmp_path):
+        """ALT-1.0: 'ALT-1.0 <key ^ 0xDABE8DF0> <offset>'."""
+        key = 0x1234ABCD
+        content = b"alt data"
+        header_len = len(b"ALT-1.0 " + b"0" * 8 + b" " + b"0" * 16 + b"\n")
+        index = {"alt.rpy": [(header_len ^ key, len(content) ^ key, b"")]}
+        offset = header_len + len(content)
+        header = b"ALT-1.0 %08x %016x\n" % (key ^ 0xDABE8DF0, offset)
+        assert len(header) == header_len
+        rpa = tmp_path / "alt.rpa"
+        rpa.write_bytes(header + content + zlib.compress(pickle.dumps(index)))
+
+        assert RPAParser().extract_archive(rpa, tmp_path / "out") is True
+        assert (tmp_path / "out" / "alt.rpy").read_bytes() == content
+
+    def test_python2_index_with_non_ascii_name(self, tmp_path):
+        """A Python 2 'str' name holding UTF-8 bytes made the whole archive unreadable."""
+        import struct
+
+        name = "çeviri.rpy".encode("utf-8")
+        content = b"merhaba"
+        header_fmt = b"RPA-3.0 %016x %08x\n"
+        header_len = len(header_fmt % (0, 0))
+        entry = (b"(" + b"J" + struct.pack("<i", header_len) + b"J" + struct.pack("<i", len(content))
+                 + b"U\x00" + b"t")
+        index = (b"\x80\x02}(" + b"T" + struct.pack("<i", len(name)) + name
+                 + b"](" + entry + b"eu.")
+        rpa = _raw_archive(tmp_path / "py2.rpa", header_fmt, index, content)
+
+        assert RPAParser().extract_archive(rpa, tmp_path / "out") is True
+        assert (tmp_path / "out" / "çeviri.rpy").read_bytes() == content
+
+    def test_protocol_2_pickle_with_a_bytes_prefix(self, tmp_path):
+        """Python 3 writes bytes into protocol-2 pickles through _codecs.encode."""
+        header_fmt = b"RPA-3.0 %016x %08x\n"
+        header_len = len(header_fmt % (0, 0))
+        body = b"-rest"
+        index = pickle.dumps({"p.rpy": [(header_len, len(body) + 5, b"head-")]}, protocol=2)
+        assert b"_codecs" in index
+        rpa = _raw_archive(tmp_path / "p.rpa", header_fmt, index, body)
+
+        assert RPAParser().extract_archive(rpa, tmp_path / "out") is True
+        assert (tmp_path / "out" / "p.rpy").read_bytes() == b"head--rest"
+
+    def test_other_codecs_calls_stay_blocked(self):
+        import codecs
+
+        class Reduce:
+            def __reduce__(self):
+                return (codecs.encode, ("a", "hex_codec"))
+
+        payload = pickle.dumps(Reduce(), protocol=2)
+        assert b"_codecs" in payload
+        with pytest.raises(pickle.UnpicklingError, match="Unsupported _codecs.encode"):
+            _safe_loads_rpa_index(payload)
+
+    def test_header_pointing_outside_the_file_is_refused_cheaply(self, tmp_path):
+        rpa = tmp_path / "junk.rpa"
+        rpa.write_bytes(b"XYZ-1.0 ffffffffffffffff 00000000\n" + b"\0" * 1024)
+        assert RPAParser().extract_archive(rpa, tmp_path / "out") is False
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Requires Windows file sharing")
-def test_native_extraction_preserves_locked_destination_and_archive(tmp_path, monkeypatch):
+def test_native_extraction_leaves_a_locked_existing_file_alone(tmp_path):
     from src.utils.unrpa_adapter import UnrpaAdapter
 
     archive = _build_rpa3(tmp_path, {"script.rpy": b"dialogue", "asset.txt": b"new"})
-    original = archive.read_bytes()
     target = tmp_path / "asset.txt"
     target.write_bytes(b"existing")
 
     with target.open("rb"):
-        assert not UnrpaAdapter().extract_game(tmp_path)
+        assert UnrpaAdapter().extract_game(tmp_path) is True
 
     assert (tmp_path / "script.rpy").read_bytes() == b"dialogue"
     assert target.read_bytes() == b"existing"
-    assert archive.read_bytes() == original
+    assert not archive.exists()
     assert not list(tmp_path.glob("*.tmp"))
+
+
+@pytest.mark.parametrize("delete", [True, False])
+def test_pipeline_extraction_follows_the_delete_setting(tmp_path, delete):
+    from types import SimpleNamespace
+
+    from src.core.pipeline.extraction import run_extraction
+
+    game = tmp_path / "game"
+    rpa = _place(game / "scripts.rpa", {"script.rpy": b"x"})
+    config = SimpleNamespace(
+        app_settings=SimpleNamespace(delete_rpa_after_extract=delete),
+        get_log_text=lambda key, **kw: key,
+    )
+
+    assert run_extraction(str(tmp_path), config, lambda *a: None, lambda *a: None) is True
+    assert (game / "script.rpy").read_bytes() == b"x"
+    assert rpa.exists() is (not delete)
+
+
+def test_delete_rpa_setting_defaults_to_on_and_has_text_in_every_language():
+    import json
+
+    from src.utils.config import AppSettings
+
+    assert AppSettings().delete_rpa_after_extract is True
+    for path in sorted((Path(__file__).resolve().parent.parent / "locales").glob("*.json")):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        assert data.get("delete_rpa_title") and data.get("delete_rpa_desc"), path.name
+        assert "unrpa" not in json.dumps(data.get("pipeline_logs", data)).replace("unrpa_adapter", ""), path.name

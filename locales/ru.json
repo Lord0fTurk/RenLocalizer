@@ -445,7 +445,6 @@
     "log_tl_normalized": "Нормализовано {count} файлов.",
     "log_tl_started": "🚀 TL старт...",
     "log_translation_files_creating": "Создаю файлы: {lang}",
-    "log_unrpa_not_installed": "unrpa не установлена.",
     "log_update_available": "Update: {version}",
     "log_update_check_failed": "Проверка обновлений не удалась: {error}",
     "log_welcome": "Welcome! Select game.",
@@ -547,6 +546,8 @@
     "pipeline_no_game_scripts": "В папке игры не найдено скриптов (.rpy/.rpyc), переводить нечего. Если игра использует архивы .rpa, проверьте, удалось ли их распаковать.",
     "activate_language_title": "Запускать игру на языке перевода",
     "activate_language_desc": "Добавляет в game/ небольшой файл, который при запуске переключает игру на язык перевода. Отключите, если нужны только файлы tl/ (например, чтобы распространять перевод самостоятельно и дать игроку выбрать язык).",
+    "delete_rpa_title": "Удалять архивы .rpa после извлечения",
+    "delete_rpa_desc": "Удаляет каждый архив после извлечения его файлов в game/ (экономит место; игра использует извлечённые файлы). Отключите, чтобы оставить все архивы нетронутыми как резервную копию.",
     "tool_lang_activate_title": "Активация языка",
     "tool_lang_activate_desc": "Ren'Py сам не показывает языки из папки tl/. Выберите перевод ниже, чтобы игра запускалась на этом языке, или снимите активацию, чтобы вернуть исходный язык.",
     "tool_lang_no_tl": "В game/tl нет папок с переводами. Сначала переведите игру.",
@@ -637,7 +638,6 @@
         "diagnostic_written": "Диагностический отчет: {path}",
         "source_files_made_translatable": "Подготовлено файлов: {count}",
         "log_rpa_failed_rpyc_continue": "Сбой RPA, переход к RPYC Reader...",
-        "log_unrpa_not_installed": "unrpa не установлена.",
         "log_rpa_extracting": "Извлечение RPA: {path}",
         "log_rpa_not_found_or_extracted": "Не найдено или извлечено.",
         "log_rpyc_continue": "Файлы RPYC доступны, продолжаем...",
@@ -1612,5 +1612,10 @@
     "editor_retry_selected": "Перевести строку заново",
     "editor_missing_empty": "Для этой строки нет сохранённого перевода.",
     "editor_missing_source": "Сохранённый текст совпадает с оригиналом.",
-    "editor_runtime_no_match": "В текущих файлах перевода нет точно совпадающей строки."
+    "editor_runtime_no_match": "В текущих файлах перевода нет точно совпадающей строки.",
+    "dash_lines_count": "{done} / {total} строк",
+    "dash_step_prepare": "Подготовка",
+    "dash_step_translate": "Перевод",
+    "dash_step_save": "Сохранение",
+    "eta_under_minute": "осталось меньше минуты"
 }
