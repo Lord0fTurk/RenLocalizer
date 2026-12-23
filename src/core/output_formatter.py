@@ -10,6 +10,7 @@ import hashlib
 from typing import List, Dict, TYPE_CHECKING, Optional
 import re
 
+from src.core.constants import SPEAKER_CALL_PATTERN
 from src.core.formatter_rules import FORMATTER_RULES
 from src.core.text_filter import (  # noqa: F401  (re-exported: the parser and tests import them from here)
     LEGIT_SCRIPT_RANGES,
@@ -21,6 +22,14 @@ from src.core.text_filter import (  # noqa: F401  (re-exported: the parser and t
 
 if TYPE_CHECKING:
     pass
+
+_SPEAKER_CALL_RE = re.compile(SPEAKER_CALL_PATTERN)
+
+
+def is_speaker_call(who: Optional[str]) -> bool:
+    """True for a speaker written as a call, such as Character("???", kind=eve)."""
+    return bool(who) and _SPEAKER_CALL_RE.fullmatch(str(who).strip()) is not None
+
 
 def format_renpy_speaker(who: Optional[str]) -> str:
     """Format character/speaker name for Ren'Py script dialogue.
@@ -38,6 +47,8 @@ def format_renpy_speaker(who: Optional[str]) -> str:
         return ""
     if len(who_str) >= 2 and who_str[0] == who_str[-1] and who_str[0] in ('"', "'"):
         return who_str
+    if _SPEAKER_CALL_RE.fullmatch(who_str):
+        return who_str  # Character("???", kind=eve): an expression, not a name
     renpy_keywords = {
         'label', 'scene', 'show', 'hide', 'with', 'call', 'jump', 'return',
         'play', 'stop', 'queue', 'pause', 'pass', 'define', 'default', 'init',

@@ -127,6 +127,12 @@ def scan_source(source: str, first_line: int = 1) -> Iterator[Tuple[str, int, bo
         yield text, line, is_name
 
 
+def _is_word_pair(text: str) -> bool:
+    """"Dominant/Missionary": capitalised words, not a path."""
+    words = text.split('/')
+    return len(words) > 1 and all(w[:1].isupper() and w.replace('-', '').isalpha() for w in words)
+
+
 def worth_translating(text: str) -> bool:
     """False only where a translation cannot help (no letters, date formats,
     identifiers, paths). Everything else the author marked is translated."""
@@ -135,7 +141,9 @@ def worth_translating(text: str) -> bool:
         return False
     if len(_STRFTIME_RE.findall(text)) >= 2:
         return False
-    if _IDENTIFIER_RE.match(core) or _PATH_OR_URL_RE.match(core):
+    if _IDENTIFIER_RE.match(core):
+        return False
+    if _PATH_OR_URL_RE.match(core) and not _is_word_pair(core):
         return False
     return True
 

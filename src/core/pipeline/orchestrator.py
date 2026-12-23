@@ -60,7 +60,7 @@ from .extraction import (
     generate_all_strings_file, generate_native_tlid_content, merge_tl_content,
     reopen_stale_tl_entries, collect_coverage_warnings,
     audit_image_only_ui, audit_compiled_only_scripts, audit_dynamic_ui_runtime,
-    drop_shipped_duplicate_strings,
+    drop_shipped_duplicate_strings, shipped_tl_strings, free_tl_path,
 )
 from .translating import (
     record_translation_guard_event as _record_guard,
@@ -743,7 +743,9 @@ class TranslationPipeline:
         )
 
     def _run_extraction(self, project_path):
-        return run_extraction(project_path, self.config, self.log_message.emit, self._log_error)
+        title = self.config.get_ui_text("rpa_conflict_title", "Different files kept")
+        return run_extraction(project_path, self.config, self.log_message.emit, self._log_error,
+                              warn=lambda message: self.show_warning.emit(title, message))
 
     def _cleanup_legacy_mod_files(self, game_dir):
         return cleanup_legacy_mod_files(game_dir, self.log_message.emit, self.config)
@@ -1158,16 +1160,6 @@ class TranslationPipeline:
                         stage=PipelineStage.ERROR
                     )
 
-            tl_path_clean = os.path.join(game_dir, 'tl')
-            if os.path.exists(tl_path_clean):
-                for root, dirs, files in os.walk(tl_path_clean):
-                    if 'common' in root.replace('\\', '/').split('/'):
-                        for f in files:
-                            try:
-                                os.remove(os.path.join(root, f))
-                            except Exception as e:
-                                self.logger.warning(f"Failed to clean up common file {f}: {e}")
-
             has_rpy = has_game_script_files(game_dir, ('.rpy',))
             has_rpyc = has_game_script_files(game_dir, ('.rpyc',))
 
@@ -1472,7 +1464,7 @@ class TranslationPipeline:
                     "Deep scan progress", current, total, file_path, step=25),
             )
 
-            existing = {e.original_text for t in tl_files for e in t.entries}
+            existing = {e.original_text for t in tl_files for e in t.entries} | getattr(self, '_shipped_strings', set())
             missing = []
             for entries in scan_res.values():
                 for e in entries:
@@ -1531,7 +1523,7 @@ class TranslationPipeline:
                                 _tmp, include_rpy=True, include_rpyc=False, include_deep_scan=False,
                                 recursive=True, exclude_dirs=['tl', 'cache', '__pycache__'],
                             )
-                            _existing_uc = {e.original_text for t in tl_files for e in t.entries}
+                            _existing_uc = {e.original_text for t in tl_files for e in t.entries} | getattr(self, '_shipped_strings', set())
                             _missing_uc = []
                             for _uc_entries in _scan_uc.values():
                                 for _uc_e in _uc_entries:
@@ -1578,7 +1570,7 @@ class TranslationPipeline:
                         try:
                             _parser_uc = RenPyParser(self.config)
                             _scan_uc = _decomp_data
-                            _existing_uc = {e.original_text for t in tl_files for e in t.entries}
+                            _existing_uc = {e.original_text for t in tl_files for e in t.entries} | getattr(self, '_shipped_strings', set())
                             _missing_uc = []
                             for _uc_entries in _scan_uc.values():
                                 for _uc_e in _uc_entries:
@@ -1693,18 +1685,20 @@ class TranslationPipeline:
                 if before_len != after_len:
                     self.log_message.emit('debug', f'Removed {before_len - after_len} entries from initial game parse that belong to renpy/common to avoid duplicates')
 
-            # Scan renpy/common (opt-in, strictly filtered to player-facing _() strings)
+            # Scan renpy/common (strictly filtered to player-facing _() strings). The
+            # confirmation, save and date texts are always taken; the rest is opt-in.
             _ENGINE_COMMON_SKIP_STEMS = frozenset({
                 '00build', '00updater', '00director', '00console', '00gltest',
                 '00iap', '00web', '00sync', '00test', '00lint', '00compat',
                 '00library', '00defaults', '00gl2', '00icon',
             })
+            _ENGINE_COMMON_ALWAYS_STEMS = frozenset({'00gui', '00action_file'})
             renpy_dir = os.path.join(project_path, 'renpy')
             renpy_common = os.path.join(renpy_dir, 'common')
             scan_engine_common = bool(
                 getattr(self.config.translation_settings, 'scan_engine_common', False)
             )
-            if scan_engine_common and os.path.isdir(renpy_common):
+            if os.path.isdir(renpy_common):
                 self.log_message.emit("info", self.config.get_log_text('log_scanning_renpy_common', path=renpy_common))
                 from src.core.parser import RenPyParser
                 from src.utils.config import ConfigManager as LocalConfig
@@ -1713,8 +1707,13 @@ class TranslationPipeline:
                 temp_conf.translation_settings = copy.deepcopy(self.config.translation_settings)
                 temp_conf.translation_settings.translate_ui = True
                 temp_parser = RenPyParser(temp_conf)
+                def skipped(stem):
+                    if scan_engine_common:
+                        return stem in _ENGINE_COMMON_SKIP_STEMS
+                    return stem not in _ENGINE_COMMON_ALWAYS_STEMS
+
                 for file_path in sorted(Path(renpy_common).rglob("*.rpy")):
-                    if file_path.stem.lower() in _ENGINE_COMMON_SKIP_STEMS:
+                    if skipped(file_path.stem.lower()):
                         continue
                     try:
                         entries = temp_parser.extract_text_entries(file_path)
@@ -1732,7 +1731,7 @@ class TranslationPipeline:
                         from src.core.rpyc_reader import extract_texts_from_rpyc_directory
                         rpyc_results = extract_texts_from_rpyc_directory(renpy_common)
                         for file_path, entries in rpyc_results.items():
-                            if os.path.splitext(os.path.basename(str(file_path)))[0].lower() in _ENGINE_COMMON_SKIP_STEMS:
+                            if skipped(os.path.splitext(os.path.basename(str(file_path)))[0].lower()):
                                 continue
                             for entry in entries:
                                 if not (entry.get('marked') or entry.get('text_type') == 'renpy_func'):
@@ -1745,8 +1744,6 @@ class TranslationPipeline:
                                 source_texts.append(patched)
                     except Exception as exc:
                         self.log_message.emit("warning", self.config.get_log_text('log_engine_common_scan_failed', error=str(exc)))
-            elif os.path.isdir(renpy_common):
-                self.logger.debug("Skipping renpy/common scan (scan_engine_common disabled)")
 
             if use_deep:
                 self._deep_scan_completed_in_generating = True
@@ -1797,7 +1794,10 @@ class TranslationPipeline:
 
             self.log_message.emit("info", self.config.get_log_text('texts_found_creating', count=len(source_texts)))
 
-            existing_global_strings = set()
+            # Strings the game's own compiled translation covers: not sent to the
+            # engine and not written to strings.json (the hook would win over them).
+            self._shipped_strings = shipped_tl_strings(tl_dir)
+            existing_global_strings = set(self._shipped_strings)
             try:
                 lang_tl_path = os.path.join(game_dir, 'tl', renpy_lang)
                 if os.path.isdir(lang_tl_path):
@@ -1947,7 +1947,7 @@ class TranslationPipeline:
                     if not content:
                         continue
 
-                    full_path = os.path.normpath(os.path.join(tl_dir, rel_path))
+                    full_path = free_tl_path(os.path.normpath(os.path.join(tl_dir, rel_path)))
                     os.makedirs(os.path.dirname(full_path), exist_ok=True)
 
                     if os.path.exists(full_path):
@@ -2263,7 +2263,9 @@ class TranslationPipeline:
         _glossary_before_autoprotect = getattr(self.config, 'glossary', None)
         if getattr(self.config.translation_settings, 'auto_protect_character_names', True):
             existing_glossary = dict(self.config.glossary) if hasattr(self.config, 'glossary') and self.config.glossary else {}
-            existing_lower = {k.lower() for k in existing_glossary}
+            # A term without a translation protects nothing, so it must not
+            # keep the name from being protected here.
+            existing_lower = {k.lower() for k, v in existing_glossary.items() if (v or "").strip()}
             from src.core.glossary_manager import COMMON_ENGLISH_STOPWORDS
             candidates: set = set()
             for entry in entries:

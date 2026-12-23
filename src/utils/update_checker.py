@@ -38,6 +38,9 @@ class UpdateCheckResult:
     release_notes: str = ""
 
 
+_PRERELEASE_RE = re.compile(r"(?i)\d[-._]?(?:alpha|beta|rc|preview|pre|dev|a|b)[-._]?\d*$")
+
+
 def _parse_version(version: str) -> Tuple[int, ...]:
     parts = re.findall(r"\d+", version or "")
     if not parts:
@@ -118,16 +121,19 @@ def _fetch_latest_release(
     except Exception as exc:
         logging.getLogger(__name__).debug("Update check failed: %s", exc)
 
-    # Fallback: releases HTML page
-    response = requests.get(RELEASES_URL, timeout=timeout, headers=headers)
+    # Fallback: /releases/latest redirects to the newest stable release. The plain
+    # releases page lists pre-releases first.
+    response = requests.get(f"{RELEASES_URL}/latest", timeout=timeout, headers=headers)
     if response.status_code != 200:
         raise RuntimeError(f"HTTP {response.status_code}")
 
-    match = re.search(r"/releases/tag/([^\"<>\s]+)", response.text)
-    if not match:
+    tag_re = r"/releases/tag/([^\"'<>\s?#]+)"
+    tags = re.findall(tag_re, str(response.url)) or re.findall(tag_re, response.text)
+    tag = next((t for t in tags if not _PRERELEASE_RE.search(t)), None)
+    if not tag:
         raise RuntimeError("Latest release tag not found on releases page")
 
-    return match.group(1), RELEASES_URL, None, ""
+    return tag, RELEASES_URL, None, ""
 
 
 def check_for_updates(current_version: str, timeout: int = 10) -> UpdateCheckResult:

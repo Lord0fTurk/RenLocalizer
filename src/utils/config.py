@@ -401,7 +401,7 @@ class TranslationSettings:
         True  # Automatically skip renpy/, cache/, saves/, etc.
     )
     scan_rpym_files: bool = False  # Changed to False to save API usage/time       # Skip .rpym and .rpymc files by default (usually technical)
-    scan_engine_common: bool = False  # Opt-in strict scan of player-facing _() strings in renpy/common
+    scan_engine_common: bool = False  # Every player-facing _() string of renpy/common; off = only confirmations and save texts
     auto_generate_hook: bool = (
         True  # Automatically generate Runtime Hook after translation
     )

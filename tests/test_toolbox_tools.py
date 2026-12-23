@@ -123,6 +123,7 @@ def test_glossary_extractor_run(tmp_path):
     terms = extractor.extract_from_directory(str(tmp_path), min_occurrence=1)
     assert isinstance(terms, dict)
     assert "Eileen" in terms or "Lord Blackwood" in terms
+    assert terms["Lord Blackwood"] == ""  # the user translates it or uses "Fill Source"
 
 
 def test_glossary_extractor_latin1_fallback(tmp_path):

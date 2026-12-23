@@ -457,9 +457,9 @@ Item {
                 anchors.margins: 4
                 clip: true
                 model: editorBackend.rows
-                ScrollBar.vertical: ScrollBar {}
+                ScrollBar.vertical: RlScrollBar {}
                 delegate: Rectangle {
-                    width: rowList.width
+                    width: rowList.width - 12  // room for the scroll bar
                     height: 50
                     radius: 6
                     readonly property bool current: editorBackend.selected.id === modelData.id

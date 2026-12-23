@@ -275,7 +275,7 @@ def test_quoted_speaker_keeps_its_quotes_in_id_and_line(tmp_path):
     assert 'old "Thank You!"' not in content
 
 
-def test_narrated_menu_question_is_also_a_string(entries, tmp_path):
+def test_narrated_menu_question_is_a_string_not_a_say_block(entries, tmp_path):
     from src.core.pipeline.extraction import generate_native_tlid_content
 
     for e in entries:
@@ -290,6 +290,6 @@ def test_narrated_menu_question_is_also_a_string(entries, tmp_path):
     for e in more:
         e.setdefault("file_path", str(path))
     content = generate_native_tlid_content(entries + more, str(tmp_path / "game"), target_language="turkish")
-    assert '# "Keep going or stop?" nointeract' in content     # the say block
+    assert '"Keep going or stop?" nointeract' not in content  # Ren'Py has no say block here
     assert 'old "Keep going or stop?"' in content               # and the choice-screen caption
     assert 'old "What do you want?"' not in content             # a spoken question stays dialogue only

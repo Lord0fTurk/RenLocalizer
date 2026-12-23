@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 from src.core.constants import is_renlocalizer_generated_script
+from src.core.pipeline.extraction import has_author_translation
 from src.core.pipeline.saving import list_tl_languages
 from src.core.pipeline.validating import probe_directory_writable
 from src.utils.path_manager import unwrap_mac_app
@@ -107,7 +108,7 @@ def inspect_project(path: str, *, rpa_extraction: bool = True, rpyc_reader: bool
     info = {
         "ok": False, "path": path or "", "project_dir": "", "game_dir": "", "name": "", "game_version": "",
         "renpy_version": "", "rpy": 0, "rpyc": 0, "rpa": 0, "tl_languages": [], "launcher": "",
-        "tl_mode": False, "writable": True, "notices": [],
+        "tl_mode": False, "writable": True, "notices": [], "tl_author_languages": [],
     }
     if not path:
         return info
@@ -154,6 +155,9 @@ def inspect_project(path: str, *, rpa_extraction: bool = True, rpyc_reader: bool
         writable=probe_directory_writable(str(game_dir)),
     )
     info.update(_count_files(game_dir))
+    # Languages with a translation we did not write (the author's or a fan's).
+    info["tl_author_languages"] = [
+        lang for lang in info["tl_languages"] if has_author_translation(str(game_dir / "tl" / lang))]
 
     if not info["writable"]:
         notice("warn", "project_not_writable",

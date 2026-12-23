@@ -157,7 +157,7 @@ Item {
             clip: true
             model: logModel
             spacing: 4
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: RlScrollBar {}
 
             // Otomatik aşağı kaydırma
             onCountChanged: {
@@ -173,7 +173,7 @@ Item {
                 property bool isVisibleInFilter: matchesLevel && matchesSearch
 
                 visible: isVisibleInFilter
-                width: logConsoleListView.width
+                width: logConsoleListView.width - 12  // room for the scroll bar
                 height: isVisibleInFilter ? logRowLayout.implicitHeight + 4 : 0
 
                 RowLayout {

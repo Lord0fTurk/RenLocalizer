@@ -37,7 +37,7 @@ Item {
         clip: true
         contentWidth: availableWidth
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-        ScrollBar.vertical: ScrollBar {}
+        ScrollBar.vertical: RlScrollBar { view: viewToolbox }
 
 
         ColumnLayout {
@@ -362,7 +362,7 @@ Item {
                             ColumnLayout {
                                 spacing: 1; Layout.fillWidth: true
                                 Label { text: appBackend.uiTrigger, appBackend.getTextWithDefault("tool_unrpa_title", "Arşiv & AST Çözücü"); font.pixelSize: 16; font.bold: true; color: Theme.txt }
-                                Label { text: "Unrpa & AST Decompile Engine"; font.pixelSize: 11; color: Theme.txtDim }
+                                Label { text: "RPA & RPYC"; font.pixelSize: 11; color: Theme.txtDim }
                             }
                             Rectangle {
                                 visible: false   // decoration: the title already names the tool

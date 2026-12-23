@@ -163,3 +163,24 @@ def test_every_locale_has_every_english_key():
     for path in sorted(folder.glob("*.json")):
         missing = english - keys(json.loads(path.read_text(encoding="utf-8")))
         assert not missing, f"{path.name}: {sorted(missing)[:10]}"
+
+
+@pytest.mark.parametrize("message", ["response_format json_schema is not supported", "Bad request"])
+def test_a_refused_json_schema_keeps_thinking_off(message):
+    calls = []
+
+    async def create(**kwargs):
+        calls.append(kwargs)
+        if "response_format" in kwargs:
+            raise _bad_request(message)
+        return SimpleNamespace(choices=[SimpleNamespace(
+            finish_reason="stop", message=SimpleNamespace(content="ok"))])
+
+    translator = ai.LocalLLMTranslator(model="qwen3")
+    translator._client = SimpleNamespace(
+        chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+
+    assert asyncio.run(translator._call_api("sys", "hi", use_json_schema=True)) == "ok"
+    assert translator._provider_body_rejected is False
+    asyncio.run(translator._call_api("sys", "hi"))
+    assert calls[-1]["extra_body"]["reasoning_effort"] == "none"

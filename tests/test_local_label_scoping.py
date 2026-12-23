@@ -156,6 +156,35 @@ label chapter2:
 
 
 
+def test_local_label_after_call_from_resolves_against_the_global_label(tmp_path):
+    """A 'call ... from x' label names ids but is not a global label: a later
+    'label .sub' is scoped to the last real label (Ren'Py's global_label)."""
+    script = """
+label day21:
+    call end_of_scene from day21s01_end
+
+    label .s02:
+        "In local label s02"
+
+    call end_of_scene from day21s02_end
+
+    if _in_replay:
+        label .gallery:
+            "In gallery"
+
+    "After gallery"
+"""
+    f = tmp_path / "day21.rpy"
+    f.write_text(script, encoding="utf-8")
+    entries = RenPyParser().extract_text_entries(f)
+    paths = {e["text"]: e["context_path"] for e in entries}
+
+    assert paths["In local label s02"] == ["label:day21.s02"]
+    assert paths["In gallery"][-1] == "label:day21.gallery"
+    assert paths["After gallery"][-1] == "label:day21.gallery"
+
+
+
 def test_renpy_84_label_name_is_read_from_private_field():
     """Ren'Py 8.4+ pickles Label.name as "_name"; reading "" put every line of
     an .rpyc-only game under start_<hash> (verified on Den of the Defiant)."""

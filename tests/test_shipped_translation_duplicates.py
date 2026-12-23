@@ -31,7 +31,7 @@ HAND_WRITTEN = 'translate turkish strings:\n\n    old "Start"\n    new "Başla"\
 
 
 def test_shipped_strings_are_removed_from_our_files_only(tmp_path, monkeypatch):
-    monkeypatch.setattr(extraction, "shipped_tl_strings", lambda _dir: {'She said "hi".', "Start"})
+    monkeypatch.setattr(extraction, "shipped_translation", lambda _dir: ({'She said "hi".', "Start"}, set()))
     for name, text in (("own.rpy", OWN), ("all.rpy", ALL_SHIPPED), ("hand.rpy", HAND_WRITTEN)):
         (tmp_path / name).write_text(text, encoding="utf-8-sig")
 

@@ -7,6 +7,18 @@ import pytest
 from src.utils.updater import apply as apply_mod
 
 
+def block_restoring_probes(monkeypatch: pytest.MonkeyPatch) -> None:
+    real_replace = apply_mod.os.replace
+
+    def blocked(src: str, dst: str) -> None:
+        if Path(src).name.startswith(".lockprobe_"):
+            raise PermissionError("destination still locked")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(apply_mod.os, "replace", blocked)
+    monkeypatch.setattr(apply_mod, "_RENAME_RETRY_S", 0.0)
+
+
 def test_rollback_restores_stranded_probe_to_original_name(tmp_path: Path) -> None:
     # Given a timeout left the installed executable in the probe backup.
     install = tmp_path / "app"
@@ -33,10 +45,7 @@ def test_failed_probe_recovery_keeps_backup_for_retry(
     stranded = backup / ".lockprobe_RenLocalizer.exe"
     stranded.write_bytes(b"previous executable")
 
-    def blocked_move(src: str, dst: str) -> None:
-        raise PermissionError("destination still locked")
-
-    monkeypatch.setattr(apply_mod.shutil, "move", blocked_move)
+    block_restoring_probes(monkeypatch)
 
     # When rollback cannot restore it.
     restored = apply_mod.restore_from_backup(install, backup)
@@ -96,14 +105,11 @@ def test_failed_rollback_does_not_relaunch_incomplete_install(
     def fail_probe(*args: Path) -> None:
         raise TimeoutError("lock probe timed out")
 
-    def fail_move(src: str, dst: str) -> None:
-        raise PermissionError("restore still blocked")
-
     def record_relaunch(*args: Path) -> None:
         relaunched.append("launched")
 
     monkeypatch.setattr(apply_mod, "_wait_until_unlocked", fail_probe)
-    monkeypatch.setattr(apply_mod.shutil, "move", fail_move)
+    block_restoring_probes(monkeypatch)
     monkeypatch.setattr(apply_mod, "_relaunch_app", record_relaunch)
     monkeypatch.setattr(state_mod, "_DATA_DIR_OVERRIDE", tmp_path / "data")
 

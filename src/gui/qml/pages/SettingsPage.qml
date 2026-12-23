@@ -125,7 +125,7 @@ Item {
         clip: true
         contentWidth: availableWidth
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-        ScrollBar.vertical: ScrollBar {}
+        ScrollBar.vertical: RlScrollBar { view: viewSettings }
 
         transform: Translate { id: animTrSettings; y: 14 }
         opacity: 0.0
@@ -779,7 +779,7 @@ Item {
                         ColumnLayout {
                             Layout.fillWidth: true
                             Label { text: appBackend.uiTrigger, appBackend.getTextWithDefault("engine_common_title", "Translate Ren'Py engine UI (renpy/common)"); color: Theme.txt; font.bold: true; font.pixelSize: 13 }
-                            Label { text: appBackend.uiTrigger, appBackend.getTextWithDefault("engine_common_desc", "Off by default to skip ~1,200 engine strings. When enabled, scans only player-facing _() system prompts."); color: Theme.txt2; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                            Label { text: appBackend.uiTrigger, appBackend.getTextWithDefault("engine_common_desc", "Confirmation and save messages are always translated. Turn this on to add the rest of the engine's texts."); color: Theme.txt2; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                         }
                         RlSwitch { checked: appBackend.scanEngineCommon; onToggled: appBackend.scanEngineCommon = checked }
                     }

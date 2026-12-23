@@ -26,6 +26,10 @@ def _make_sample_project(tmp_path: Path) -> Path:
         '    _internal = "layout_debug_flag"\n',
         encoding="utf-8",
     )
+    # Confirmation texts every player meets: translated even with the option off
+    (common_dir / "00gui.rpy").write_text(
+        'init python:\n    gui.DELETE_SAVE = _("Are you sure you want to delete this save?")\n', encoding="utf-8"
+    )
     # SDK/dev files that should always be skipped even when scan_engine_common=True
     (common_dir / "00build.rpy").write_text(
         'init python:\n    _x = _("Build Distribution")\n', encoding="utf-8"
@@ -67,10 +71,10 @@ def _read_tl_text(proj: Path) -> str:
     )
 
 
-def test_renpy_common_skipped_by_default_and_strictly_filtered_when_enabled(tmp_path: Path):
+def test_renpy_common_reduced_by_default_and_strictly_filtered_when_enabled(tmp_path: Path):
     proj_off = _make_sample_project(tmp_path / "off")
 
-    # 1. Default (scan_engine_common=False): renpy/common is completely skipped.
+    # 1. Default (scan_engine_common=False): only the confirmation and save texts.
     cfg_off = ConfigManager(str(tmp_path / "cfg_off.json"))
     cfg_off.data_dir = str(tmp_path / "data_off")
     cfg_off.translation_settings.scan_engine_common = False
@@ -82,6 +86,7 @@ def test_renpy_common_skipped_by_default_and_strictly_filtered_when_enabled(tmp_
     assert pipe_off._run_translate_command(str(proj_off)) is True
     tl_text_off = _read_tl_text(proj_off)
     assert "Hello player." in tl_text_off
+    assert "Are you sure you want to delete this save?" in tl_text_off
     assert "Are you sure you want to quit?" not in tl_text_off
     assert "Build Distribution" not in tl_text_off
 

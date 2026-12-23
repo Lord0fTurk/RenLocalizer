@@ -132,7 +132,7 @@ def test_glossary_extractor_reads_only_the_game(tmp_path):
         '"Preferences" "Preferences" "Preferences"\n', encoding="utf-8")
 
     terms = GlossaryExtractor().extract_from_directory(str(game), min_occurrence=3)
-    assert terms.get("Rose") == "Rose", "names are protected as themselves"
+    assert terms.get("Rose") == "", "the user decides how a name is translated"
     assert terms.get("Avalon") == ""
     assert "Ejderha" not in terms and "Preferences" not in terms
     assert not (game / "glossary.json").exists()

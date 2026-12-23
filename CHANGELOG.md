@@ -4,7 +4,7 @@ render_with_liquid: false
 
 # RenLocalizer Changelog
 
-#### [2.9.3] - 2026-12-16
+#### [2.9.3] - 2026-12-23
 
 - **The default target language now follows your operating system** (English when the system language is not supported) instead of Turkish. Saved settings are not touched. The glossary capitalises replacements by the target language's own rules (Turkish and Azerbaijani `i/İ`, `ı/I`).
 - **Thinking is turned off for every AI engine by default**, which shortens the run and lowers the cost. OpenAI reasoning models start at the lowest effort they accept, local models (Ollama, LM Studio, llama.cpp) are asked not to think, and Gemini uses the lowest setting each model family allows. A model that refuses the setting is asked again without it, also when several requests are running at once.
@@ -28,7 +28,7 @@ render_with_liquid: false
 - **Rate limits are no longer silent:** when a provider answers 429, all requests pause together and the log says which model is limited and for how long.
 - **New AI prompts:** one shared prompt for OpenAI-compatible engines, local models and Gemini. It describes the placeholders that are actually sent, no longer shows Turkish example sentences for every target language, and gives guidance on tone, names and formal/informal address. Hy-MT models keep their model-card templates.
 - The default OpenRouter model is now `deepseek/deepseek-v4.1-flash-1017` (was `google/gemini-2.5-flash`).
-- **Archive extraction now follows Ren'Py:** a file that already sits in `game/` (a loose patch next to the archive) is never overwritten, because Ren'Py reads loose files before archives. Archives are extracted into `game/` even when they sit in a sub-folder, and when two archives hold the same file the one that sorts last by name wins, as in the game.
+- **Archive extraction now follows Ren'Py:** a file that already sits in `game/` (a loose patch next to the archive) is not overwritten, because Ren'Py reads loose files before archives; the only exception is an unchanged copy that RenLocalizer extracted itself (see game updates below). Archives are extracted into `game/` even when they sit in a sub-folder, and when two archives hold the same file the one that sorts last by name wins, as in the game (`archive-patch.rpa` over `archive.rpa`).
 - **New setting "Delete .rpa archives after extraction"** (Settings, General & Output; CLI `--no-delete-rpa`). On by default as before; turn it off to keep every archive untouched as a backup.
 - Archives written by older or other tools open again: Python 2 style names with non-ASCII letters, protocol-2 archives with a prefix, and the short-lived ALT-1.0 header. An archive with no files is no longer reported as a failure.
 - A header that points outside the file or at an index larger than 64 MB is refused at once instead of reading gigabytes into memory; large files are copied in chunks.
@@ -39,6 +39,24 @@ render_with_liquid: false
 - Fixed: the "malformed batch response" warning was always shown in English.
 - Fixed: with OpenRouter or DeepSeek selected, the model field showed `gpt-4o-mini` although another model was used. It now shows the model that is actually sent.
 - **Fixed: an interrupted update could stop the app from starting** (power loss or a killed process during installation). The next start now settles the unfinished update and keeps the backup when files had already been replaced.
+- Fixed: an update interrupted while it was checking for locked files could leave a program file in the backup folder and block later updates.
+- **Fixed: files under `game/tl` could be deleted** when a game with `.rpa` archives was translated and its path contained a folder named `common` (for example `steamapps/common`), or a language had a `common` sub-folder.
+- Fixed: with a local model and the JSON batch format, a server that refuses the JSON schema also lost the "do not think" setting for the rest of the run.
+- Fixed: dialogue under a local label (`label .name`) that follows a `call ... from ...` line stayed in the original language.
+- **A game update that comes as a new `.rpa` is now picked up:** scripts RenLocalizer extracted from the old archive are replaced by the new ones. Files you changed yourself, or that were extracted by an earlier RenLocalizer version, are kept together with the archive, and a message lists them.
+- Fixed: some spoken lines were not translated: very short ones (`"I..."`), lines whose speaker is written as `Character("???", ...)`, long triple-quoted dialogue, and everything below a `label name hide:`. In games without `.rpy` sources, a `Character("Name") "..."` line could also produce a translation file with a syntax error.
+- Archives that store a file in several parts can be extracted.
+- Image names inside animation blocks and the last item of a multi-line list are no longer written to the translation files as dialogue.
+- Menu questions without a speaker are written once, as Ren'Py does, instead of twice.
+- **Every menu choice is now translated.** Choices that look like code or data (`Route: {color=...}...`, `Category: Math`, `(More... 1/3)`) used to be skipped, and choices with a `%%` sign were written in a form Ren'Py does not look up.
+- **Confirmation and save messages of Ren'Py itself** ("Are you sure you want to quit?", deleting or overwriting a save, day and month names) are now translated by default. The option for engine texts adds the rest.
+- Fixed: in games without compiled scripts, dialogue in triple quotes, lines with arguments (`e "..." (what_size=20)`), speakers such as `chars[0]`, lines with their own `id` and `r"..."` strings stayed in the original language.
+- Fixed: character names from compiled scripts were translated although the option for names was off.
+- **Safer app updates:** new files are prepared completely before the installed ones are exchanged, so a power cut during the copy leaves the old version working. When an update has to be undone, a file locked for a moment (for example by an antivirus) no longer leaves a half-deleted program.
+- Fixed: after an update was undone, the rejected package (about 350 MB) stayed in the program folder, and with a long folder path it could block the next update.
+- A new version now has 3 minutes instead of 1 to start before the update is undone, and pre-releases are never offered when GitHub's API cannot be reached.
+- Fixed: when a game update moved or renamed a script inside its archive, the old extracted copy stayed and Ren'Py could report a label defined twice. Unchanged old copies are now removed; files you edited are kept.
+- **A translation that comes with the game is kept:** its compiled files are no longer replaced, its lines are not sent to the engine, and the in-game hook no longer overrides them. The Translate page tells you when the game already has a translation in your target language that RenLocalizer did not make.
 - Fixed: the "update failed" message appeared on every start; it is now shown once.
 - Fixed: with a small OpenRouter balance, a temporary "in-flight budget" refusal (HTTP 402) stopped the whole run as if the account were empty. It is now waited out and retried.
 - With OpenRouter selected, the concurrency, scene size and max tokens sliders start at the lowest value that has an effect.
@@ -50,6 +68,8 @@ render_with_liquid: false
 - The engine list now shows just "OpenRouter".
 - **Clearer progress while translating:** the line count and the time left have their own places and are no longer cut off, and the run panel shows which stage is running (prepare, translate, save).
 - Fixed: the app could freeze while choosing a game folder with many files.
+- Fixed: the Glossary, Settings and Toolbox pages had no visible scroll bar; every long page and list now shows one as long as there is something to scroll.
+- The glossary extractor leaves the translation of character names empty instead of repeating the original, so "Translate Empty" fills them. Names without a translation are still kept unchanged during a run.
 - Fixed: the glossary file could be damaged when saving was interrupted.
 - Fixed: six texts on the Editor and Developer pages were shown in English in German, Spanish, Persian, French, Japanese, Russian and Chinese.
 

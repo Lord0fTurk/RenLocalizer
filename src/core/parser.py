@@ -21,7 +21,12 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
 
 from src.utils.encoding import read_text_safely
-from src.core.constants import is_renlocalizer_generated_script
+from src.core.constants import (
+    SAY_ARGUMENTS_PATTERN,
+    SAY_CLAUSES_PATTERN,
+    SPEAKER_CALL_PATTERN,
+    is_renlocalizer_generated_script,
+)
 from src.core.output_formatter import is_wrapped_heading
 from src.core.parser_rules import PARSER_RULES
 from src.core.literal_usage import UsageIndex, scan_rpy_text
@@ -110,6 +115,10 @@ class ContextNode:
     # at this level (not a "choice":) is the menu's caption, which Ren'Py
     # stores as 'who "what" nointeract'.
     child_indent: int = -1
+    # 'call x from name' creates a Label node that names translation ids but
+    # is NOT a global label: local labels (.sub) still resolve against the
+    # last real 'label' statement (Ren'Py parser sets global_label only there).
+    global_label: str = ""
 
 
 
@@ -158,19 +167,51 @@ def _read_expression(text: str, pos: int) -> int:
     return i if depth == 0 else -1
 
 
-def say_tail_of(line: str) -> str:
-    """The say statement's tail in Ren'Py's own order (Say.get_code()):
-    " nointeract" then " with <transition>". Part of the translation id, and
-    the translated line must repeat it (or a menu question waits for a click,
-    a "with vpunch" shake is lost). Anything else after the text (arguments,
-    an explicit id) returns "" so nothing is written that Ren'Py might reject.
+# Guesses from letter counts and code-like words. They say nothing about a line a
+# character speaks: "I...", "150 for 20.", a long paragraph with "top" and "bottom".
+_NOT_FOR_SPEECH_REASONS = frozenset({
+    'parse:too_few_letters', 'parse:low_alpha_high_variety',
+    'parse:code_patterns', 'parse:technical_words_in_block',
+})
+
+
+def _arguments_code(source: str) -> str:
+    """'(what_size = 20 , *a)' as Ren'Py's ArgumentInfo.get_code() writes it."""
+    parts: List[str] = []
+    depth, start, i = 0, 1, 1
+    while i < len(source):
+        ch = source[i]
+        if ch in "\"'":
+            i = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'').match(source, i).end()
+            continue
+        if ch in "([{":
+            depth += 1
+        elif depth and ch in ")]}":
+            depth -= 1
+        elif not depth and ch in ",)":
+            part = source[start:i].strip()
+            start = i + 1
+            if part:
+                named = re.match(r"([A-Za-z_]\w*)\s*=(?!=)\s*(.+)$", part, re.S)
+                parts.append(f"{named.group(1)}={named.group(2)}" if named
+                             else re.sub(r"^(\*{1,2})\s*", r"\1", part))
+        i += 1
+    return f"({', '.join(parts)})" if parts else ""
+
+
+_SAY_ARGUMENTS_RE = re.compile(SAY_ARGUMENTS_PATTERN)
+
+
+def say_clauses(rest: str) -> Optional[Tuple[str, str]]:
+    """What follows the text of a say statement: (tail, explicit id).
+
+    The tail is in Ren'Py's own order (Say.get_code()): " nointeract", " id x",
+    " (arguments)", " with <transition>". It is part of the translation id, and
+    the translated line must repeat it (or a menu question waits for a click, a
+    "with vpunch" shake is lost). None when *rest* is not a list of clauses.
     """
-    m = _SAY_LAST_STRING_RE.search(line or "")
-    if not m:
-        return ""
-    rest = m.group("rest")
     nointeract = False
-    with_expr = ""
+    identifier = arguments = with_expr = ""
     i = 0
     while i < len(rest):
         if rest[i].isspace():
@@ -178,9 +219,16 @@ def say_tail_of(line: str) -> str:
             continue
         if rest[i] == "#":
             break
-        word = re.match(r"(nointeract|with)\b", rest[i:])
+        if rest[i] == "(":
+            bracket = _SAY_ARGUMENTS_RE.match(rest, i)
+            if not bracket or arguments:
+                return None
+            arguments = _arguments_code(bracket.group(0))
+            i = bracket.end()
+            continue
+        word = re.match(r"(nointeract|with|id)\b", rest[i:])
         if not word:
-            return ""
+            return None
         i += len(word.group(1))
         if word.group(1) == "nointeract":
             nointeract = True
@@ -189,10 +237,22 @@ def say_tail_of(line: str) -> str:
             i += 1
         end = _read_expression(rest, i)
         if end <= i:
-            return ""
-        with_expr = rest[i:end]
+            return None
+        if word.group(1) == "id":
+            identifier = rest[i:end]
+        else:
+            with_expr = rest[i:end]
         i = end
-    return (" nointeract" if nointeract else "") + (f" with {with_expr}" if with_expr else "")
+    return ((" nointeract" if nointeract else "") + (f" id {identifier}" if identifier else "")
+            + (f" {arguments}" if arguments else "") + (f" with {with_expr}" if with_expr else ""), identifier)
+
+
+def say_tail_of(line: str) -> str:
+    """The tail (see `say_clauses`) of a whole say line; "" for anything unknown,
+    so nothing is written that Ren'Py might reject."""
+    m = _SAY_LAST_STRING_RE.search(line or "")
+    clauses = say_clauses(m.group("rest")) if m else None
+    return clauses[0] if clauses else ""
 
 
 _SAY_ATTR_TOKEN_RE = re.compile(r"^(@|-?[A-Za-z_][A-Za-z0-9_]*)$")
@@ -216,7 +276,7 @@ def say_attrs_of(line: str, character: str) -> str:
     quote_positions = [pos for pos in (rest.find('"'), rest.find("'")) if pos >= 0]
     if not quote_positions:
         return ""
-    between = rest[:min(quote_positions)].strip()
+    between = re.sub(r"(?:^|(?<=\s))r$", "", rest[:min(quote_positions)]).strip()  # r"raw" is a prefix
     if not between:
         return ""
     tokens = between.split()
@@ -430,8 +490,9 @@ class RenPyParser:
             r'text_style|size_group|selected|sensitive|hovered|unhovered|voice|play|stop|queue)\b)'
             r'[A-Za-z_][\w\.]*'
         )
+        _say_trailing = r'(?P<trailing>' + SAY_CLAUSES_PATTERN + r'\s*(?:#.*)?)$'
         _dialogue_attr_token = (
-            r'(?:@\s*)?-?(?!(?:at|as|behind|onlayer|with|zorder|show|hide|scene|call|jump|'
+            r'(?:@\s*)?-?(?!r["\'])(?!(?:at|as|behind|onlayer|with|zorder|show|hide|scene|call|jump|'
             r'return|play|stop|queue|pause|python|screen|menu|textbutton|text|label|tooltip|'
             r'window|frame|transform|define|default|style|image|caption|'
             r'style_prefix|style_suffix|use|has|add|key|null|hotspot|hotbar|'
@@ -445,15 +506,25 @@ class RenPyParser:
         )
         self.char_dialog_re = re.compile(
             rf'^(?P<indent>\s*)(?P<char>{_dialogue_speaker_or_quoted}){_dialogue_attr_tail}\s*'
-            r'(?P<quote>"(?:[^"\\]|\\.)*"|\'(?:[^\\\']|\\.)*\')'
-            r'(?P<trailing>(?:\s*(?:nointeract\b|(?:with|at)\s+[^\s(#]+(?:\((?:[^()]|\([^()]*\))*\))?|id\s+\w+))*\s*(?:#.*)?)$'
+            r'(?P<quote>r?"(?:[^"\\]|\\.)*"|r?\'(?:[^\\\']|\\.)*\')'
+            + _say_trailing
+        )
+        # Character("???", kind=eve) "Hello." - the speaker is an expression
+        self.char_call_dialog_re = re.compile(
+            rf'^(?P<indent>\s+)(?P<char>{SPEAKER_CALL_PATTERN})\s*'
+            r'(?P<quote>r?"(?:[^"\\]|\\.)*"|r?\'(?:[^\\\']|\\.)*\')'
+            + _say_trailing
         )
         self.narrator_re = re.compile(
-            r'^(?P<indent>\s+)(?P<quote>"(?:[^"\\]|\\.)*"|\'(?:[^\\\']|\\.)*\')(?P<trailing>(?:\s*(?:nointeract\b|(?:with|at)\s+[^\s(#]+(?:\((?:[^()]|\([^()]*\))*\))?|id\s+\w+))*\s*(?:#.*)?)$'
+            r'^(?P<indent>\s+)(?P<quote>r?"(?:[^"\\]|\\.)*"|r?\'(?:[^\\\']|\\.)*\')' + _say_trailing
         )
 
         self.char_multiline_re = re.compile(
             rf'^(?P<indent>\s*)(?P<char>{_dialogue_speaker_or_quoted}){_dialogue_attr_tail}\s*(?P<delim>"""|\'\'\')(?P<body>.*)$'
+        )
+        self.say_block_re = re.compile(
+            rf'^\s+(?:(?P<char>{SPEAKER_CALL_PATTERN}|{_dialogue_speaker_or_quoted}){_dialogue_attr_tail}\s*)?'
+            r'(?P<delim>"""|\'\'\'|```)(?P<body>.*)$'
         )
         self.narrator_multiline_re = re.compile(
             r'^(?P<indent>\s*)(?P<delim>"""|\'\'\')(?P<body>(?![\s]*\)).*)$'
@@ -734,8 +805,8 @@ class RenPyParser:
         self.python_block_re = re.compile(r'^(?:init(?:\s+[-+]?\d+)?\s+)?python\b.*:')
         # Label definition (ensure present for tests; allows local labels starting with '.' and optional params)
         self.label_def_re = re.compile(r'^label\s+(\.?[A-Za-z_][\w\.]*)\s*(?:\([^)]*\))?\s*(?!hide\b):')
-        # Hidden label definition (label xxx hide:) - these should be skipped
-        self.hidden_label_re = re.compile(r'^label\s+\.?[A-Za-z_][\w\.]*\s*(?:\([^)]*\))?\s+hide\s*:')
+        # Hidden label definition (label xxx hide:), see _detect_new_context
+        self.hidden_label_re = re.compile(r'^label\s+(\.?[A-Za-z_][\w\.]*)\s*(?:\([^)]*\))?\s+hide\s*:')
         # Call statement with 'from <label>' return label
         self.call_from_re = re.compile(r'^call\s+(?!screen\b)[^#\n]+?\bfrom\s+(\.?[A-Za-z_]\w*)')
         # -------------------------------------------------------------------------
@@ -945,6 +1016,8 @@ class RenPyParser:
         # Pattern Priority: Most specific screen/button patterns FIRST
         # This fixes button classification (was mixed with translatable_string)
         self.pattern_registry = [
+            # Before every _() / function pattern: they would take the name inside Character("...").
+            {'regex': self.char_call_dialog_re, 'type': 'dialogue', 'character_group': 'char'},
             # ========================================================================
             # TIER 1: Screen UI Button Elements (HIGHEST PRIORITY)
             # These distinguish button text from generic translatable strings
@@ -1221,8 +1294,13 @@ class RenPyParser:
         # pattern and the whole line of dialogue is lost.
         lines = self._join_line_spanning_strings(lines)
 
+        menu_choices: List[Tuple[int, str, str, List[str]]] = []  # (line, literal, statement, context)
+        say_blocks: List[Tuple[int, int]] = []  # line ranges of triple-quoted dialogue
+        paragraph_break = '\n\n'  # changed by 'rpy monologue'
+        block_end = -1
+
         for idx, raw_line in enumerate(lines):
-            if not raw_line or raw_line.isspace():
+            if not raw_line or raw_line.isspace() or idx <= block_end:
                 continue
                 
             stripped_line = raw_line.strip()
@@ -1248,10 +1326,10 @@ class RenPyParser:
             # 3. If it's a new context node, push it to stack AFTER building path for current strings 
             # (unless it's a one-line block? Ren'Py usually isn't)
             if new_node:
-                if new_node.kind in ('label', 'hidden_label') or new_node.defines_label:
+                if new_node.kind == 'label' or new_node.defines_label:
                     # In Ren'Py, labels are global state machines, not indentation-nested blocks.
                     # A new label replaces the previous active label scope entirely.
-                    context_stack[:] = [n for n in context_stack if n.kind not in ('label', 'hidden_label')]
+                    context_stack[:] = [n for n in context_stack if n.kind != 'label']
                 if new_node.defines_label:
                     # Named menu: the label comes first, exactly as Ren'Py's AST has it.
                     context_stack.append(ContextNode(indent=new_node.indent, kind='label', name=new_node.defines_label))
@@ -1266,6 +1344,25 @@ class RenPyParser:
                 if top_node.child_indent < 0:
                     top_node.child_indent = indent
                 is_menu_caption = indent == top_node.child_indent and not stripped_line.rstrip().endswith(':')
+
+            choice_menu = next((n for n in reversed(context_stack) if n.kind != 'label'), None)
+            if (choice_menu is not None and choice_menu.kind == 'menu' and new_node is None
+                    and indent > choice_menu.indent and indent == choice_menu.child_indent):
+                choice = self._menu_choice_literal(stripped_line)
+                if choice:
+                    menu_choices.append((idx + 1, choice, stripped_line, list(current_path)))
+
+            monologue = self._MONOLOGUE_RE.match(stripped_line)
+            if monologue:
+                paragraph_break = {'double': '\n\n', 'single': '\n', 'none': ''}[monologue.group(1)]
+                continue
+            if ('"""' in raw_line or "'''" in raw_line or '```' in raw_line) and self._in_script_code(context_stack):
+                spoken, end = self._read_say_block(lines, idx, paragraph_break, current_path, str(file_path))
+                if end is not None:
+                    entries.extend(spoken)
+                    say_blocks.append((idx + 1, end + 1))
+                    block_end = end
+                    continue
 
             # --- String Extraction ---
             # ReDoS Prevention: Skip overly long lines before ANY regex processing
@@ -1338,6 +1435,8 @@ class RenPyParser:
                         # Ren'Py hashes and runs the speaker as written: "Shop Owner".
                         speaker_source = character
                         character = character[1:-1]
+                    elif '(' in character or '[' in character:
+                        speaker_source = character
                 
                 for quote in quotes:
                     # preserve both raw and unescaped variants for exact matching and ID generation
@@ -1370,9 +1469,14 @@ class RenPyParser:
                         if is_menu_caption and is_dialogue:
                             entry['menu_caption'] = True
                         if is_dialogue:
-                            say_tail = say_tail_of(stripped_line)
-                            if say_tail:
-                                entry['say_tail'] = say_tail
+                            trailing = match.groupdict().get('trailing')
+                            clauses = say_clauses(trailing) if trailing is not None else None
+                            if clauses:
+                                entry['say_tail'] = clauses[0]
+                                if clauses[1]:
+                                    entry['identifier'] = clauses[1]  # 'id name' replaces the hash
+                            elif trailing is None and say_tail_of(stripped_line):
+                                entry['say_tail'] = say_tail_of(stripped_line)
                             if character and not speaker_source:
                                 say_attrs = say_attrs_of(stripped_line, character)
                                 if say_attrs:
@@ -1668,7 +1772,9 @@ class RenPyParser:
             # Using DeepExtractionConfig.TIER1_TEXT_CALLS to filter meaningful calls
             if self._is_deep_feature_enabled('deep_extraction_extended_api'):
                 # Try search instead of match for flexible in-line detection
-                for py_text_match in self.python_text_call_re.finditer(raw_line):
+                # In 'Character("Waitress") "Hello."' the call is the speaker, not a text.
+                for py_text_match in ([] if self.char_call_dialog_re.match(raw_line)
+                                      else self.python_text_call_re.finditer(raw_line)):
                     func_name = py_text_match.group('func')
                     # TIER1_TEXT_CALLS holds the whitelist of functions we trust
                     tier1_calls = DeepExtractionConfig.get_merged_text_calls(self.config)
@@ -1787,9 +1893,167 @@ class RenPyParser:
         except Exception:
             self.logger.warning("Failed to process entry for text=%r", text)
 
+        entries = self._without_image_names(lines, entries)
+        values = self._multiline_value_lines(lines)
+        entries = [e for e in entries
+                   if not (e.get('text_type') == 'dialogue' and e.get('line_number') in values)]
         self._demote_custom_statement_dialogue(lines, entries)
+        entries = self._without_say_block_copies(entries, say_blocks)
+        entries = self._with_menu_choices(entries, menu_choices, str(file_path))
         self._merge_marked_strings(file_path, content, entries)
         return entries
+
+    _MONOLOGUE_RE = re.compile(r'^rpy\s+monologue\s+(none|single|double)\b')
+
+    @staticmethod
+    def _in_script_code(stack: List[ContextNode]) -> bool:
+        """Inside a label and not inside a Python or screen block, where a
+        triple-quoted string is a docstring or a value."""
+        return (any(node.kind == 'label' for node in stack)
+                and all(node.kind in ('label', 'menu') for node in stack))
+
+    def _read_say_block(self, lines: List[str], index: int, paragraph_break: str, context_path: List[str],
+                        file_path: str) -> Tuple[List[Dict[str, Any]], Optional[int]]:
+        """Dialogue in triple quotes: Ren'Py makes one say statement of each paragraph
+        (Lexer.triple_string). Returns the entries and the last line, or ([], None)
+        when the line does not start such a statement."""
+        start = self.say_block_re.match(lines[index])
+        if not start:
+            return [], None
+        delimiter = start.group('delim')
+        rest = '\n'.join([start.group('body'), *lines[index + 1:]])
+        body = re.match(r'(?s)((?:[^\\]|\\.)*?)' + re.escape(delimiter) + r'([^\n]*)', rest)
+        clauses = say_clauses(body.group(2)) if body else None
+        if clauses is None:
+            return [], None
+        end = index + body.group(1).count('\n')
+
+        speaker = start.group('char') or ''
+        speaker_source = ''
+        if speaker[:1] in ('"', "'"):
+            speaker_source, speaker = speaker, speaker[1:-1]
+        elif '(' in speaker or '[' in speaker:
+            speaker_source = speaker
+        text = re.sub(r' *\n *', '\n', body.group(1))
+        header = lines[index].strip()
+        found: List[Dict[str, Any]] = []
+        for paragraph in text.split(paragraph_break) if paragraph_break else [text]:
+            paragraph = re.sub(r'[ \n]+' if paragraph_break else r' +', ' ', paragraph.strip())
+            if not paragraph or paragraph == '{clear}':
+                continue
+            entry = self._record_entry(
+                text=self._safe_unescape(paragraph), raw_text=paragraph, line_number=index + 1,
+                context_line=header, text_type='dialogue', context_path=list(context_path),
+                character=speaker, file_path=file_path,
+            )
+            if not entry:
+                continue
+            entry['say_block'] = (index + 1, end + 1)
+            if clauses[0]:
+                entry['say_tail'] = clauses[0]
+            if clauses[1]:
+                entry['identifier'] = clauses[1]
+            if speaker_source:
+                entry['speaker_source'] = speaker_source
+            elif speaker:
+                attributes = say_attrs_of(header, speaker)
+                if attributes:
+                    entry['say_attrs'] = attributes
+            found.append(entry)
+        return found, end
+
+    @staticmethod
+    def _without_say_block_copies(entries: List[Dict[str, Any]],
+                                  blocks: List[Tuple[int, int]]) -> List[Dict[str, Any]]:
+        """Other passes read a whole triple-quoted block as one string; its paragraphs are enough."""
+        if not blocks:
+            return entries
+        return [e for e in entries if e.get('say_block')
+                or not any(first <= (e.get('line_number') or 0) <= last for first, last in blocks)]
+
+    def _menu_choice_literal(self, line: str) -> Optional[str]:
+        """The quoted text of a menu choice line ('"Go" (hint=x) if ready:'), else None."""
+        match = self.menu_choice_re.match(line)
+        if not match or not re.sub(r'\s#[^"\']*$', '', line).rstrip().endswith(':'):
+            return None
+        return match.group('quote')
+
+    def _with_menu_choices(self, entries: List[Dict[str, Any]], choices: List[Tuple[int, str, str, List[str]]],
+                           file_path: str) -> List[Dict[str, Any]]:
+        """A choice is always shown to the player, so no guess about code applies to it.
+        Ren'Py looks it up with "%%" already turned into "%" (Menu.get_translation_strings)."""
+        from src.core.marked_strings import worth_translating
+
+        for line_number, literal, statement, context_path in choices:
+            written = self._extract_string_content(literal)
+            text = written.replace('%%', '%')
+            if not worth_translating(text):
+                continue
+            entry = self._record_entry(
+                text=text, raw_text=literal, line_number=line_number, context_line=statement,
+                text_type='menu', context_path=context_path, file_path=file_path, shown=True,
+            )
+            same = [i for i, e in enumerate(entries)
+                    if e.get('line_number') == line_number and e.get('text') in (written, text)]
+            if entry and same:
+                entries[same[0]] = entry
+                entries = [e for i, e in enumerate(entries) if i not in same[1:]]
+            elif entry:
+                entries.append(entry)
+        return entries
+
+    # Blocks that describe pictures: ATL (image, transform, show, scene, camera) and
+    # layeredimage. Ren'Py has no say statement in them; a bare string is an image name.
+    _IMAGE_BLOCK_RE = re.compile(
+        r'^(?:init\s+[-+]?\d+\s+)?(?:image|layeredimage|transform|show(?!\s+screen\b)|scene|camera)\b.*:\s*(?:#.*)?$'
+    )
+    _BARE_STRING_LINE_RE = re.compile(r'^(?:(?:always|contains|attribute)\b[^"\'(]*)?["\']')
+
+    def _without_image_names(self, lines: List[str], entries: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Drop entries that are image names inside ATL and layeredimage blocks."""
+        names: Set[int] = set()
+        block_indent: Optional[int] = None
+        for number, raw in enumerate(lines, start=1):
+            stripped = raw.strip()
+            if not stripped or stripped.startswith('#'):
+                continue
+            indent = self._calculate_indent(raw)
+            if block_indent is not None and indent > block_indent:
+                if self._BARE_STRING_LINE_RE.match(stripped):
+                    names.add(number)
+                continue
+            block_indent = indent if self._IMAGE_BLOCK_RE.match(stripped) else None
+        if not names:
+            return entries
+        return [e for e in entries if e.get('line_number') not in names]
+
+    _VALUE_START_RE = re.compile(r'^(?:define\b|default\b|\$|[A-Za-z_][\w.]*\s*\+?=(?!=))')
+    _QUOTED_OR_COMMENT_RE = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|#.*')
+    _SCRIPT_BLOCK_RE = re.compile(r'^(?:label|menu|screen|image|transform|init|translate)\b.*:\s*$')
+
+    def _multiline_value_lines(self, lines: List[str]) -> Set[int]:
+        """Lines inside a list, dict or call that a variable's value spreads over.
+
+        The last item has no comma, so it looks like narration. If the brackets never
+        close, or a script block starts first, the count is wrong: nothing is reported.
+        """
+        found: Set[int] = set()
+        pending: List[int] = []
+        depth = 0
+        for number, raw in enumerate(lines, start=1):
+            stripped = raw.strip()
+            if depth and self._SCRIPT_BLOCK_RE.match(stripped):
+                depth, pending = 0, []
+            if not depth and not self._VALUE_START_RE.match(stripped):
+                continue
+            if depth:
+                pending.append(number)
+            code = self._QUOTED_OR_COMMENT_RE.sub('', stripped)
+            depth += sum(code.count(c) for c in '([{') - sum(code.count(c) for c in ')]}')
+            if depth <= 0:
+                found.update(pending)
+                depth, pending = 0, []
+        return found
 
     # First words of statements Ren'Py itself defines. Anything else that opens a
     # block is a creator-defined statement (e.g. `phone discussion "x":`).
@@ -2740,16 +3004,23 @@ class RenPyParser:
             # Ren'Py labels are not block-scoped by indentation!
             # Control flows linearly across indentation levels; a label remains
             # active until explicitly replaced by another label statement.
-            if stack[-1].kind in ('label', 'hidden_label'):
+            if stack[-1].kind == 'label':
                 break
             stack.pop()
 
     def _detect_new_context(
         self, stripped_line: str, indent: int, stack: Optional[List[ContextNode]] = None
     ) -> Optional[ContextNode]:
-        # Check for hidden labels first - these should be skipped for translation
-        if self.hidden_label_re.match(stripped_line):
-            return ContextNode(indent=indent, kind='hidden_label', name='hidden')
+        # 'label x hide:' is only hidden from label callbacks. Its lines are shown and
+        # translated under the previous label's name, while local labels that
+        # follow belong to x (Ren'Py: Restructurer.callback, set_global_label).
+        hidden = self.hidden_label_re.match(stripped_line)
+        if hidden:
+            current = next((n for n in reversed(stack or []) if n.kind == 'label'), None)
+            own = hidden.group(1)
+            enclosing = (current.global_label or current.name.split('.')[0]) if current else 'start'
+            return ContextNode(indent=indent, kind='label', name=current.name if current else 'start',
+                               global_label=enclosing if own.startswith('.') else own.split('.')[0])
         
         label_match = self.label_def_re.match(stripped_line)
         if label_match:
@@ -2762,7 +3033,7 @@ class RenPyParser:
                     if node.kind == 'label':
                         # In Ren'Py, local labels (.sub) are always scoped to the root
                         # global label, never cumulatively nested across sibling local labels.
-                        parent_label = node.name.split('.')[0]
+                        parent_label = node.global_label or node.name.split('.')[0]
                         break
                 full_name = f"{parent_label}{raw_name}"
                 return ContextNode(indent=indent, kind='label', name=full_name)
@@ -2779,11 +3050,16 @@ class RenPyParser:
                     parent_label = 'start'
                     for node in reversed(stack):
                         if node.kind == 'label':
-                            parent_label = node.name.split('.')[0]
+                            parent_label = node.global_label or node.name.split('.')[0]
                             break
                     full_name = f"{parent_label}{from_name}"
-                    return ContextNode(indent=indent, kind='label', name=full_name)
-                return ContextNode(indent=indent, kind='label', name=from_name)
+                    return ContextNode(indent=indent, kind='label', name=full_name, global_label=parent_label)
+                enclosing = 'start'
+                for node in reversed(stack or []):
+                    if node.kind == 'label':
+                        enclosing = node.global_label or node.name.split('.')[0]
+                        break
+                return ContextNode(indent=indent, kind='label', name=from_name, global_label=enclosing)
 
         named_menu = _NAMED_MENU_RE.match(stripped_line)
         if named_menu:
@@ -2792,7 +3068,7 @@ class RenPyParser:
                 parent_label = 'start'
                 for node in reversed(stack or []):
                     if node.kind == 'label':
-                        parent_label = node.name.split('.')[0]
+                        parent_label = node.global_label or node.name.split('.')[0]
                         break
                 label_name = f"{parent_label}{label_name}"
             return ContextNode(indent=indent, kind='menu', name='', defines_label=label_name)
@@ -2952,6 +3228,11 @@ class RenPyParser:
         # Join paragraphs with double newline (Ren'Py format)
         return '\n\n'.join(paragraphs)
 
+    def is_spoken_line(self, text: str, character: str) -> bool:
+        """Rejected only by a guess that does not apply to what a character says."""
+        return (bool(character) and any(ch.isalpha() for ch in text)
+                and self.reject_reason(text) in _NOT_FOR_SPEECH_REASONS)
+
     def _record_entry(
         self,
         text: str,
@@ -2963,7 +3244,9 @@ class RenPyParser:
         file_path: str = '',
         raw_text: Optional[str] = None,
         marked: bool = False,
+        shown: bool = False,
     ) -> Optional[Dict[str, Any]]:
+        """*marked*: written in _(); *shown*: certain to be displayed (a menu choice)."""
         if not text:
             return None
 
@@ -2985,18 +3268,16 @@ class RenPyParser:
         # Set state for context-aware filtering used in following checks
         self._current_context_line = context_line or ""
         
-        if not marked and not self._is_force_translatable_text(
+        if not marked and not shown and not self._is_force_translatable_text(
             text=analysis_text,
             resolved_type=resolved_type,
             context_line=context_line,
             context_path=context_path,
-        ) and not self.is_meaningful_text(analysis_text):
+        ) and not self.is_meaningful_text(analysis_text) and not (
+            resolved_type == 'dialogue' and self.is_spoken_line(analysis_text, character)
+        ):
             return None
         
-        # Skip text inside hidden labels (label xxx hide:)
-        if self._is_hidden_context(context_path):
-            return None
-
         processed_text, placeholder_map = self.preserve_placeholders(text)
 
         # For texts with disambiguation tags where meaningful content is very short,
@@ -3042,7 +3323,7 @@ class RenPyParser:
         )
         minimum_confidence = resolve_minimum_extraction_confidence(self.config, default=0.0)
 
-        if confidence < minimum_confidence and not marked:
+        if confidence < minimum_confidence and not marked and not shown:
             # Keep high-confidence translated strings, but drop ambiguous candidates.
             return None
 
@@ -3072,7 +3353,7 @@ class RenPyParser:
             'confidence_band': confidence_band(confidence),
             'translation_id': translation_id,  # v2.8.3: Ren'Py-compatible ID
             '_disambig_stripped_text': _disambig_stripped_text,
-            'marked': marked,
+            'marked': marked or shown,
         }
 
     def _is_python_context(self, context_path: List[str]) -> bool:
@@ -3130,14 +3411,6 @@ class RenPyParser:
 
         return any(ch.isalpha() for ch in text_strip)
     
-    def _is_hidden_context(self, context_path: List[str]) -> bool:
-        """Check if we're inside a hidden label (should not be translated)"""
-        for ctx in context_path or []:
-            ctx_lower = (ctx or '').lower()
-            if ctx_lower.startswith('hidden_label'):
-                return True
-        return False
-
     @staticmethod
     def _safe_unescape(s: str) -> str:
         """Mirror Ren'Py's lexer ``dequote`` (lexer.py:978-1003) for string escapes.
@@ -4637,9 +4910,16 @@ class RenPyParser:
         """
         entries = self.extract_text_entries(file_path)
         seen_texts = {e.get('text', '') for e in entries}
+        # A menu choice is stored with "%"; the scans below see the "%%" in the file.
+        seen_texts.update(e['text'].replace('%', '%%') for e in entries if e.get('text_type') == 'menu')
         
         if include_deep_scan:
             deep_entries = self.deep_scan_strings(file_path, normal_entries=entries)
+            if deep_entries:
+                content = read_text_safely(Path(file_path)) or ''
+                deep_entries = self._without_image_names(content.splitlines(), deep_entries)
+                deep_entries = self._without_say_block_copies(
+                    deep_entries, sorted({e['say_block'] for e in entries if e.get('say_block')}))
             for entry in deep_entries:
                 if entry.get('text') not in seen_texts:
                     entries.append(entry)
@@ -4867,6 +5147,9 @@ class RenPyParser:
         self._usage_index = usage
         # Texts the .rpy parser found, per script (path without extension).
         rpy_texts_by_file: Dict[str, Set[str]] = {}
+        # Deep scan finds bare literals (triple-quoted dialogue among them) without a
+        # speaker or id, so it must not hide the .rpyc dialogue that has both.
+        guessed_texts_by_file: Dict[str, Set[str]] = {}
 
         # .rpy dosyalarından çıkar
         if include_rpy:
@@ -4880,7 +5163,10 @@ class RenPyParser:
             for file_path, entries in rpy_results.items():
                 results[file_path] = entries
                 rpy_texts_by_file[os.path.normcase(os.path.splitext(str(file_path))[0])] = {
-                    _ws_key(entry.get('text', '')) for entry in entries
+                    _ws_key(entry.get('text', '')) for entry in entries if not entry.get('is_deep_scan')
+                }
+                guessed_texts_by_file[os.path.normcase(os.path.splitext(str(file_path))[0])] = {
+                    _ws_key(entry.get('text', '')) for entry in entries if entry.get('is_deep_scan')
                 }
                 for entry in entries:
                     all_texts.add(_ws_key(entry.get('text', '')))
@@ -4900,9 +5186,12 @@ class RenPyParser:
                     # every say statement its own id.
                     sibling_texts = rpy_texts_by_file.get(
                         os.path.normcase(os.path.splitext(str(file_path))[0]), set())
+                    guessed = guessed_texts_by_file.get(
+                        os.path.normcase(os.path.splitext(str(file_path))[0]), set())
                     new_entries = [
                         e for e in entries
                         if _ws_key(e.get('text', '')) not in sibling_texts
+                        and (_ws_key(e.get('text', '')) not in guessed or e.get('text_type') == 'dialogue')
                     ]
 
                     if new_entries:

@@ -1144,6 +1144,7 @@ class AsyncBaseAITranslator(BaseTranslator):
         top_p: Optional[float] = None,
         extra_body: Optional[Dict[str, Any]] = None,
         skip_provider_fields: bool = False,
+        schema_dropped: Optional[List[bool]] = None,
     ) -> Optional[str]:
         """Makes a single API call with retry + jitter backoff. Returns response text or None.
 
@@ -1151,6 +1152,7 @@ class AsyncBaseAITranslator(BaseTranslator):
         translation-specialized models such as Tencent Hy-MT that are trained
         without a system prompt). top_p/extra_body are only forwarded when set.
         skip_provider_fields repeats a request the server refused without them.
+        schema_dropped is filled when the JSON schema had to be left out.
         """
         client = self._get_client()
         retries = self._get_retry_count()
@@ -1230,13 +1232,17 @@ class AsyncBaseAITranslator(BaseTranslator):
                         top_p=top_p,
                         extra_body=extra_body,
                         skip_provider_fields=skip_provider_fields,
+                        schema_dropped=schema_dropped,
                     )
                 if _OPENAI_AVAILABLE and isinstance(exc, APIStatusError) and exc.status_code == 400:
                     # Layered compatibility fallback for local servers
                     # (LM Studio / Ollama / llama.cpp variants):
                     # 1) extra_body fields (top_k, repetition_penalty) may be
                     #    rejected by servers that validate unknown keys.
-                    if extra_body is None and provider_fields:
+                    # A refusal that names the JSON schema is not about these fields.
+                    schema_refused = use_json_schema and any(
+                        word in str(exc).lower() for word in ("response_format", "json_schema"))
+                    if extra_body is None and provider_fields and not schema_refused:
                         # The provider's own fields (e.g. DeepSeek "thinking") may be
                         # what was refused. Every parallel request that carried them
                         # repeats itself; they are dropped for good once one succeeds.
@@ -1244,14 +1250,17 @@ class AsyncBaseAITranslator(BaseTranslator):
                             f"[{self.__class__.__name__}] Server rejected the provider request fields (400). "
                             "Retrying without them."
                         )
+                        dropped: List[bool] = []
                         retried = await self._call_api(
                             system_prompt, user_content,
                             use_json_schema=use_json_schema,
                             top_p=top_p,
                             extra_body=None,
                             skip_provider_fields=True,
+                            schema_dropped=dropped,
                         )
-                        if retried is not None:
+                        # If the schema had to go too, it was the cause.
+                        if retried is not None and not dropped:
                             self._provider_body_rejected = True
                         return retried
                     if extra_body is not None:
@@ -1272,6 +1281,8 @@ class AsyncBaseAITranslator(BaseTranslator):
                             f"[{self.__class__.__name__}] Custom engine failed on response_format json_schema (400). "
                             "Retrying request immediately without JSON Schema constraints."
                         )
+                        if schema_dropped is not None:
+                            schema_dropped.append(True)
                         return await self._call_api(
                             system_prompt, user_content,
                             use_json_schema=False,

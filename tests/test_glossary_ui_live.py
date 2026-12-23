@@ -126,3 +126,64 @@ def test_glossary_update_fill_and_batch_translate(tmp_path: Path):
     assert backend.config.glossary == {"Hero": "TR_Hero", "Dragon": "TR_Dragon"}
     assert seen_batches == [(2, backend.proxy_manager)]
     assert toasts[-1][1] == "success"
+
+
+def test_long_glossary_shows_a_scroll_bar(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("RENLOCALIZER_SKIP_STARTUP_UPDATE_CHECK", "1")
+    app = QGuiApplication.instance() or QGuiApplication([])
+    engine = QQmlApplicationEngine()
+    backend = AppBackend()
+    backend.config.glossary_path = str(tmp_path / "glossary.json")
+    backend.config.glossary = {f"Term {i}": "" for i in range(60)}
+    engine.rootContext().setContextProperty("appBackend", backend)
+    engine.rootContext().setContextProperty("editorBackend", EditorBackend(backend))
+    engine.rootContext().setContextProperty("developerBackend", DeveloperBackend(backend))
+    engine.load(QUrl.fromLocalFile(os.path.abspath("src/gui/qml/Main.qml")))
+    root = engine.rootObjects()[0]
+    root.setProperty("navIndex", 4)
+    for _ in range(20):
+        app.processEvents()
+
+    bars = [
+        obj for obj in _walk_items(root.contentItem())
+        if "RlScrollBar" in obj.metaObject().className() and obj.isVisible()
+    ]
+    assert len(bars) == 1
+    bar = bars[0]
+    assert 0 < bar.property("size") < 1 and bar.height() > 100
+    assert bar.x() == bar.parentItem().width() - bar.width()
+
+
+def test_dashboard_warns_about_a_translation_made_by_others(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("RENLOCALIZER_SKIP_STARTUP_UPDATE_CHECK", "1")
+    app = QGuiApplication.instance() or QGuiApplication([])
+    engine = QQmlApplicationEngine()
+    backend = AppBackend()
+    monkeypatch.setattr(backend.config, "save_config", lambda *a, **k: True)
+    engine.rootContext().setContextProperty("appBackend", backend)
+    engine.rootContext().setContextProperty("editorBackend", EditorBackend(backend))
+    engine.rootContext().setContextProperty("developerBackend", DeveloperBackend(backend))
+    engine.load(QUrl.fromLocalFile(os.path.abspath("src/gui/qml/Main.qml")))
+    root = engine.rootObjects()[0]
+    items = list(_walk_items(root.contentItem()))
+    notice = next(i for i in items if i.objectName() == "authorTranslationNotice")
+    page = next(i for i in items if i.metaObject().indexOfProperty("projectPathField") >= 0)
+    page.property("projectPathField").setProperty("text", "Demo")
+
+    def settle():
+        for _ in range(20):
+            app.processEvents()
+
+    backend._target_language = "turkish"
+    backend._project_info_gen = 7
+    info = {"ok": True, "path": "", "notices": [], "tl_languages": ["turkish"], "tl_author_languages": ["turkish"]}
+    backend._on_project_info_ready(7, info)
+    settle()
+    assert notice.isVisible() and notice.width() > 0 and notice.height() > 0
+    if os.environ.get("RL_SHOT"):
+        root.grabWindow().save(os.environ["RL_SHOT"])
+
+    backend._target_language = "german"
+    backend.existingTranslationChanged.emit()
+    settle()
+    assert not notice.isVisible()

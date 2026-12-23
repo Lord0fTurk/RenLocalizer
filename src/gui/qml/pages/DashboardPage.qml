@@ -284,6 +284,7 @@ Item {
                 clip: true
                 contentWidth: availableWidth
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                ScrollBar.vertical: RlScrollBar { view: setupScroll }
 
                 ColumnLayout {
                     id: setupCol
@@ -495,6 +496,21 @@ Item {
                                 wrapMode: Text.WordWrap
                                 color: Theme.txt2; font.pixelSize: 12
                                 text: (pageDashboard.info && pageDashboard.info.tl_languages) ? pageDashboard.info.tl_languages.join(", ") : ""
+                            }
+                        }
+
+                        // The target language already has a translation made by someone else.
+                        RowLayout {
+                            objectName: "authorTranslationNotice"
+                            Layout.fillWidth: true
+                            spacing: 8
+                            visible: pageDashboard.hasProject && appBackend.targetHasAuthorTranslation
+                            Icon { glyph: Icons.triangleAlert; size: 14; color: Theme.warn; Layout.alignment: Qt.AlignTop; Layout.topMargin: 1 }
+                            Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                text: appBackend.uiTrigger, appBackend.getTextWithDefault("project_author_translation", "This game already has a translation in this language that RenLocalizer did not make. It is kept; only missing lines are translated. Check in the game that you are happy with it.")
+                                color: Theme.warn; font.pixelSize: 12
                             }
                         }
 
@@ -1538,7 +1554,7 @@ Item {
                                 Layout.fillWidth: true
                                 wrapMode: Text.WordWrap
                                 color: Theme.txt2; font.pixelSize: 12
-                                text: appBackend.uiTrigger, appBackend.getTextWithDefault("dash_engine_ui_hint", "Also translate Ren'Py system prompts (renpy/common).")
+                                text: appBackend.uiTrigger, appBackend.getTextWithDefault("dash_engine_ui_hint", "Also translate the rest of Ren'Py's own texts (renpy/common). Confirmations and save messages are always translated.")
                             }
                         }
                     }

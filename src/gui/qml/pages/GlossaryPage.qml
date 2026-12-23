@@ -132,6 +132,7 @@ Item {
 
     // Scroll Edilebilir İçerik (Liste & Empty State)
     ScrollView {
+        id: glossaryScroll
         anchors.top: glossaryStickyHeader.bottom
         anchors.bottom: parent.bottom
         anchors.left: parent.left
@@ -139,7 +140,7 @@ Item {
         clip: true
         contentWidth: availableWidth
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-        ScrollBar.vertical: ScrollBar {}
+        ScrollBar.vertical: RlScrollBar { view: glossaryScroll }
 
         ColumnLayout {
             width: Math.min(parent.width - 48, 1180)

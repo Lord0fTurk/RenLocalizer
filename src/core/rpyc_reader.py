@@ -1568,10 +1568,15 @@ class ASTTextExtractor:
         identifier: str = "",
         say_tail: str = "",
         say_attrs: str = "",
+        shown: bool = False,
     ) -> None:
-        """Add extracted text if it's meaningful."""
+        """Add extracted text if it's meaningful. *shown*: certain to be displayed
+        (a menu choice), so no guess about code applies."""
         if not text or not text.strip():
             return
+        if shown:
+            from src.core.marked_strings import worth_translating
+            shown = worth_translating(text)
 
         # Callers pass `preserve_placeholders()` output (⟦V000⟧ tokens). Nothing
         # downstream restores those, and the pipeline protects the raw [var],
@@ -1607,11 +1612,12 @@ class ASTTextExtractor:
                 return
         
         # Skip technical strings using the advanced parser logic
-        if not self.parser.is_meaningful_text(analysis_text):
+        if (not shown and not self.parser.is_meaningful_text(analysis_text)
+                and not self.parser.is_spoken_line(analysis_text, character)):
             return
         
         # Additional context-aware technical filtering
-        if self._is_technical_string(analysis_text, context):
+        if not shown and self._is_technical_string(analysis_text, context):
             return
         
         # Apply user-configurable text type filters (translate_dialogue, translate_ui, etc.)
@@ -1627,7 +1633,7 @@ class ASTTextExtractor:
         )
         minimum_confidence = resolve_minimum_extraction_confidence(self.config_manager, default=0.0)
 
-        if confidence < minimum_confidence:
+        if confidence < minimum_confidence and not shown:
             return
 
         # store in seen_map
@@ -1649,6 +1655,7 @@ class ASTTextExtractor:
             identifier=identifier or "",
             say_tail=say_tail,
             say_attrs=say_attrs,
+            marked=shown,
         )
         self.extracted.append(self.seen_map[key])
         logger.debug("[AST ENTRY] %s:%s [%s] ctx=%s text=%s", self.current_file, line_number,
@@ -1913,7 +1920,18 @@ class ASTTextExtractor:
                     if ds:
                         docstrings.add(ds)
             
+            # Character("Eve"): the name stays as it is unless the user asked for it.
+            names = set()
+            if not getattr(self, 'translate_character_names', False):
+                for n in ast.walk(tree):
+                    called = getattr(n, 'func', None)
+                    if str(getattr(called, 'id', '') or getattr(called, 'attr', '')).endswith('Character'):
+                        names.update(id(arg) for arg in
+                                     [*n.args[:1], *(k.value for k in n.keywords if k.arg == 'name')])
+
             for node in ast.walk(tree):
+                if id(node) in names:
+                    continue
                 # String constants (Python 3.8+ and older)
                 val = None
                 if isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -2195,12 +2213,15 @@ class ASTTextExtractor:
                 if isinstance(item, (list, tuple)) and len(item) >= 1:
                     label = item[0]
                     if label and isinstance(label, str):
+                        # Ren'Py looks a choice up with "%%" already turned into "%"
+                        # (Menu.get_translation_strings).
                         self._add_text(
-                            label,
+                            label.replace('%%', '%'),
                             getattr(node, 'linenumber', 0),
                             'menu',
                             context=context,
-                            node_type=node_type
+                            node_type=node_type,
+                            shown=len(item) >= 3 and item[2] is not None,
                         )
                     # Process menu item block
                     if len(item) >= 3 and item[2]:

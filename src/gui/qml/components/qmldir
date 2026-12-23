@@ -10,3 +10,4 @@ PageHeader 1.0 PageHeader.qml
 Sidebar 1.0 Sidebar.qml
 RlSwitch 1.0 RlSwitch.qml
 RlSlider 1.0 RlSlider.qml
+RlScrollBar 1.0 RlScrollBar.qml

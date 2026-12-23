@@ -9,8 +9,9 @@ Supported: RPA-2.0, RPA-3.0 and any archive with the same 3-field header (RPA-4.
 HHH-1.0 with its SHA-256 obfuscated index, ...), plus ALT-1.0. Not supported:
 RPA-1.0 (separate .rpi index), ZiX and variants that need the game's own loader.
 
-Extraction never overwrites a file that already exists: Ren'Py reads loose files
-in ``game/`` before any archive, so a loose patch file must keep winning.
+Extraction does not overwrite a file that already exists: Ren'Py reads loose files
+in ``game/`` before any archive, so a loose patch file must keep winning. The one
+exception is a file an ``ExtractionLedger`` proves RenLocalizer extracted earlier.
 """
 
 import pickle
@@ -19,9 +20,11 @@ import hashlib
 import logging
 import os
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Tuple, Optional, BinaryIO
+from typing import Dict, Iterator, List, Tuple, Optional, BinaryIO
+
+from src.utils.extraction_ledger import ExtractionLedger, file_fingerprint
 
 
 # ============================================================================
@@ -143,6 +146,9 @@ class ExtractResult:
     extracted: int = 0
     skipped_existing: int = 0
     errors: int = 0
+    updated: int = 0
+    # Loose files that differ from the archive and were not extracted by us.
+    conflicts: List[str] = field(default_factory=list)
 
 
 def _decode_name(name) -> str:
@@ -160,8 +166,11 @@ class RPAParser:
     def __init__(self):
         self.logger = logging.getLogger(__name__)
         self.last_result = ExtractResult()
+        self._ledger: Optional[ExtractionLedger] = None
+        self._compare = False
 
-    def extract_archive(self, rpa_path: Path, output_dir: Path, overwrite: bool = False) -> bool:
+    def extract_archive(self, rpa_path: Path, output_dir: Path, overwrite: bool = False,
+                        ledger: Optional[ExtractionLedger] = None) -> bool:
         """
         Extract all files from an RPA archive.
 
@@ -170,16 +179,21 @@ class RPAParser:
             output_dir: Directory to extract files to (archive names are relative to it)
             overwrite: Replace files that already exist. Off by default because
                 Ren'Py uses the loose file over the one in an archive.
+            ledger: Record of earlier extractions; files it knows and that are
+                unchanged since are replaced by the archive's newer copy.
 
         Returns:
             bool: True when every entry was extracted or already present (an empty
             archive counts); details are in ``last_result``.
         """
         self.last_result = ExtractResult()
+        self.last_names: set = set()  # ledger keys of every file in the archive
         if not rpa_path.exists():
             self.logger.error(f"RPA file not found: {rpa_path}")
             return False
 
+        self._ledger = ledger
+        self._compare = ledger is not None and not ledger.seen(rpa_path)
         try:
             with open(rpa_path, 'rb') as f:
                 header = f.readline(256)
@@ -311,22 +325,24 @@ class RPAParser:
         result = ExtractResult()
         self.last_result = result
 
-        for filename, data_list in index.items():
+        ledger = self._ledger
+        # Sources first: Ren'Py may have rewritten a .rpyc after compiling, so it
+        # follows the decision made for the .rpy next to it.
+        entries = sorted(index.items(), key=lambda item: _decode_name(item[0]).lower().endswith(('.rpyc', '.rpymc')))
+        updated_keys = set()
+        self.last_names = set()
+
+        for filename, data_list in entries:
             try:
                 filename = _decode_name(filename)
 
-                # Get file info - format: [(offset, length, prefix), ...]
-                if len(data_list) != 1:
-                    raise ValueError("Expected one data record per file")
-
-                file_data = data_list[0]
-
-                if len(file_data) >= 2:
-                    offset = file_data[0] ^ key
-                    length = file_data[1] ^ key
-                    prefix = file_data[2] if len(file_data) > 2 else b''
-                else:
+                # [(offset, length, prefix)], or several (offset, length) parts that
+                # Ren'Py joins ("Compatibility path" in loader.py).
+                if not data_list or any(len(record) < 2 for record in data_list):
                     raise ValueError("Incomplete file record")
+                prefix = data_list[0][2] if len(data_list[0]) > 2 else b''
+                parts = [(record[0] ^ key, record[1] ^ key) for record in data_list]
+                length = sum(size for _offset, size in parts)
 
                 # Handle prefix (may be bytes or string)
                 if isinstance(prefix, str):
@@ -341,48 +357,85 @@ class RPAParser:
                     continue
 
                 # Ren'Py reads the loose file before the archive: keep it.
-                if not overwrite and out_path.is_file():
+                entry_key = ledger.key(out_path.relative_to(output_dir_resolved).as_posix()) if ledger else ""
+                self.last_names.add(entry_key)
+                exists = out_path.is_file()
+                if exists and not overwrite and (not self._compare or entry_key in ledger.claimed):
                     result.skipped_existing += 1
+                    if ledger:
+                        ledger.claimed.add(entry_key)
                     continue
 
                 out_path.parent.mkdir(parents=True, exist_ok=True)
 
-                read_len = length - len(prefix)
-                if read_len < 0:
+                parts[0] = (parts[0][0], parts[0][1] - len(prefix))
+                if parts[0][1] < 0:
                     self.logger.warning(f"Skipping malformed RPA entry (prefix longer than length): {filename}")
                     result.errors += 1
                     continue
-                if offset < 0 or offset + read_len > data_end:
+                if any(offset < 0 or size < 0 or offset + size > data_end for offset, size in parts):
                     raise ValueError("File data extends past the archive body")
+
+                if exists and not overwrite:
+                    ledger.claimed.add(entry_key)
+                    present = file_fingerprint(out_path)
+                    if present == [length, self._entry_crc(f, parts, prefix)]:
+                        ledger.files[entry_key] = present
+                        result.skipped_existing += 1
+                        continue
+                    if not (ledger.is_ours(entry_key, present) or entry_key[:-1] in updated_keys):
+                        result.skipped_existing += 1
+                        result.conflicts.append(out_path.relative_to(output_dir_resolved).as_posix())
+                        continue
 
                 temporary = tempfile.NamedTemporaryFile(dir=out_path.parent, suffix=".tmp", delete=False)
                 temp_path = Path(temporary.name)
                 try:
+                    crc = zlib.crc32(prefix)
                     with temporary:
                         temporary.write(prefix)
-                        f.seek(offset)
-                        remaining = read_len
-                        while remaining > 0:
-                            chunk = f.read(min(_COPY_CHUNK, remaining))
-                            if not chunk:
-                                raise OSError("Unexpected end of archive")
+                        for chunk in self._read_parts(f, parts):
                             temporary.write(chunk)
-                            remaining -= len(chunk)
+                            crc = zlib.crc32(chunk, crc)
                     os.replace(temp_path, out_path)
                 finally:
                     temp_path.unlink(missing_ok=True)
 
                 result.extracted += 1
+                if ledger:
+                    ledger.claimed.add(entry_key)
+                    ledger.files[entry_key] = [length, crc]
+                if exists:
+                    result.updated += 1
+                    updated_keys.add(entry_key)
 
             except Exception as e:
                 self.logger.warning(f"Failed to extract {filename}: {e}")
                 result.errors += 1
 
         self.logger.info(
-            f"Extracted {result.extracted} files, {result.skipped_existing} already present, "
+            f"Extracted {result.extracted} files ({result.updated} updated), "
+            f"{result.skipped_existing} already present, {len(result.conflicts)} kept although different, "
             f"{result.errors} errors"
         )
         return result.errors == 0
+
+    @staticmethod
+    def _read_parts(f: BinaryIO, parts: List[Tuple[int, int]]) -> Iterator[bytes]:
+        for offset, remaining in parts:
+            f.seek(offset)
+            while remaining > 0:
+                chunk = f.read(min(_COPY_CHUNK, remaining))
+                if not chunk:
+                    raise OSError("Unexpected end of archive")
+                yield chunk
+                remaining -= len(chunk)
+
+    def _entry_crc(self, f: BinaryIO, parts: List[Tuple[int, int]], prefix: bytes) -> int:
+        crc = zlib.crc32(prefix)
+        for chunk in self._read_parts(f, parts):
+            crc = zlib.crc32(chunk, crc)
+        return crc
 
 
 # Convenience function

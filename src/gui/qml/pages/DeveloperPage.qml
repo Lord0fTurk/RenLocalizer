@@ -276,7 +276,7 @@ Item {
             Layout.fillHeight: true
             clip: true
             model: developerBackend.items
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            ScrollBar.vertical: RlScrollBar {}
 
             Label {
                 anchors.centerIn: parent
@@ -294,7 +294,7 @@ Item {
 
             delegate: Item {
                 id: devPageRowItem
-                width: devPageList.width
+                width: devPageList.width - 12  // room for the scroll bar
                 height: devPageRowCol.implicitHeight + 16
 
                 Rectangle {

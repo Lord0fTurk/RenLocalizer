@@ -65,9 +65,9 @@ class GlossaryExtractor:
                 and clean_name.lower() not in COMMON_ENGLISH_STOPWORDS
                 and clean_name not in results
             ):
-                # Name -> same name: an empty target protects nothing, the
-                # identity entry keeps the name untranslated everywhere.
-                results[clean_name] = clean_name
+                # The user decides: type a translation, "Translate Empty", or
+                # "Fill Source". Until then AutoProtect keeps the name as it is.
+                results[clean_name] = ""
         
         # Add common terms
         for term, count in term_counter.most_common(50):

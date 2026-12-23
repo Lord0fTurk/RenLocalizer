@@ -19,6 +19,7 @@ from typing import List, Dict, Tuple, Optional
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from src.core.constants import SAY_ARGUMENTS_PATTERN, SPEAKER_CALL_PATTERN
 from src.utils.encoding import read_text_safely, save_text_safely
 
 _UNESCAPE_MAP = {'n': '\n', 't': '\t', '"': '"', "'": "'", '\\': '\\'}
@@ -29,13 +30,18 @@ _KEPT_ESCAPES = '{[%'
 _ESCAPE_SEQ_RE = re.compile(r'\\(.)', re.S)
 
 
+_BRACKETS_RE = re.compile(SAY_ARGUMENTS_PATTERN)
+
+
 def _corrupt_tail(tail: Optional[str]) -> bool:
     """True when a say "tail" swallowed part of the text.
 
     Lines damaged by the old escaped-quote bug look like
     's "Y trae los \\"resultados\\"" with you."': the leftover ' with you."'
-    is read as a "with" clause. A real clause never contains a quote.
+    is read as a "with" clause. Real clauses have quotes only inside brackets,
+    as in '(what_color="#fff")'.
     """
+    tail = _BRACKETS_RE.sub("", tail or "")
     return bool(tail) and ('"' in tail or "'" in tail)
 
 
@@ -146,12 +152,12 @@ class TLParser:
         self._new_re = re.compile(r'^\s*new\s+(?P<quote>["\'])(?P<text>.*)(?P=quote)\s*$')
         
         # Speaker pattern: bare identifier (with optional dot/attributes) or quoted string
-        _speaker_pattern = r'(?P<speaker>[A-Za-z_][\w\.]*(?:\s+[^"\'\n]+)?|"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\')'
+        _speaker_pattern = rf'(?P<speaker>{SPEAKER_CALL_PATTERN}|' r'[A-Za-z_][\w\.]*(?:\s+[^"\'\n]+)?|"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\')'
 
         # Clauses Ren'Py allows after the text of a say statement. A menu's
         # caption is stored as 'who "what" nointeract'; without this tail the
         # line was not recognised and its translation was never filled in.
-        _say_tail = r'(?P<tail>(?:\s+(?:nointeract|with\s+[^\s(]+(?:\((?:[^()]|\([^()]*\))*\))?|id\s+\w+|\((?:[^()]|\([^()]*\))*\)))*)'
+        _say_tail = r'(?P<tail>(?:\s+(?:nointeract|with\s+[^\s(]+(?:\((?:[^()]|\([^()]*\))*\))?|id\s+\w+|' + SAY_ARGUMENTS_PATTERN + r'))*)'
 
         # Body of a quoted Ren'Py string. An escaped quote (\") or any other
         # backslash escape is consumed as a unit, so the text can only end at a

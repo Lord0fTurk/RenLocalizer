@@ -9,6 +9,7 @@ import logging
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -34,7 +35,9 @@ from src.utils.updater.target import DIRECTORY_PACKAGES, UpdateTarget
 
 _LOCK_WAIT_TIMEOUT_S = 25.0
 _LOCK_RETRY_INTERVAL_S = 0.25
-_HEALTH_TIMEOUT_S = 60.0
+# The first start of a new version is slow on a hard disk or under an antivirus scan.
+_HEALTH_TIMEOUT_S = 180.0
+_RENAME_RETRY_S = 20.0
 _HANDOFF_TIMEOUT_S = 15.0
 _PREPARED_TIMEOUT_S = 60.0
 
@@ -188,35 +191,61 @@ def _wait_until_unlocked(
     )
 
 
-def _remove_entry(path: Path) -> None:
-    if path.is_dir() and not path.is_symlink():
-        shutil.rmtree(path)
-    else:
-        path.unlink(missing_ok=True)
+def _rename(source: Path, dest: Path) -> None:
+    """Rename, waiting out a short lock (antivirus, a process that is still closing)."""
+    deadline = time.monotonic() + _RENAME_RETRY_S
+    while True:
+        try:
+            os.replace(str(source), str(dest))
+            return
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(_LOCK_RETRY_INTERVAL_S)
 
 
 def restore_from_backup(install_path: Path, backup_dir: Path, *, additions: tuple[str, ...] = ()) -> bool:
-    """Restore backed-up entries and remove files introduced by the update."""
+    """Put the backed-up entries back and take out what the update introduced.
+
+    The new entries are renamed aside, never deleted in place: a single locked
+    file would leave a half-deleted package. When one cannot be moved, the ones
+    already moved return, so the installation stays one complete version.
+    """
     if not backup_dir.is_dir():
         return False
+    saved = {item: install_path / item.name.removeprefix(".lockprobe_") for item in backup_dir.iterdir()}
+    # Shorter than "payload/_internal", which fitted: a longer name would push deep
+    # files over Windows' 260 characters, where the app can no longer delete them.
+    aside = install_path / STAGING_DIR_NAME / "old"
+    moved: List[tuple[Path, Path]] = []
+    try:
+        for current in dict.fromkeys([*saved.values(), *(install_path / name for name in additions)]):
+            if not current.exists():
+                continue
+            aside.mkdir(parents=True, exist_ok=True)
+            parked = aside / uuid4().hex[:8]
+            _rename(current, parked)
+            moved.append((parked, current))
+    except OSError:
+        for parked, current in reversed(moved):
+            try:
+                _rename(parked, current)
+            except OSError:
+                logging.getLogger(__name__).exception("Could not return %s to %s", parked, current)
+        return False
     ok = True
-    for name in additions:
+    for item, dest in saved.items():
         try:
-            _remove_entry(install_path / name)
+            _rename(item, dest)
         except OSError:
             ok = False
-    for item in list(backup_dir.iterdir()):
-        dest = install_path / item.name.removeprefix(".lockprobe_")
-        try:
-            _remove_entry(dest)
-            shutil.move(str(item), str(dest))
-        except OSError:
-            ok = False
+    if ok:
+        shutil.rmtree(aside, ignore_errors=True)
     return ok
 
 
 def _install_item(staged_item: Path, dest_item: Path, log: logging.Logger) -> None:
-    """Moves a staged entry into place; copies it when the move is blocked.
+    """Moves a staged entry to *dest_item*; copies it when the move is blocked.
 
     The helper runs from the staged package, so Windows keeps its own loaded
     DLLs locked and renaming (or deleting) ``payload/_internal`` fails. Copying
@@ -242,23 +271,52 @@ def _swap_directory_payload(
     *,
     keep_runtime: bool = False,
 ) -> None:
-    """Replaces only package entries present in *payload_dir*, preserving user data."""
+    """Replaces only package entries present in *payload_dir*, preserving user data.
+
+    Every slow copy happens first, next to the installation. The installed files
+    are then exchanged with renames only, so a power cut during the copy leaves
+    the old version untouched.
+    """
     backup_dir.mkdir(parents=True, exist_ok=True)
     if any(backup_dir.iterdir()):
         raise OSError(f"Existing rollback files must be preserved: {backup_dir}")
 
-    for staged_item in sorted(payload_dir.iterdir()):
-        dest_item = install_path / staged_item.name
-        if dest_item.exists():
-            backup_item = backup_dir / staged_item.name
-            log.info("Backing up %s -> %s", dest_item, backup_item)
-            os.replace(dest_item, backup_item)
-        log.info("Installing %s -> %s", staged_item, dest_item)
-        if keep_runtime and staged_item.name == "_internal":
+    ready_dir = payload_dir.parent / "ready"
+    if ready_dir.exists():
+        shutil.rmtree(ready_dir)
+    ready_dir.mkdir(parents=True)
+    names = sorted(item.name for item in payload_dir.iterdir())
+    for name in names:
+        log.info("Preparing %s", name)
+        if keep_runtime and name == "_internal":
             # The Linux helper can load more modules from its staged runtime.
-            shutil.copytree(staged_item, dest_item, symlinks=True)
+            shutil.copytree(payload_dir / name, ready_dir / name, symlinks=True)
         else:
-            _install_item(staged_item, dest_item, log)
+            _install_item(payload_dir / name, ready_dir / name, log)
+
+    for name in names:
+        dest_item = install_path / name
+        if dest_item.exists():
+            log.info("Backing up %s", dest_item)
+            _rename(dest_item, backup_dir / name)
+        log.info("Installing %s", dest_item)
+        _rename(ready_dir / name, dest_item)
+
+
+def _kill_process_tree(process: subprocess.Popen) -> None:
+    """Stop the app and its children: a safe-graphics relaunch runs as a child
+    process and would keep the package files locked."""
+    try:
+        if sys.platform == "win32":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True,
+                           timeout=15, check=False, creationflags=subprocess.CREATE_NO_WINDOW)
+        else:
+            os.killpg(process.pid, signal.SIGKILL)  # started with its own session
+    except (OSError, subprocess.SubprocessError) as exc:
+        logging.getLogger(__name__).warning("Could not stop the process tree: %s", exc)
+    if process.poll() is None:
+        process.kill()
+    process.wait(timeout=10)
 
 
 def _wait_for_health(process: subprocess.Popen, marker: Path) -> None:
@@ -270,8 +328,7 @@ def _wait_for_health(process: subprocess.Popen, marker: Path) -> None:
         if marker.is_file():
             return
         time.sleep(_LOCK_RETRY_INTERVAL_S)
-    process.kill()
-    process.wait(timeout=10)
+    _kill_process_tree(process)
     raise TimeoutError("The updated application did not confirm startup in time.")
 
 

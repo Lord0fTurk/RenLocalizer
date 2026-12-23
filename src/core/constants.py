@@ -7,6 +7,26 @@ This file decouples hardcoded values from logic, making updates easier without c
 """
 
 # ============================================================================
+# REN'PY SYNTAX SHARED BY THE PARSER AND THE TL READER
+# ============================================================================
+
+_STR = r"""(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')"""
+# Arguments in brackets, two levels deep; brackets inside strings do not count.
+SAY_ARGUMENTS_PATTERN = (
+    r"""\((?:[^()"']|""" + _STR + r"""|\((?:[^()"']|""" + _STR + r""")*\))*\)"""
+)
+# A speaker written as an expression: Character("???", kind=eve) "Hello." or chars[0] "Hello."
+# _(), __(), ___() and _p() only mark a string, they never speak.
+SPEAKER_CALL_PATTERN = (
+    r"""(?!_{1,3}p?\s*\()[A-Za-z_][\w.]*(?:""" + SAY_ARGUMENTS_PATTERN + r"""|\[(?:[^\[\]"']|""" + _STR + r""")+\])"""
+)
+# What may follow the text of a say statement.
+SAY_CLAUSES_PATTERN = (
+    r"""(?:\s*(?:nointeract\b|(?:with|at)\s+[^\s(#]+(?:\((?:[^()]|\([^()]*\))*\))?|id\s+\w+|"""
+    + SAY_ARGUMENTS_PATTERN + r"""))*"""
+)
+
+# ============================================================================
 # TRANSLATION API ENDPOINTS
 # ============================================================================
 

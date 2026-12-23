@@ -404,7 +404,7 @@ def test_native_extraction_leaves_a_locked_existing_file_alone(tmp_path):
 
     assert (tmp_path / "script.rpy").read_bytes() == b"dialogue"
     assert target.read_bytes() == b"existing"
-    assert not archive.exists()
+    assert archive.exists()  # the only copy of the other asset.txt
     assert not list(tmp_path.glob("*.tmp"))
 
 

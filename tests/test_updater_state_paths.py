@@ -137,3 +137,29 @@ def test_update_failure_is_reported_once(installation, status):
     assert state.mark_update_healthy(installation, installation) is None
     with pytest.raises(OSError):  # the leftover files still protect themselves
         apply.require_update_slot(target_module.resolve_update_target())
+
+
+def test_file_left_by_the_lock_check_is_put_back(installation):
+    saved = _interrupted(installation, "applying")
+    backup = installation / "_update_backup"
+    backup.mkdir()
+    (backup / ".lockprobe_glossary.json").write_bytes(b"mine")
+
+    assert state.recover_interrupted_update(saved, installation, "2.9.3")
+
+    assert (installation / "glossary.json").read_bytes() == b"mine"
+    assert not any(backup.iterdir())
+    assert state.load_update_state(installation).status == "cancelled"
+
+
+def test_finished_rollback_frees_the_disk_and_allows_the_next_update(installation):
+    _interrupted(installation, "rolled_back")
+    for name in ("_update_backup", "_update_staging/payload/_internal"):
+        (installation / name).mkdir(parents=True)
+    (installation / "_update_staging/payload/_internal/m.dll").write_bytes(b"rejected")
+
+    assert state.mark_update_healthy(installation, installation)["event"] == "rolled_back"
+
+    assert not (installation / "_update_staging").exists()
+    assert not (installation / "_update_backup").exists()
+    apply.require_update_slot(target_module.resolve_update_target())

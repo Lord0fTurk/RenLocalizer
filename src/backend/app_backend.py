@@ -1598,6 +1598,12 @@ class AppBackend(QObject):
                 tl_dir = root / "game" / "tl" / self._target_language
         return bool(tl_dir and has_existing_tl_files(tl_dir))
 
+    @pyqtProperty(bool, notify=existingTranslationChanged)
+    def targetHasAuthorTranslation(self) -> bool:
+        """The game holds a translation in the target language that we did not write."""
+        languages = (self._project_info or {}).get("tl_author_languages") or []
+        return (self._target_language or "").lower() in {lang.lower() for lang in languages}
+
     @pyqtProperty("QVariantMap", notify=resumeInfoChanged)
     def resumeInfo(self) -> dict:
         """``{available, done, total}``: a stopped run of this game and language can be continued."""
@@ -1645,6 +1651,7 @@ class AppBackend(QObject):
             return  # a newer selection is being read
         self._project_info = info
         self.projectInfoChanged.emit()
+        self.existingTranslationChanged.emit()
         if info.get("ok") and info.get("path") and info["path"] != self._estimate_path:
             self._estimate_path = info["path"]
             self._start_line_count()

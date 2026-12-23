@@ -223,7 +223,7 @@ def cleanup_update_artifacts(install_path: Optional[Path] = None, state: Optiona
     if paths is None or (state is not None and not _state_paths_are_trusted(state, paths)):
         logger.warning("Ignoring untrusted updater cleanup paths")
         return
-    artifacts = paths[1:2] if state is not None and state.status == "failed" else paths[1:]
+    artifacts = paths[1:2] if state is not None and state.status in ("failed", "rolled_back") else paths[1:]
     for path in artifacts:
         if path.is_dir():
             shutil.rmtree(path, ignore_errors=True)
@@ -258,7 +258,19 @@ def recover_interrupted_update(state: UpdateState, data_dir: Path, running_versi
         swapped = backup is not None and backup.is_dir() and any(
             not item.name.startswith(".lockprobe_") for item in backup.iterdir()
         )
-        if state.status == "applying" and not swapped:
+        stranded = False
+        if backup is not None and backup.is_dir() and not swapped:
+            # The helper died while testing for locks: put the tested file back.
+            for item in list(backup.iterdir()):
+                original = Path(state.install_path) / item.name.removeprefix(".lockprobe_")
+                try:
+                    if original.exists():
+                        raise FileExistsError(original)
+                    os.replace(item, original)
+                except OSError as exc:
+                    logger.warning("Could not restore %s: %s", original, exc)
+                    stranded = True
+        if state.status == "applying" and not swapped and not stranded:
             settled = replace(state, status="cancelled", error="The update was interrupted before any file changed.")
         elif (state.status == "awaiting_health"
               and running_version.removeprefix("v") == state.target_version.removeprefix("v")):
@@ -306,6 +318,13 @@ def mark_update_healthy(
         # Report it once. A backup that still holds files keeps blocking updates.
         if acquire_update_lock(data_dir):
             try:
+                if state.status == "rolled_back":
+                    # The old version is back: the rejected package is only wasted space.
+                    cleanup_update_artifacts(install_path, state)
+                    try:
+                        Path(state.backup_dir).rmdir()
+                    except OSError as exc:
+                        logger.debug("Kept the update backup folder: %s", exc)
                 clear_update_state(data_dir)
             finally:
                 release_update_lock(data_dir)
