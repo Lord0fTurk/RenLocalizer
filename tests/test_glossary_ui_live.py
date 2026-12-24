@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+from PyQt6 import sip
 from PyQt6.QtCore import QUrl
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtQml import QQmlApplicationEngine
@@ -26,13 +28,27 @@ def _walk_items(node):
             yield from _walk_items(child)
 
 
-def test_glossary_add_button_opens_dialog_without_qml_errors(tmp_path: Path, monkeypatch):
+@pytest.fixture
+def qml_engine():
+    """A QML engine that is destroyed while the objects it binds to still exist.
+
+    Left to the garbage collector, an engine can outlive its backend and the next
+    processEvents() then crashes (seen with PyQt6 6.8 and 6.9 on Linux).
+    """
+    app = QGuiApplication.instance() or QGuiApplication([])
+    engine = QQmlApplicationEngine()
+    yield engine
+    sip.delete(engine)
+    app.processEvents()
+
+
+def test_glossary_add_button_opens_dialog_without_qml_errors(tmp_path: Path, monkeypatch, qml_engine):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("RENLOCALIZER_SKIP_STARTUP_UPDATE_CHECK", "1")
 
     app = QGuiApplication.instance() or QGuiApplication([])
     warnings = []
-    engine = QQmlApplicationEngine()
+    engine = qml_engine
     engine.warnings.connect(lambda ws: warnings.extend([w.toString() for w in ws]))
 
     backend = AppBackend()
@@ -68,9 +84,6 @@ def test_glossary_add_button_opens_dialog_without_qml_errors(tmp_path: Path, mon
         if "GlossaryAddDialog" in obj.metaObject().className() and bool(obj.property("visible"))
     ]
     assert dialogs, "Add Term dialog did not open after clicking Add Term"
-
-    engine.deleteLater()
-    app.processEvents()
 
 
 def test_glossary_update_fill_and_batch_translate(tmp_path: Path):
@@ -128,10 +141,10 @@ def test_glossary_update_fill_and_batch_translate(tmp_path: Path):
     assert toasts[-1][1] == "success"
 
 
-def test_long_glossary_shows_a_scroll_bar(tmp_path: Path, monkeypatch):
+def test_long_glossary_shows_a_scroll_bar(tmp_path: Path, monkeypatch, qml_engine):
     monkeypatch.setenv("RENLOCALIZER_SKIP_STARTUP_UPDATE_CHECK", "1")
     app = QGuiApplication.instance() or QGuiApplication([])
-    engine = QQmlApplicationEngine()
+    engine = qml_engine
     backend = AppBackend()
     backend.config.glossary_path = str(tmp_path / "glossary.json")
     backend.config.glossary = {f"Term {i}": "" for i in range(60)}
@@ -154,10 +167,10 @@ def test_long_glossary_shows_a_scroll_bar(tmp_path: Path, monkeypatch):
     assert bar.x() == bar.parentItem().width() - bar.width()
 
 
-def test_dashboard_warns_about_a_translation_made_by_others(tmp_path: Path, monkeypatch):
+def test_dashboard_warns_about_a_translation_made_by_others(tmp_path: Path, monkeypatch, qml_engine):
     monkeypatch.setenv("RENLOCALIZER_SKIP_STARTUP_UPDATE_CHECK", "1")
     app = QGuiApplication.instance() or QGuiApplication([])
-    engine = QQmlApplicationEngine()
+    engine = qml_engine
     backend = AppBackend()
     monkeypatch.setattr(backend.config, "save_config", lambda *a, **k: True)
     engine.rootContext().setContextProperty("appBackend", backend)

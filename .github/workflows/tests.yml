@@ -1,10 +1,7 @@
 name: Tests
 
 on:
-  push:
-    branches:
-      - main
-      - master
+  # Pushes to main run these through release.yml, which also builds.
   pull_request:
   workflow_dispatch:
   workflow_call:

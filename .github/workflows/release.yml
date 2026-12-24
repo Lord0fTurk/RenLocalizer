@@ -1,7 +1,12 @@
 name: Build and Release
 
 on:
+  # Every push to main tests and builds all packages; they stay on the run
+  # page. Only a version tag publishes a release (see the "release" job).
   push:
+    branches:
+      - main
+      - master
     tags:
       - '*'
   # Manual trigger for testing builds WITHOUT publishing a release.
