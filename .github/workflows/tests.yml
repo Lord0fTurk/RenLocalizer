@@ -35,7 +35,7 @@ jobs:
         python-version: ['3.11', '3.12', '3.13', '3.14']
         include:
           # macOS (Apple Silicon): one job on the Python the release DMG is built with
-          - os: macos-latest
+          - os: macos-15
             python-version: '3.12'
 
     steps:
