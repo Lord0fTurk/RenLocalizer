@@ -6,21 +6,25 @@ It depends on the engine; see the engine's page. Saves are not touched. **Tools 
 
 ## The game still opens in its old language
 
-Ren'Py: **Tools › Language Activation**. Games with their own language menu also list it in their preferences.
+Ren'Py: **Tools › Language the game starts in**. Games with their own language menu also list it in their preferences.
 
 ## Letters show as squares or empty boxes
 
-The game's font does not have your language's letters. Use the font tool of your engine: **Font Injection & Helper** (Ren'Py), **Repair fonts** (Unity), **Font check** and the font setting (Godot), the font setting (RPG Maker).
+The game's font does not have your language's letters. Use the font tool of your engine: **Fix the font** (Ren'Py), **Repair fonts** (Unity), **Font check** and **Font for missing letters** (Godot), **Font of the translation** (RPG Maker). The two settings are in **Settings › Games**.
 
 ## The game stops with an error
 
-- Ren'Py: **Tools › Translation Lint** shows the broken lines.
+- Ren'Py: **Tools › Look for mistakes** shows the broken lines.
 - Godot: [[The game does not start|Godot-Games]].
 - Or remove the translation and [tell us](https://github.com/Lord0fTurk/RenLocalizer/issues).
 
 ## Some lines are still not translated
 
-Names and sounds are often kept on purpose. Lines that would damage the game are kept in the original. Both can be edited on the **Texts** page.
+Names and sounds are often kept on purpose. Lines that would damage the game are kept in the original. After a run, **Correct these lines** opens the ones that were kept to protect the game. Everything can be edited on the [[Texts page|Texts-and-Glossary]].
+
+## How do I get back from the finished page?
+
+**Back to the Translate page** at the top, or **Translate** in the menu. **Another game** starts over with a new one.
 
 ## I stopped the run. Is it lost?
 
@@ -28,7 +32,7 @@ No. Finished lines are kept; press **Continue**.
 
 ## I want to translate everything again
 
-On the game's page choose **Translate everything again**.
+On the game's page open **Service and options** and choose **Translate everything again**.
 
 ## The AI refuses to translate
 
