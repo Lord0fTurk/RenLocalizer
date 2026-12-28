@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="408" height="88" viewBox="0 0 408 88" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, 'Noto Sans', Helvetica, Arial, sans-serif" role="img" aria-label="Windows"><rect x=".5" y=".5" width="407" height="87" rx="12" fill="#18191b" stroke="#33363b"/><rect x="20" y="22" width="44" height="44" rx="10.6" fill="#06b6d4" fill-opacity=".14"/><g transform="translate(31.0 33.0) scale(0.9167)" fill="none" stroke="#06b6d4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="3" rx="2" />
+  <line x1="8" x2="16" y1="21" y2="21" />
+  <line x1="12" x2="12" y1="17" y2="21" /></g><text x="80" y="41" font-size="18" font-weight="600" fill="#f4f4f5">Windows</text><text x="80" y="63" font-size="14" font-weight="400" fill="#a1a1aa">64-bit, ZIP</text><g transform="translate(376 35) scale(0.7500)" fill="none" stroke="#a1a1aa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3" />
+  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+  <path d="m7 10 5 5 5-5" /></g></svg>
