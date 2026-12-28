@@ -37,6 +37,11 @@ jobs:
   verify:
     uses: ./.github/workflows/tests.yml
 
+  # macOS runners can queue for a long time. Nothing the Windows/Linux release
+  # needs may depend on them.
+  verify-macos:
+    uses: ./.github/workflows/tests-macos.yml
+
   # ============================================
   # Windows Build (unchanged — onedir zip)
   # ============================================
@@ -61,6 +66,20 @@ jobs:
       - name: Build with PyInstaller
         run: |
           python -m PyInstaller RenLocalizer.spec
+
+      - name: Self-check of the packaged build
+        run: |
+          .\dist\RenLocalizerCLI\RenLocalizerCLI.exe --self-check
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # The shipped program has no console; only its exit code tells.
+          $gui = Start-Process .\dist\RenLocalizer\RenLocalizer.exe -ArgumentList '--self-check' -Wait -PassThru
+          exit $gui.ExitCode
+
+      - name: The package keeps the layout installed 2.9 copies accept
+        run: |
+          $allowed = "RenLocalizer.exe", "RenLocalizerCLI.exe", "RenLocalizer_SafeGraphics.bat", "_internal", "fonts"
+          $extra = Get-ChildItem dist/RenLocalizer -Name | Where-Object { $_ -notin $allowed }
+          if ($extra) { throw "These would stop the automatic update: $extra" }
 
       - name: Create archive
         run: |
@@ -109,6 +128,11 @@ jobs:
         run: |
           python -m PyInstaller RenLocalizer.spec
 
+      - name: Self-check of the packaged build
+        run: |
+          ./dist/RenLocalizerCLI/RenLocalizerCLI --self-check
+          ./dist/RenLocalizer/RenLocalizer --self-check
+
       - name: Smoke test Qt startup (Linux native)
         run: |
           export RENLOCALIZER_QT_SMOKE_TEST="1"
@@ -122,7 +146,7 @@ jobs:
 
       - name: Convert icon
         run: |
-          convert icon.ico[0] -resize 256x256 renlocalizer.png
+          convert icon.png -resize 256x256 renlocalizer.png
 
       - name: Bundle emoji font into build output
         run: |
@@ -234,7 +258,7 @@ jobs:
   # macOS Build → .app bundle → DMG
   # ============================================
   build-macos:
-    needs: [release-metadata, verify]
+    needs: [release-metadata, verify, verify-macos]
     runs-on: macos-15
     steps:
       - name: Checkout code
@@ -287,6 +311,10 @@ jobs:
           codesign --verify --deep --strict dist/RenLocalizer.app
           echo "✓ Ad-hoc signature valid"
 
+      - name: Self-check of the packaged build
+        run: |
+          ./dist/RenLocalizer.app/Contents/MacOS/RenLocalizer --self-check
+
       - name: Smoke test Qt startup (offscreen)
         run: |
           export RENLOCALIZER_QT_SMOKE_TEST="1"
@@ -335,7 +363,7 @@ jobs:
   # ============================================
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
-    needs: [build-windows, build-linux, build-macos]
+    needs: [build-windows, build-linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -355,11 +383,6 @@ jobs:
         with:
           name: linux-build-targz
 
-      - name: Download macOS artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: macos-build
-
       - name: Generate SHA256 checksums
         run: sha256sum RenLocalizer-* > SHA256SUMS.txt
 
@@ -370,10 +393,33 @@ jobs:
             RenLocalizer-Windows-x64.zip
             RenLocalizer-Linux-x64.AppImage
             RenLocalizer-Linux-x64.tar.gz
-            RenLocalizer-macOS-arm64.dmg
             SHA256SUMS.txt
           body: ""
           draft: false
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # ============================================
+  # Add the DMG to the release once macOS is done
+  # ============================================
+  release-macos:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    needs: [release, build-macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download macOS artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-build
+
+      - name: Add DMG and its checksum to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS.txt
+          sed -i '/ RenLocalizer-macOS-arm64.dmg$/d' SHA256SUMS.txt
+          sha256sum RenLocalizer-macOS-arm64.dmg >> SHA256SUMS.txt
+          gh release upload "$GITHUB_REF_NAME" RenLocalizer-macOS-arm64.dmg SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"

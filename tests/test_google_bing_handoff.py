@@ -3,13 +3,14 @@ import asyncio
 import urllib.parse
 from types import SimpleNamespace
 
-from src.core.translators.base import IN_FALLBACK
-from src.core.translator import (
+from src.translation.base import IN_FALLBACK
+from src.translation import (
     GoogleTranslator,
     TranslationEngine,
     TranslationRequest,
     TranslationResult,
 )
+from src.games.renpy.guard import RENPY_GUARD
 
 
 def _make_translator() -> GoogleTranslator:
@@ -32,7 +33,7 @@ def _make_translator() -> GoogleTranslator:
 
 
 def _req(text, engine=TranslationEngine.GOOGLE):
-    return TranslationRequest(text=text, source_lang="en", target_lang="tr", engine=engine, metadata={})
+    return TranslationRequest(text=text, source_lang="en", target_lang="tr", engine=engine, metadata={}, guard=RENPY_GUARD)
 
 
 def _result(req, text, ok=True, engine=TranslationEngine.GOOGLE):

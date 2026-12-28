@@ -1,5 +1,5 @@
 def test_protect_restore_nested_placeholders():
-    from src.core.translator import protect_renpy_syntax, restore_renpy_syntax
+    from src.games.renpy.syntax_guard import protect_renpy_syntax, restore_renpy_syntax
 
     samples = [
         "Hello {[player]} and {color=#fff}[score]{/color}",
@@ -18,7 +18,7 @@ def test_protect_restore_nested_placeholders():
 
 
 def test_triple_quote_placeholder_preservation():
-    from src.core.translator import protect_renpy_syntax, restore_renpy_syntax
+    from src.games.renpy.syntax_guard import protect_renpy_syntax, restore_renpy_syntax
 
     s = '"""Line1 {color=#fff}[player]{/color}\nLine2 """'
     protected, placeholders = protect_renpy_syntax(s)

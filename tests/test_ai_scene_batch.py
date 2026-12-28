@@ -3,10 +3,11 @@ Tests for Context-Aware Scene / Screenplay Batch Mode in AI Translator.
 Validates scene building with speaker attribution, robust regex parsing,
 and fallback behaviors.
 """
-from src.core.ai_translator import (
+from src.translation.ai_translator import (
     _build_scene_batch,
     _parse_scene_batch,
 )
+from src.games.renpy.guard import RENPY_GUARD
 
 
 def test_build_scene_batch_with_speakers():
@@ -105,8 +106,8 @@ def test_parse_scene_batch_preserves_renpy_tokens():
 def test_translate_batch_scene_mode_integration(monkeypatch):
     import asyncio
     from unittest.mock import AsyncMock
-    from src.core.ai_translator import OpenAITranslator
-    from src.core.translator import TranslationRequest, TranslationEngine
+    from src.translation.ai_translator import OpenAITranslator
+    from src.translation import TranslationRequest, TranslationEngine
     from src.utils.config import ConfigManager
 
     cfg = ConfigManager()
@@ -123,8 +124,8 @@ def test_translate_batch_scene_mode_integration(monkeypatch):
     tr._call_api = AsyncMock(return_value=fake_scene_response)
 
     reqs = [
-        TranslationRequest(text="What are we doing here?", source_lang="en", target_lang="tr", engine=TranslationEngine.OPENAI, metadata={"character": "Alice"}),
-        TranslationRequest(text="Wait, it's dangerous!", source_lang="en", target_lang="tr", engine=TranslationEngine.OPENAI, metadata={"character": "Bob"}),
+        TranslationRequest(text="What are we doing here?", source_lang="en", target_lang="tr", engine=TranslationEngine.OPENAI, metadata={"character": "Alice"}, guard=RENPY_GUARD),
+        TranslationRequest(text="Wait, it's dangerous!", source_lang="en", target_lang="tr", engine=TranslationEngine.OPENAI, metadata={"character": "Bob"}, guard=RENPY_GUARD),
     ]
 
     results = asyncio.run(tr.translate_batch(reqs))

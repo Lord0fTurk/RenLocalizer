@@ -4,8 +4,8 @@
 import hashlib
 from pathlib import Path
 
-from src.core.parser import RenPyParser, say_attrs_of
-from src.core.pipeline.extraction import generate_native_tlid_content
+from src.games.renpy.extract.parser import RenPyParser, say_attrs_of
+from src.games.renpy.extract.extraction import generate_native_tlid_content
 from src.utils.config import ConfigManager
 
 

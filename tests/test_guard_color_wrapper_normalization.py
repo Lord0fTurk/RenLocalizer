@@ -20,11 +20,8 @@ Covers:
 
 import pytest
 
-from src.core.pipeline.constants import OUTER_COLOR_WRAPPER_RE, SAFE_COLOR_HEX_RE
-from src.core.pipeline.translating import (
-    classify_translation_corruption,
-    normalize_outer_color_wrapper,
-)
+from src.games.renpy.patterns import OUTER_COLOR_WRAPPER_RE, SAFE_COLOR_HEX_RE
+from src.games.renpy.text_checks import classify_translation_corruption, normalize_outer_color_wrapper
 
 
 # The five exact pairs observed in diagnostic_turkish.json:37663-37697.
@@ -290,7 +287,7 @@ class TestWrapperRegexShape:
 # ==================================================================
 class TestSavePathParity:
     def test_extract_raw_mapping_unwraps_color_wrappers(self):
-        from src.core.pipeline.saving import _extract_raw_mapping
+        from src.games.renpy.write.saving import _extract_raw_mapping
 
         class MockEntry:
             def __init__(self, original, translated, line=10):
@@ -324,7 +321,7 @@ class TestSavePathParity:
         assert skipped_corrupt == 0
 
     def test_unwrapped_matching_original_is_excluded_from_mapping(self):
-        from src.core.pipeline.saving import _extract_raw_mapping
+        from src.games.renpy.write.saving import _extract_raw_mapping
 
         class MockEntry:
             def __init__(self, original, translated, line=10):
@@ -354,7 +351,7 @@ class TestSavePathParity:
 # ==================================================================
 class TestStaleTLRequeuePolicy:
     def test_stale_corrupted_tl_entries_are_reopened_for_translation(self):
-        from src.core.pipeline.extraction import reopen_stale_tl_entries
+        from src.games.renpy.extract.extraction import reopen_stale_tl_entries
 
         class MockEntry:
             def __init__(self, original, translated, line=10):

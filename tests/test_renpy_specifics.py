@@ -13,9 +13,9 @@ Covers:
 
 import pytest
 import re
-from src.core.parser import RenPyParser
-from src.core.output_formatter import RenPyOutputFormatter
-from src.core.syntax_guard import protect_renpy_syntax, restore_renpy_syntax, PROTECT_RE
+from src.games.renpy.extract.parser import RenPyParser
+from src.games.renpy.extract.output_formatter import RenPyOutputFormatter
+from src.games.renpy.syntax_guard import protect_renpy_syntax, restore_renpy_syntax, PROTECT_RE
 
 
 # =============================================================================

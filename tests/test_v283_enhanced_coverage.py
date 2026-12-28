@@ -13,6 +13,7 @@ Strengthens:
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from src.games.renpy.guard import RENPY_GUARD
 
 
 
@@ -24,7 +25,7 @@ class TestCacheClearPersistence:
     """Extended tests for translation cache save/clear/reload cycle."""
 
     def test_save_empty_cache_writes_empty_json(self, tmp_path: Path):
-        from src.core.translator import TranslationManager
+        from src.translation import TranslationManager
         cache_file = tmp_path / "translation_cache.json"
         manager = TranslationManager()
         manager.save_cache(str(cache_file))
@@ -32,7 +33,7 @@ class TestCacheClearPersistence:
         assert written == {}
 
     def test_clear_then_save_overwrites_previous_entries(self, tmp_path: Path):
-        from src.core.translator import TranslationManager, TranslationResult, TranslationEngine
+        from src.translation import TranslationManager, TranslationResult, TranslationEngine
         cache_file = tmp_path / "translation_cache.json"
         manager = TranslationManager()
 
@@ -55,7 +56,7 @@ class TestCacheClearPersistence:
         assert second_save == {}
 
     def test_multiple_engines_in_cache(self, tmp_path: Path):
-        from src.core.translator import TranslationManager, TranslationResult, TranslationEngine
+        from src.translation import TranslationManager, TranslationResult, TranslationEngine
         cache_file = tmp_path / "translation_cache.json"
         manager = TranslationManager()
 
@@ -71,7 +72,7 @@ class TestCacheClearPersistence:
         assert len(written) >= 2
 
     def test_unicode_text_in_cache_persists(self, tmp_path: Path):
-        from src.core.translator import TranslationManager, TranslationResult, TranslationEngine
+        from src.translation import TranslationManager, TranslationResult, TranslationEngine
         cache_file = tmp_path / "translation_cache.json"
         manager = TranslationManager()
 
@@ -87,7 +88,7 @@ class TestCacheClearPersistence:
         assert "日本語テスト" in content or "Japonca Test" in content
 
     def test_save_to_nonexistent_directory_creates_parent(self, tmp_path: Path):
-        from src.core.translator import TranslationManager
+        from src.translation import TranslationManager
         cache_file = tmp_path / "subdir" / "deep" / "cache.json"
         assert not cache_file.parent.exists()
         manager = TranslationManager()
@@ -103,7 +104,7 @@ class TestTranslationIdEnhanced:
     """Extended translation ID computation and roundtrip tests."""
 
     def test_basic_roundtrip(self, tmp_path: Path):
-        from src.core.tl_parser import TLParser
+        from src.games.renpy.extract.tl_parser import TLParser
         tl_content = 'translate turkish strings:\n    old "Hello"\n    new ""\n'
         tl_file = tmp_path / "strings.rpy"
         tl_file.write_text(tl_content, encoding="utf-8")
@@ -117,7 +118,7 @@ class TestTranslationIdEnhanced:
         assert 'new "Merhaba"' in updated
 
     def test_unicode_text_id_computation(self, tmp_path: Path):
-        from src.core.tl_parser import TLParser
+        from src.games.renpy.extract.tl_parser import TLParser
         tl_content = 'translate turkish strings:\n    old "日本語テスト"\n    new ""\n'
         tl_file = tmp_path / "strings.rpy"
         tl_file.write_text(tl_content, encoding="utf-8")
@@ -130,7 +131,7 @@ class TestTranslationIdEnhanced:
         assert tid  # ID should be computed, not empty
 
     def test_empty_string_id(self, tmp_path: Path):
-        from src.core.tl_parser import TLParser
+        from src.games.renpy.extract.tl_parser import TLParser
         tl_content = 'translate turkish strings:\n    old ""\n    new ""\n'
         tl_file = tmp_path / "strings.rpy"
         tl_file.write_text(tl_content, encoding="utf-8")
@@ -142,7 +143,7 @@ class TestTranslationIdEnhanced:
         assert isinstance(parsed.entries, list)
 
     def test_long_text_id_stability(self, tmp_path: Path):
-        from src.core.tl_parser import TLParser
+        from src.games.renpy.extract.tl_parser import TLParser
         long_text = "A" * 5000
         tl_content = f'translate turkish strings:\n    old "{long_text}"\n    new ""\n'
         tl_file = tmp_path / "strings.rpy"
@@ -157,7 +158,7 @@ class TestTranslationIdEnhanced:
 
     def test_same_text_same_id(self, tmp_path: Path):
         """Same file, line and text should always produce the same deterministic translation ID."""
-        from src.core.tl_parser import TLParser
+        from src.games.renpy.extract.tl_parser import TLParser
         parser = TLParser()
 
         tl_file = tmp_path / "strings.rpy"
@@ -186,7 +187,7 @@ class TestTranslationIdEnhanced:
 
     def test_special_chars_in_text(self, tmp_path: Path):
         """Quotes, backslashes, and Ren'Py tags should not break ID computation."""
-        from src.core.tl_parser import TLParser
+        from src.games.renpy.extract.tl_parser import TLParser
         texts = [
             'Hello "World"',
             "It's a test",
@@ -217,28 +218,28 @@ class TestSyntaxGuardEdgeCases:
     """Extended edge case tests for protect/restore round-trip."""
 
     def test_nested_tags(self):
-        from src.core.syntax_guard import protect_renpy_syntax, restore_renpy_syntax
+        from src.games.renpy.syntax_guard import protect_renpy_syntax, restore_renpy_syntax
         text = "{color=#fff}{b}Hello{/b}{/color}"
         protected, placeholders = protect_renpy_syntax(text)
         restored = restore_renpy_syntax(protected, placeholders)
         assert restored == text
 
     def test_empty_format_placeholder(self):
-        from src.core.syntax_guard import protect_renpy_syntax, restore_renpy_syntax
+        from src.games.renpy.syntax_guard import protect_renpy_syntax, restore_renpy_syntax
         text = "Score: {} / {}"
         protected, placeholders = protect_renpy_syntax(text)
         restored = restore_renpy_syntax(protected, placeholders)
         assert restored == text
 
     def test_escape_sequences(self):
-        from src.core.syntax_guard import protect_renpy_syntax, restore_renpy_syntax
+        from src.games.renpy.syntax_guard import protect_renpy_syntax, restore_renpy_syntax
         text = 'He said \\"Hello\\" and left\\n'
         protected, placeholders = protect_renpy_syntax(text)
         restored = restore_renpy_syntax(protected, placeholders)
         assert restored == text
 
     def test_mixed_brackets_and_tags(self):
-        from src.core.syntax_guard import protect_renpy_syntax, restore_renpy_syntax
+        from src.games.renpy.syntax_guard import protect_renpy_syntax, restore_renpy_syntax
         text = "[player_name] has {color=#f00}[score]{/color} points"
         protected, placeholders = protect_renpy_syntax(text)
         for key in placeholders.keys():
@@ -247,28 +248,28 @@ class TestSyntaxGuardEdgeCases:
         assert restored == text
 
     def test_very_long_text(self):
-        from src.core.syntax_guard import protect_renpy_syntax, restore_renpy_syntax
+        from src.games.renpy.syntax_guard import protect_renpy_syntax, restore_renpy_syntax
         text = ("A long dialogue with [player] and {b}bold{/b} text. " * 100).strip()
         protected, placeholders = protect_renpy_syntax(text)
         restored = restore_renpy_syntax(protected, placeholders)
         assert restored == text
 
     def test_only_tags_no_visible_text(self):
-        from src.core.syntax_guard import protect_renpy_syntax, restore_renpy_syntax
+        from src.games.renpy.syntax_guard import protect_renpy_syntax, restore_renpy_syntax
         text = "{p}{w}{nw}"
         protected, placeholders = protect_renpy_syntax(text)
         restored = restore_renpy_syntax(protected, placeholders)
         assert restored == text
 
     def test_percentage_format_specifiers(self):
-        from src.core.syntax_guard import protect_renpy_syntax, restore_renpy_syntax
+        from src.games.renpy.syntax_guard import protect_renpy_syntax, restore_renpy_syntax
         text = "%(name)s has %(count)d items"
         protected, placeholders = protect_renpy_syntax(text)
         restored = restore_renpy_syntax(protected, placeholders)
         assert restored == text
 
     def test_dot_format_specifiers(self):
-        from src.core.syntax_guard import protect_renpy_syntax, restore_renpy_syntax
+        from src.games.renpy.syntax_guard import protect_renpy_syntax, restore_renpy_syntax
         text = "{0} has {1} items and {name} score"
         protected, placeholders = protect_renpy_syntax(text)
         restored = restore_renpy_syntax(protected, placeholders)
@@ -283,7 +284,7 @@ class TestGoogleHtmlModeGuard:
     """Extended HTML protection mode behavior tests."""
 
     def test_web_endpoints_disable_html(self):
-        from src.core.translator import GoogleTranslator
+        from src.translation import GoogleTranslator
         cfg = SimpleNamespace(
             translation_settings=SimpleNamespace(
                 use_multi_endpoint=True,
@@ -300,12 +301,12 @@ class TestGoogleHtmlModeGuard:
         assert translator.use_html_protection is False
 
     def test_no_config_defaults_to_no_html(self):
-        from src.core.translator import GoogleTranslator
+        from src.translation import GoogleTranslator
         translator = GoogleTranslator(config_manager=None)
         assert translator.use_html_protection is False
 
     def test_html_protection_flag_respected_when_false(self):
-        from src.core.translator import GoogleTranslator
+        from src.translation import GoogleTranslator
         cfg = SimpleNamespace(
             translation_settings=SimpleNamespace(
                 use_multi_endpoint=True,
@@ -338,7 +339,7 @@ class TestExporterEnhanced:
         return project_dir, tl_dir
 
     def test_empty_strings_json_produces_no_output(self, tmp_path: Path):
-        from src.core.exporter import export_strings_to_rpy
+        from src.games.renpy.write.exporter import export_strings_to_rpy
         project_dir, tl_dir = self._prepare_tl_dir(tmp_path)
         (tl_dir / "strings.json").write_text("{}", encoding="utf-8")
 
@@ -351,7 +352,7 @@ class TestExporterEnhanced:
             assert 'old "' not in content or len(content) < 200  # Just header
 
     def test_unicode_translations_exported_correctly(self, tmp_path: Path):
-        from src.core.exporter import export_strings_to_rpy
+        from src.games.renpy.write.exporter import export_strings_to_rpy
         project_dir, tl_dir = self._prepare_tl_dir(tmp_path)
         (tl_dir / "strings.json").write_text(
             json.dumps({"Hello": "Merhaba", "日本語": "Japonca"}, ensure_ascii=False),
@@ -362,7 +363,7 @@ class TestExporterEnhanced:
         assert result is True
 
     def test_large_strings_json_does_not_crash(self, tmp_path: Path):
-        from src.core.exporter import export_strings_to_rpy
+        from src.games.renpy.write.exporter import export_strings_to_rpy
         project_dir, tl_dir = self._prepare_tl_dir(tmp_path)
 
         # 1000 entries
@@ -384,7 +385,7 @@ class TestPreprotectedRequests:
     """Extended preprotected request handling tests."""
 
     def test_glossary_placeholders_preserved(self):
-        from src.core.translator import GoogleTranslator, TranslationEngine, TranslationRequest
+        from src.translation import GoogleTranslator, TranslationEngine, TranslationRequest
         translator = GoogleTranslator(config_manager=None)
         placeholders = {
             "⟦RLPHABC123_0⟧": "[player]",
@@ -398,20 +399,20 @@ class TestPreprotectedRequests:
                 "preprotected": True,
                 "placeholders": placeholders,
                 "original_text": "Merhaba [player] ve Mary",
-            },
+            }, guard=RENPY_GUARD,
         )
         protected_text, prepared_placeholders, use_html = translator._prepare_request_protection(req)
         assert protected_text == req.text
         assert prepared_placeholders is placeholders
 
     def test_empty_metadata_non_preprotected(self):
-        from src.core.translator import GoogleTranslator, TranslationEngine, TranslationRequest
+        from src.translation import GoogleTranslator, TranslationEngine, TranslationRequest
         translator = GoogleTranslator(config_manager=None)
         req = TranslationRequest(
             text="Simple text",
             source_lang="en", target_lang="tr",
             engine=TranslationEngine.GOOGLE,
-            metadata={},
+            metadata={}, guard=RENPY_GUARD,
         )
         protected_text, placeholders, use_html = translator._prepare_request_protection(req)
         # Simple text without Ren'Py syntax — should pass through unchanged
@@ -419,7 +420,7 @@ class TestPreprotectedRequests:
         assert isinstance(placeholders, dict)
 
     def test_preprotected_with_no_placeholders(self):
-        from src.core.translator import GoogleTranslator, TranslationEngine, TranslationRequest
+        from src.translation import GoogleTranslator, TranslationEngine, TranslationRequest
         translator = GoogleTranslator(config_manager=None)
         req = TranslationRequest(
             text="Plain text no syntax",
@@ -429,7 +430,7 @@ class TestPreprotectedRequests:
                 "preprotected": True,
                 "placeholders": {},
                 "original_text": "Plain text no syntax",
-            },
+            }, guard=RENPY_GUARD,
         )
         protected_text, prepared_placeholders, use_html = translator._prepare_request_protection(req)
         assert protected_text == "Plain text no syntax"

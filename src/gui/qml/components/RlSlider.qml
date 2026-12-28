@@ -16,7 +16,8 @@ T.Slider {
         height: 4; radius: 2
         color: Theme.borderControl
         Rectangle {
-            width: control.visualPosition * parent.width
+            anchors.left: parent.left
+            width: control.position * parent.width
             height: parent.height; radius: 2
             color: Theme.txt2
         }

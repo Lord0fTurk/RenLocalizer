@@ -16,8 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from src.core.output_formatter import RenPyOutputFormatter
-from src.core.parser import RenPyParser
+from src.games.renpy.extract.output_formatter import RenPyOutputFormatter
+from src.games.renpy.extract.parser import RenPyParser
 
 
 @pytest.fixture

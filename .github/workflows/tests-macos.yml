@@ -1,0 +1,42 @@
+name: Tests (macOS)
+
+# Separate from tests.yml: release.yml publishes Windows and Linux without
+# waiting for this one, and adds the DMG after it passes.
+on:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+jobs:
+  core-regression-macos:
+    name: Core regression (py3.12, macos-15)
+    # Apple Silicon, on the Python the release DMG is built with.
+    runs-on: macos-15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
+
+      - name: Run targeted regression suite
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+          QSG_RHI_BACKEND: software
+        run: python -m pytest tests/ -q --rootdir .
+
+      - name: Smoke test source Qt startup
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          export RENLOCALIZER_QT_SMOKE_TEST="1"
+          python run.py

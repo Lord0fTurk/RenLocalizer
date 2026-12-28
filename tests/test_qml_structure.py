@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Main.qml is the window shell; pages, the sidebar and the dialogs are files.
+"""Main.qml is the window shell; pages, the top bar and the dialogs are files.
 
 The moved files still use names that live in Main.qml (root, showToast(), the
 file dialogs, ...). QML resolves those through the component that instantiates
@@ -17,16 +17,17 @@ QML = Path(__file__).resolve().parents[1] / "src" / "gui" / "qml"
 
 # instance id in Main.qml -> file
 MOVED = {
-    "sidebarPane": "components/Sidebar.qml",
+    "topBar": "components/TopBar.qml",
     "pageDashboard": "pages/DashboardPage.qml",
     "pageSettings": "pages/SettingsPage.qml",
     "pageLogs": "pages/LogPage.qml",
     "pageToolbox": "pages/ToolboxPage.qml",
     "pageGlossary": "pages/GlossaryPage.qml",
     "pageDeveloper": "pages/DeveloperPage.qml",
-    "completionDialog": "dialogs/CompletionDialog.qml",
     "updateDialog": "dialogs/UpdateDialog.qml",
     "factoryResetDialog": "dialogs/FactoryResetDialog.qml",
+    "confirmToolDialog": "dialogs/ConfirmToolDialog.qml",
+    "chooseGameDialog": "dialogs/ChooseGameDialog.qml",
     "factoryResetDoneDialog": "dialogs/FactoryResetDoneDialog.qml",
 }
 _STRING = re.compile(r'"(?:[^"\\]|\\.)*"' + r"|'(?:[^'\\]|\\.)*'")
@@ -184,7 +185,7 @@ def _check_page_navigation(_tmp_path: Path):
         for nav in (1, 2, 3, 4, 5, 0):
             QQmlExpression(context, root, f"root.navIndex = {nav}").evaluate()
             pump(0.35)
-        for sub in (0, 1, 2):
+        for sub in (0, 1, 2, 3):
             QQmlExpression(context, root, f"root.navIndex = 1; pageSettings.settingsSubTab = {sub}").evaluate()
             pump(0.2)
     finally:
@@ -194,5 +195,5 @@ def _check_page_navigation(_tmp_path: Path):
         sip.delete(backend)
 
     assert not raised, "A backend slot raised while a page opened:\n" + "\n".join(raised)
-    script_errors = [e for e in qml_errors if "TypeError" in e or "ReferenceError" in e]
+    script_errors = [e for e in qml_errors if any(kind in e for kind in ("TypeError", "ReferenceError", "Binding loop", "Unable to assign"))]
     assert not script_errors, "QML script errors while paging:\n" + "\n".join(script_errors)

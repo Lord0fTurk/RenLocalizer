@@ -15,7 +15,7 @@ of dialogue was dropped — 325 lines in FunTanariZ 1.12 alone.
 
 import pytest
 
-from src.core.parser import RenPyParser
+from src.games.renpy.extract.parser import RenPyParser
 
 
 @pytest.fixture(scope="module")

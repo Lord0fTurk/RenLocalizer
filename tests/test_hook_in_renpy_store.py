@@ -8,9 +8,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.core.deep_extraction import is_sentence_value
-from src.core.parser import RenPyParser
-from src.core.runtime_hook_template import render_runtime_hook
+from src.games.renpy.extract.deep_extraction import is_sentence_value
+from src.games.renpy.extract.parser import RenPyParser
+from src.games.renpy.write.runtime_hook_template import render_runtime_hook
 from src.utils.config import ConfigManager
 
 
@@ -120,7 +120,7 @@ def test_sentence_held_in_a_variable_is_extracted_with_deep_extraction_off(tmp_p
 
 @pytest.mark.parametrize("value, expected", [("Are you from the same town?", ["Are you from the same town?"]), ("Thomas", [])])
 def test_compiled_script_gives_the_same_sentences(value, expected):
-    from src.core.rpyc_reader import ASTTextExtractor, FakeDefault
+    from src.games.renpy.extract.rpyc_reader import ASTTextExtractor, FakeDefault
 
     config = ConfigManager()
     config.translation_settings.enable_deep_extraction = False

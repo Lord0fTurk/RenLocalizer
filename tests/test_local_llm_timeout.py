@@ -1,7 +1,7 @@
 """Local model timeout: raised by the user's setting, longer on the built-in CPU runtime."""
 from types import SimpleNamespace
 
-from src.core.ai_translator import LocalLLMTranslator
+from src.translation.ai_translator import LocalLLMTranslator
 from src.utils.constants import AI_LOCAL_CPU_TIMEOUT, AI_LOCAL_TIMEOUT
 
 

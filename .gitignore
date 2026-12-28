@@ -64,6 +64,8 @@ AGENTS.md
 BUILD.md
 COMPREHENSIVE_ANALYSIS_TR.md
 EXTRACTION_COVERAGE_FINAL_REPORT.md
+doc/
+docs/
 
 # Debug & temp
 debug_out.txt
@@ -94,4 +96,7 @@ temp/
 # ── Ren'Py SDK reference (not part of the project) ───────────────────
 # Full Ren'Py engine source + sample games, kept locally for lexer/parser
 # reference. 87 MB + copyrighted assets — never commit.
-renpy/
+/renpy/
+
+# Sibling localizer projects, local reference only
+/Projeler/

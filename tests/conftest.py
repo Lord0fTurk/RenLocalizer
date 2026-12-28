@@ -5,8 +5,10 @@ Ensures deterministic, headless Qt environment execution across CI and local run
 """
 
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -17,6 +19,27 @@ if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 
+# Nor the developer's settings, cache, glossary and run history: the data folder is
+# looked up in these, by this process and by the ones it starts.
+_DATA_HOME = tempfile.mkdtemp(prefix="renlocalizer-tests-")
+os.environ["APPDATA"] = _DATA_HOME
+os.environ["XDG_DATA_HOME"] = _DATA_HOME
+if sys.platform == "darwin":
+    os.environ["HOME"] = _DATA_HOME
+
+
+@pytest.fixture(autouse=True)
+def _no_settings_left_behind():
+    """A test that saves settings must not change what the next one starts with."""
+    yield
+    for left in Path(_DATA_HOME).rglob("config.json"):
+        left.unlink()
+
+
+def pytest_unconfigure(config):
+    shutil.rmtree(_DATA_HOME, ignore_errors=True)
+
+
 # Tests must never read or write the developer's real credential store
 # (Windows Credential Manager / Secret Service); see src/utils/secret_store.py.
 os.environ["RENLOCALIZER_NO_KEYRING"] = "1"
@@ -24,6 +47,9 @@ os.environ["RENLOCALIZER_NO_KEYRING"] = "1"
 # The default target language follows the operating system. Pin it so the suite
 # means the same on every machine; tests of the detection itself override it.
 os.environ["RENLOCALIZER_TARGET_LANG"] = "tr"
+
+# Nor what the older separate apps keep on the developer's computer.
+os.environ["RENLOCALIZER_OLD_APPS_DIR"] = os.path.join(_PROJECT_ROOT, "tests", "no-such-folder")
 
 # Force Qt offscreen platform plugin in headless environments if not already specified
 if "QT_QPA_PLATFORM" not in os.environ and sys.platform != "win32":

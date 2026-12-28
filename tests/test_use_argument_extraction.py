@@ -1,4 +1,4 @@
-from src.core.rpyc_reader import ASTTextExtractor, FakeArgumentInfo, FakeSLUse
+from src.games.renpy.extract.rpyc_reader import ASTTextExtractor, FakeArgumentInfo, FakeSLUse
 
 
 def _extractor():

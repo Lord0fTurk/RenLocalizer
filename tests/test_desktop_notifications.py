@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 
 from src.utils.config import ConfigManager, AppSettings
 from src.backend.settings_backend import SettingsBackend
-from src.core.translator import TranslationManager
+from src.translation import TranslationManager
 
 
 def test_config_desktop_notifications_default():

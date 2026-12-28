@@ -12,10 +12,11 @@ Covers:
 """
 
 import pytest
-from src.core.pipeline.translating import (
+from src.pipeline.translating import (
     is_sentence_shaped_natural_language,
     should_retry_unchanged,
 )
+from src.games.renpy.guard import RENPY_GUARD
 
 
 class TestSentenceShapedClassification:
@@ -149,10 +150,10 @@ class TestFallbackCooldownGuard:
         import asyncio
         from types import SimpleNamespace
         from unittest.mock import AsyncMock, MagicMock
-        from src.core.pipeline.translating import retry_unchanged_candidate
-        from src.core.translator import TranslationEngine, TranslationRequest, TranslationResult
+        from src.pipeline.translating import retry_unchanged_candidate
+        from src.translation import TranslationEngine, TranslationRequest, TranslationResult
 
-        req = TranslationRequest("Return", "en", "tr", TranslationEngine.BING, metadata={"original_text": "Return"})
+        req = TranslationRequest("Return", "en", "tr", TranslationEngine.BING, metadata={"original_text": "Return"}, guard=RENPY_GUARD)
         unchanged = TranslationResult("Return", "Return", "en", "tr", TranslationEngine.BING, True)
 
         primary = MagicMock()
@@ -167,7 +168,7 @@ class TestFallbackCooldownGuard:
         loop = asyncio.new_event_loop()
         try:
             text, recovered = retry_unchanged_candidate(
-                loop, req, SimpleNamespace(original_text="Return"), "Return", manager, retry_kind="core_ui")
+                loop, req, "Return", "Return", manager, retry_kind="core_ui")
         finally:
             loop.close()
         return text, recovered, fallback.translate_single.await_count
@@ -186,8 +187,8 @@ class TestFallbackCooldownGuard:
         import asyncio
         from types import SimpleNamespace
         from unittest.mock import AsyncMock, MagicMock
-        from src.core.pipeline.translating import retry_unchanged_candidate
-        from src.core.translator import BingTranslator, TranslationEngine, TranslationRequest, TranslationResult
+        from src.pipeline.translating import retry_unchanged_candidate
+        from src.translation import BingTranslator, TranslationEngine, TranslationRequest, TranslationResult
 
         bing = BingTranslator()
         bing.translate_single = AsyncMock(return_value=TranslationResult(
@@ -196,12 +197,12 @@ class TestFallbackCooldownGuard:
         google.translate_single = AsyncMock()
         bing.set_fallback_translator(google)
 
-        req = TranslationRequest("Return", "en", "tr", TranslationEngine.BING, metadata={"original_text": "Return"})
+        req = TranslationRequest("Return", "en", "tr", TranslationEngine.BING, metadata={"original_text": "Return"}, guard=RENPY_GUARD)
         manager = SimpleNamespace(translators={TranslationEngine.BING: bing})
         loop = asyncio.new_event_loop()
         try:
             text, recovered = retry_unchanged_candidate(
-                loop, req, SimpleNamespace(original_text="Return"), "Return", manager, retry_kind="core_ui")
+                loop, req, "Return", "Return", manager, retry_kind="core_ui")
         finally:
             loop.close()
         assert (text, recovered) == ("Return", False)

@@ -1,4 +1,4 @@
-from src.core.ai_translator import _parse_json_batch
+from src.translation.ai_translator import _parse_json_batch
 
 
 def test_parse_json_batch_normal():

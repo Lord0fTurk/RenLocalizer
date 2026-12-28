@@ -7,8 +7,8 @@ are faithfully recovered by restore_renpy_syntax.
 """
 from pathlib import Path
 import random
-from src.core.parser import RenPyParser
-from src.core.syntax_guard import (
+from src.games.renpy.extract.parser import RenPyParser
+from src.games.renpy.syntax_guard import (
     protect_renpy_syntax,
     restore_renpy_syntax,
     validate_translation_integrity,

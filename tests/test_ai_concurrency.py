@@ -16,11 +16,11 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from src.core.ai_translator import LocalLLMTranslator, ai_lines_per_request
-from src.core.pipeline.orchestrator import TranslationPipeline
-from src.core.pipeline.translating import get_effective_translation_batch_size
-from src.core.tl_parser import TranslationEntry
-from src.core.translator import TranslationEngine, TranslationManager
+from src.translation.ai_translator import LocalLLMTranslator, ai_lines_per_request
+from renpy_helpers import RenPyRun
+from src.pipeline.translating import get_effective_translation_batch_size
+from src.games.renpy.extract.tl_parser import TranslationEntry
+from src.translation import TranslationEngine, TranslationManager
 from src.utils.config import ConfigManager, TranslationSettings
 
 _SCENE_ID_RE = re.compile(r"^\[(\d+)\]", re.MULTILINE)
@@ -86,11 +86,8 @@ def _run_pipeline(tmp_path, line_count: int, **overrides):
 
     manager = TranslationManager(config_manager=cfg)
     manager.add_translator(TranslationEngine.LOCAL_LLM, translator)
-    pipeline = TranslationPipeline(config=cfg, translation_manager=manager)
-    pipeline.project_path = str(tmp_path)
-    pipeline.target_language = "turkish"
-    pipeline.source_language = "en"
-    pipeline.engine = TranslationEngine.LOCAL_LLM
+    pipeline = RenPyRun(config=cfg, translation_manager=manager)
+    pipeline.configure(str(tmp_path), "turkish", "en", TranslationEngine.LOCAL_LLM)
 
     entries = [
         TranslationEntry(
@@ -99,7 +96,7 @@ def _run_pipeline(tmp_path, line_count: int, **overrides):
         )
         for i in range(line_count)
     ]
-    translations = pipeline._translate_entries(entries)
+    translations = pipeline.translate_entries(entries)
     return translations, stats
 
 

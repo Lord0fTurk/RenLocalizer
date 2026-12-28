@@ -1,22 +1,25 @@
-### 📖 Navigation
+**Start**
 
-* 🏠 [[Home]] — Welcome & Overview
-* 📥 [[Installation]] — Download & Setup
-* ⚡ [[Quick-Start]] — First Translation in 3 Steps
+* [[Home]]
+* [[Installation]]
+* [[Quick start|Quick-Start]]
 
-### ⚙️ Configuration & Features
+**Games**
 
-* ⚙️ [[Settings-and-Engines]] — Engines, Profiles & AI Tuning
-* 📦 [[Output-Modes]] — Native TLID vs Standard Hook
-* 🛠️ [[Toolbox]] — RPA, RPYC & Glossary Utilities
+* [[Ren'Py|RenPy-Games]]
+* [[Godot|Godot-Games]]
+* [[Unity|Unity-Games]]
+* [[RPG Maker and WOLF|RPG-Maker-Games]]
 
-### ❓ Support & Help
+**Using it**
 
-* ❓ [[FAQ]] — Common Questions & Fixes
+* [[Services and settings|Settings-and-Engines]]
+* [[Texts and glossary|Texts-and-Glossary]]
+* [[Tools|Toolbox]]
+* [[Command line|Command-Line]]
 
----
+**Help**
 
-* [⭐ GitHub Repository](https://github.com/Lord0fTurk/RenLocalizer)
-* [📦 Releases](https://github.com/Lord0fTurk/RenLocalizer/releases)
-* [🐛 Report an Issue](https://github.com/Lord0fTurk/RenLocalizer/issues)
-* [💖 Support on Patreon](https://www.patreon.com/cw/LordOfTurk)
+* [[Questions and fixes|FAQ]]
+* [Report a problem](https://github.com/Lord0fTurk/RenLocalizer/issues)
+* [Releases](https://github.com/Lord0fTurk/RenLocalizer/releases)

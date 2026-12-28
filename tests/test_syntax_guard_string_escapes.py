@@ -2,7 +2,7 @@
 """Backslash string escape handling without per-escape placeholder inflation."""
 import pytest
 
-from src.core.syntax_guard import protect_renpy_syntax, restore_renpy_syntax
+from src.games.renpy.syntax_guard import protect_renpy_syntax, restore_renpy_syntax
 
 BS = "\\"
 

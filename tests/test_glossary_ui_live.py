@@ -15,7 +15,7 @@ from PyQt6.QtQuick import QQuickItem
 from src.backend.app_backend import AppBackend
 from src.backend.developer_backend import DeveloperBackend
 from src.backend.editor_backend import EditorBackend
-from src.core.translator import TranslationResult
+from src.translation import TranslationResult
 
 
 def _walk_items(node):
@@ -69,7 +69,7 @@ def test_glossary_add_button_opens_dialog_without_qml_errors(tmp_path: Path, mon
         obj
         for obj in _walk_items(root.contentItem())
         if "Button" in obj.metaObject().className()
-        and str(obj.property("text") or "") in ("Add Term", "Terim Ekle")
+        and str(obj.property("text") or "") in ("Add a word", "Sözcük ekle")
     )
     add_btn.clicked.emit()
     app.processEvents()
@@ -83,7 +83,7 @@ def test_glossary_add_button_opens_dialog_without_qml_errors(tmp_path: Path, mon
         for obj in root.findChildren(QObject)
         if "GlossaryAddDialog" in obj.metaObject().className() and bool(obj.property("visible"))
     ]
-    assert dialogs, "Add Term dialog did not open after clicking Add Term"
+    assert dialogs, "Add a word dialog did not open after clicking Add Term"
 
 
 def test_glossary_update_fill_and_batch_translate(tmp_path: Path):
@@ -131,7 +131,7 @@ def test_glossary_update_fill_and_batch_translate(tmp_path: Path):
         async def close(self):
             return None
 
-    with patch("src.core.translator.GoogleTranslator", _FakeGoogleTranslator):
+    with patch("src.translation.google.GoogleTranslator", _FakeGoogleTranslator):
         backend.glossary._translate_empty_glossary_thread()
 
     app.processEvents()

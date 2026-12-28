@@ -8,7 +8,7 @@ has a language menu. The tool writes or removes game/zzz_<lang>_language.rpy.
 import sys
 from unittest import mock
 
-from src.core.pipeline.saving import (
+from src.games.renpy.write.saving import (
     create_language_init_file,
     list_tl_languages,
     remove_language_init_files,
@@ -71,16 +71,14 @@ def test_remove_only_touches_our_files(tmp_path):
 
 
 def test_gui_tool_finds_game_dir_from_any_selected_path(tmp_path):
-    from types import SimpleNamespace
-    from src.backend.app_backend import AppBackend
+    from src.games.renpy.folders import game_folder
 
     game = _game(tmp_path, "russian")
     exe = tmp_path / "Game.exe"
     exe.write_bytes(b"")
     for selected in (tmp_path, game, game / "tl" / "russian", exe):
-        stub = SimpleNamespace(_project_path=str(selected))
-        assert AppBackend._tool_game_dir(stub) == str(game), selected
-    assert AppBackend._tool_game_dir(SimpleNamespace(_project_path=str(tmp_path / "nowhere"))) is None
+        assert game_folder(str(selected)) == str(game), selected
+    assert game_folder(str(tmp_path / "nowhere")) is None
 
 
 def test_cli_activate_language_command(tmp_path):

@@ -7,7 +7,7 @@ pass and the .rpyc reader each picked Character("Name") up again, and
 AutoProtect only looked at speaker variables ("e", "mc"), never at the
 display names that appear inside dialogue.
 """
-from src.core.parser import RenPyParser, collect_character_display_names
+from src.games.renpy.extract.parser import RenPyParser, collect_character_display_names
 from src.utils.config import ConfigManager
 
 SCRIPT = (
@@ -59,7 +59,7 @@ def test_collect_display_names_for_autoprotect(tmp_path):
 
 
 def test_rpyc_reader_respects_setting():
-    from src.core.rpyc_reader import ASTTextExtractor
+    from src.games.renpy.extract.rpyc_reader import ASTTextExtractor
 
     for flag, expected in ((False, set()), (True, {"Rose"})):
         config = ConfigManager()
@@ -95,15 +95,15 @@ def test_settings_and_app_backend_character_names_toggle():
     backend.config.save_config = lambda *a, **k: True
 
     signals = []
-    backend.translateCharacterNamesChanged.connect(lambda: signals.append(True))
+    backend.game.valuesChanged.connect(lambda: signals.append(True))
 
-    backend.translateCharacterNames = False
-    assert backend.translateCharacterNames is False
+    backend.game.setOption("renpy", "translate_character_names", False)
+    assert backend.game.values["renpy"]["translate_character_names"] is False
     assert backend.settings.get_translate_character_names() is False
     assert backend.config.translation_settings.translate_character_names is False
 
-    backend.translateCharacterNames = True
-    assert backend.translateCharacterNames is True
+    backend.game.setOption("renpy", "translate_character_names", True)
+    assert backend.game.values["renpy"]["translate_character_names"] is True
     assert backend.settings.get_translate_character_names() is True
     assert backend.config.translation_settings.translate_character_names is True
     assert len(signals) >= 1

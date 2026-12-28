@@ -14,13 +14,14 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 
-from src.core.syntax_guard import protect_renpy_syntax
-from src.core.translator import (
+from src.games.renpy.syntax_guard import protect_renpy_syntax
+from src.translation import (
     BingTranslator,
     TranslationEngine,
     TranslationRequest,
     TranslationResult,
 )
+from src.games.renpy.guard import RENPY_GUARD
 
 
 class DummyResp:
@@ -84,15 +85,15 @@ def _preprotected(source, src="en", tgt="tr"):
     prot, ph = protect_renpy_syntax(source)
     return TranslationRequest(
         text=prot, source_lang=src, target_lang=tgt, engine=TranslationEngine.BING,
-        metadata={"preprotected": True, "original_text": source, "placeholders": ph},
+        metadata={"preprotected": True, "original_text": source, "placeholders": ph}, guard=RENPY_GUARD,
     )
 
 
 class TestRequestContract:
     def test_url_and_body_shape(self, monkeypatch):
         t, session = _make(monkeypatch, [_echo_translation])
-        reqs = [TranslationRequest("Hello", "en", "tr", TranslationEngine.BING),
-                TranslationRequest("World", "en", "tr", TranslationEngine.BING)]
+        reqs = [TranslationRequest("Hello", "en", "tr", TranslationEngine.BING, guard=RENPY_GUARD),
+                TranslationRequest("World", "en", "tr", TranslationEngine.BING, guard=RENPY_GUARD)]
         results = asyncio.run(t.translate_batch(reqs))
 
         call = session.calls[0]
@@ -107,7 +108,7 @@ class TestRequestContract:
 
     def test_auto_source_omits_from(self, monkeypatch):
         t, session = _make(monkeypatch, [_echo_translation])
-        asyncio.run(t.translate_single(TranslationRequest("Hallo", "auto", "tr", TranslationEngine.BING)))
+        asyncio.run(t.translate_single(TranslationRequest("Hallo", "auto", "tr", TranslationEngine.BING, guard=RENPY_GUARD)))
         assert "from=" not in session.calls[0]["url"]
 
     def test_language_code_mapping(self):
@@ -156,7 +157,7 @@ class TestPlaceholders:
 class TestChunking:
     def test_splits_by_item_limit(self, monkeypatch):
         t, session = _make(monkeypatch, [_echo_translation] * 3, MAX_ITEMS_PER_REQUEST=2, CONCURRENT_CHUNKS=1)
-        reqs = [TranslationRequest(f"L{i}", "en", "tr", TranslationEngine.BING) for i in range(5)]
+        reqs = [TranslationRequest(f"L{i}", "en", "tr", TranslationEngine.BING, guard=RENPY_GUARD) for i in range(5)]
         results = asyncio.run(t.translate_batch(reqs))
         assert len(session.calls) == 3
         assert [len(c["payload"]) for c in session.calls] == [2, 2, 1]
@@ -164,9 +165,9 @@ class TestChunking:
 
     def test_splits_by_char_budget(self, monkeypatch):
         t, session = _make(monkeypatch, [_echo_translation] * 2, MAX_CHARS_PER_REQUEST=25, CONCURRENT_CHUNKS=1)
-        reqs = [TranslationRequest("a" * 10, "en", "tr", TranslationEngine.BING),
-                TranslationRequest("b" * 10, "en", "tr", TranslationEngine.BING),
-                TranslationRequest("c" * 10, "en", "tr", TranslationEngine.BING)]
+        reqs = [TranslationRequest("a" * 10, "en", "tr", TranslationEngine.BING, guard=RENPY_GUARD),
+                TranslationRequest("b" * 10, "en", "tr", TranslationEngine.BING, guard=RENPY_GUARD),
+                TranslationRequest("c" * 10, "en", "tr", TranslationEngine.BING, guard=RENPY_GUARD)]
         results = asyncio.run(t.translate_batch(reqs))
         assert [len(c["payload"]) for c in session.calls] == [2, 1]
         assert all(r.success for r in results)
@@ -178,7 +179,7 @@ class TestChunking:
             _echo_translation,
         ]
         t, session = _make(monkeypatch, responses, CONCURRENT_CHUNKS=1)
-        reqs = [TranslationRequest(f"L{i}", "en", "tr", TranslationEngine.BING) for i in range(4)]
+        reqs = [TranslationRequest(f"L{i}", "en", "tr", TranslationEngine.BING, guard=RENPY_GUARD) for i in range(4)]
         results = asyncio.run(t.translate_batch(reqs))
         assert [len(c["payload"]) for c in session.calls] == [4, 2, 2]
         assert [r.translated_text for r in results] == [f"TR:L{i}" for i in range(4)]
@@ -187,13 +188,13 @@ class TestChunking:
 class TestErrorsAndFallback:
     def test_429_then_success_retries(self, monkeypatch):
         t, session = _make(monkeypatch, [DummyResp(429, text="slow down"), _echo_translation])
-        res = asyncio.run(t.translate_single(TranslationRequest("Hi", "en", "tr", TranslationEngine.BING)))
+        res = asyncio.run(t.translate_single(TranslationRequest("Hi", "en", "tr", TranslationEngine.BING, guard=RENPY_GUARD)))
         assert len(session.calls) == 2
         assert res.success and res.translated_text == "TR:Hi"
 
     def test_persistent_429_without_fallback_reports_quota(self, monkeypatch):
         t, session = _make(monkeypatch, [DummyResp(429, text="x")] * 3)
-        res = asyncio.run(t.translate_single(TranslationRequest("Hi", "en", "tr", TranslationEngine.BING)))
+        res = asyncio.run(t.translate_single(TranslationRequest("Hi", "en", "tr", TranslationEngine.BING, guard=RENPY_GUARD)))
         assert len(session.calls) == 3
         assert res.success is False
         assert res.quota_exceeded is True
@@ -201,7 +202,7 @@ class TestErrorsAndFallback:
 
     def test_bad_language_400_does_not_retry(self, monkeypatch):
         t, session = _make(monkeypatch, [DummyResp(400, text="")])
-        res = asyncio.run(t.translate_single(TranslationRequest("Hi", "en", "zz", TranslationEngine.BING)))
+        res = asyncio.run(t.translate_single(TranslationRequest("Hi", "en", "zz", TranslationEngine.BING, guard=RENPY_GUARD)))
         assert len(session.calls) == 1
         assert res.success is False and "400" in (res.error or "")
 
@@ -238,8 +239,8 @@ class TestErrorsAndFallback:
             "B", "FB:B", "en", "tr", TranslationEngine.GOOGLE, True)])
         t.set_fallback_translator(fallback)
 
-        reqs = [TranslationRequest("A", "en", "tr", TranslationEngine.BING),
-                TranslationRequest("B", "en", "tr", TranslationEngine.BING)]
+        reqs = [TranslationRequest("A", "en", "tr", TranslationEngine.BING, guard=RENPY_GUARD),
+                TranslationRequest("B", "en", "tr", TranslationEngine.BING, guard=RENPY_GUARD)]
         results = asyncio.run(t.translate_batch(reqs))
         assert [r.translated_text for r in results] == ["TR:A", "FB:B"]
         assert [r.text for r in fallback.translate_batch.await_args.args[0]] == ["B"]
@@ -266,9 +267,9 @@ class TestErrorsAndFallback:
         assert res.metadata.get("fallback_engine") == "google"
 
     def test_remnant_check_ignores_brackets_the_source_had(self):
-        assert BingTranslator._has_token_remnant("a ⟧", "plain") is True
-        assert BingTranslator._has_token_remnant("a ⟧", "src ⟧") is False
-        assert BingTranslator._has_token_remnant("Merhaba [x]!", "Hello [x]!") is False
+        assert BingTranslator._has_token_remnant("a ⟧", "plain", "RLPH") is True
+        assert BingTranslator._has_token_remnant("a ⟧", "src ⟧", "RLPH") is False
+        assert BingTranslator._has_token_remnant("Merhaba [x]!", "Hello [x]!", "RLPH") is False
 
     def test_empty_batch(self):
         assert asyncio.run(BingTranslator().translate_batch([])) == []
@@ -276,7 +277,7 @@ class TestErrorsAndFallback:
 
 class TestRegistration:
     def test_manager_batches_bing(self):
-        from src.core.translators.manager import BingTranslator as ManagerBing
+        from src.translation.manager import BingTranslator as ManagerBing
         assert ManagerBing is BingTranslator
         assert TranslationEngine.BING.value == "bing"
 

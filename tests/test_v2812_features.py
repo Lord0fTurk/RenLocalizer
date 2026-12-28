@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from src.core.output_formatter import format_renpy_speaker
-from src.core.pipeline.extraction import generate_native_tlid_content
+from src.games.renpy.extract.output_formatter import format_renpy_speaker
+from src.games.renpy.extract.extraction import generate_native_tlid_content
 
 
 def test_v2812_speaker_formatting_rules():

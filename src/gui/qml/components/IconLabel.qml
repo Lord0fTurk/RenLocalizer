@@ -28,8 +28,10 @@ Item {
         spacing: il._gap
         anchors.verticalCenter: parent.verticalCenter
         // Sığmayan metin Label gibi iki yana taşar; kısaltmak için elide verin.
+        readonly property bool atEnd: (il.alignment === Qt.AlignRight) !== LayoutMirroring.enabled
         x: il.alignment === Qt.AlignHCenter ? (il.width - width) / 2
-         : il.alignment === Qt.AlignRight ? Math.max(0, il.width - width) : il.leftPadding
+         : atEnd ? Math.max(0, il.width - width - (il.alignment === Qt.AlignRight ? 0 : il.leftPadding))
+         : il.leftPadding
 
         Icon {
             visible: il._hasIcon

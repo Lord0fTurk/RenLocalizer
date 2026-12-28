@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 import pytest
-from src.core.syntax_guard import protect_renpy_syntax, restore_renpy_syntax, validate_translation_integrity
+from src.games.renpy.syntax_guard import protect_renpy_syntax, restore_renpy_syntax, validate_translation_integrity
 
 class TestSyntaxGuardEdgeCases:
 

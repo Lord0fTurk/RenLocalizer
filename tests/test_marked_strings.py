@@ -12,8 +12,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from src.core.marked_strings import reformat_p, scan_source, worth_translating
-from src.core.parser import RenPyParser
+from src.games.renpy.extract.marked_strings import reformat_p, scan_source, worth_translating
+from src.games.renpy.extract.parser import RenPyParser
 from src.utils.config import ConfigManager
 
 SOURCE = '''
@@ -109,7 +109,7 @@ def test_character_names_follow_the_setting(tmp_path):
 
 
 def test_marked_strings_reach_the_native_strings_block(tmp_path, parsed):
-    from src.core.pipeline.extraction import generate_native_tlid_content
+    from src.games.renpy.extract.extraction import generate_native_tlid_content
 
     entries = [dict(e, file_path=str(tmp_path / "game" / "s.rpy")) for e in parsed.values()]
     content = generate_native_tlid_content(entries, str(tmp_path / "game"), target_language="turkish")
@@ -117,7 +117,7 @@ def test_marked_strings_reach_the_native_strings_block(tmp_path, parsed):
 
 
 def test_rpyc_expressions_are_scanned():
-    from src.core.rpyc_reader import ASTTextExtractor, FakePyExpr
+    from src.games.renpy.extract.rpyc_reader import ASTTextExtractor, FakePyExpr
 
     extractor = ASTTextExtractor()
     extractor.current_file = "game/screens.rpyc"
@@ -133,10 +133,10 @@ def test_rpyc_expressions_are_scanned():
 
 
 def test_translation_step_does_not_drop_marked_strings(tmp_path):
-    from src.core.pipeline import TranslationPipeline
-    from src.core.tl_parser import TranslationEntry
-    from src.core.translators.base import TranslationEngine
-    from src.core.translators.manager import TranslationManager
+    from renpy_helpers import RenPyRun
+    from src.games.renpy.extract.tl_parser import TranslationEntry
+    from src.translation.base import TranslationEngine
+    from src.translation.manager import TranslationManager
     from src.utils.config import TranslationSettings
 
     game = tmp_path / "game"
@@ -150,20 +150,17 @@ def test_translation_step_does_not_drop_marked_strings(tmp_path):
     cfg.glossary = {}
     cfg.get_log_text.side_effect = lambda key, *a, **k: f"[{key}]"
     mgr = TranslationManager(config_manager=cfg)
-    pipeline = TranslationPipeline(config=cfg, translation_manager=mgr)
-    pipeline.project_path = str(tmp_path)
-    pipeline.target_language = "turkish"
-    pipeline.source_language = "en"
-    pipeline.engine = TranslationEngine.GOOGLE
+    pipeline = RenPyRun(config=cfg, translation_manager=mgr)
+    pipeline.configure(str(tmp_path), "turkish", "en", TranslationEngine.GOOGLE)
 
     with patch.object(mgr, "translate_batch", new_callable=AsyncMock) as batch:
         batch.return_value = []
-        pipeline._translate_entries([TranslationEntry("KISS", "", "s.rpy", 2, "string", translation_id="k")])
-    assert pipeline._sent_for_translation == 1
+        pipeline.translate_entries([TranslationEntry("KISS", "", "s.rpy", 2, "string", translation_id="k")])
+    assert pipeline.outcome.counts['sent'] == 1
 
 
 def test_a_dialogue_line_does_not_cover_the_same_marked_ui_string(tmp_path):
-    from src.core.pipeline.extraction import generate_native_tlid_content
+    from src.games.renpy.extract.extraction import generate_native_tlid_content
 
     path = tmp_path / "game" / "d.rpy"
     path.parent.mkdir()

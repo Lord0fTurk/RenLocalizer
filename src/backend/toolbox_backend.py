@@ -1,272 +1,169 @@
 # -*- coding: utf-8 -*-
-"""Toolbox actions: fonts, lint, glossary extraction, RPA, language activation.
+"""The Toolbox page: tools for every game, then those of the selected game's engine.
 
-Part of the QML bridge; split out of AppBackend. QML reaches it as
-``appBackend.toolbox``. It shares the app backend's config, settings and logger
-through properties, so a replaced config is picked up here too.
+QML reaches it as ``appBackend.toolbox``. The engine's tools come from its
+module (``GameModule.tools()``), so a new engine needs no interface code.
 """
 
-import os
 import threading
-from typing import Optional
+from typing import Any, Dict, Optional, Tuple
 
-from PyQt6.QtCore import QObject, pyqtSlot
+from PyQt6.QtCore import QObject, pyqtProperty, pyqtSignal, pyqtSlot
 
+from src.games.base import RunFailed, ToolAction, ToolContext, ToolResult, ToolSpec
+
+SHARED_TOOLS = (
+    ToolSpec("revert", ("tool_revert_title", "Remove the translation"),
+             ("tool_revert_desc", "Takes the files RenLocalizer added out of the game. They are kept in the app's data folder."),
+             "undo2", (
+        ToolAction("revert", ("btn_tool_revert", "Remove translation"),
+                   ("tool_revert_confirm", "Take the translation \"{lang}\" out of this game?"),
+                   needs_language=True, changes_game=True),)),
+)
 
 
 class ToolboxBackend(QObject):
+    toolsChanged = pyqtSignal()
+    busyChanged = pyqtSignal()
+    confirmRequested = pyqtSignal("QVariantMap", arguments=["question"])
+    notify = pyqtSignal(str, str, arguments=["level", "message"])
+    _finished = pyqtSignal(object, bool)
 
     def __init__(self, app) -> None:
         super().__init__(app)
         self.app = app
+        self._busy = False
+        self._pending: Optional[Tuple[ToolAction, str, str, str]] = None  # what the open question is about
+        self._finished.connect(self._on_finished)
+        app.game.gameChanged.connect(self.toolsChanged)
 
-    # Shared state lives on the app backend.
     @property
     def config(self):
         return self.app.config
 
-    @property
-    def settings(self):
-        return self.app.settings
+    # ── What the page shows ──────────────────────────────────────────────
 
-    @property
-    def logger(self):
-        return self.app.logger
+    @pyqtProperty("QVariantList", notify=toolsChanged)
+    def tools(self) -> list:
+        module = self.app.game.module()
+        return [self._tool_map(tool) for tool in (*SHARED_TOOLS, *(module.tools() if module else ()))]
 
-    @property
-    def proxy_manager(self):
-        return self.app.proxy_manager
+    @staticmethod
+    def _tool_map(tool: ToolSpec) -> Dict[str, Any]:
+        def text(pair) -> Dict[str, str]:
+            return {"key": pair[0], "text": pair[1]}
+        return {
+            "id": tool.id, "title": text(tool.title), "desc": text(tool.desc), "icon": tool.icon,
+            "symptom": text(tool.symptom) if tool.symptom else None,
+            "needsLanguage": any(action.needs_language for action in tool.actions),
+            "actions": [{"id": action.id, "title": text(action.title), "needsLanguage": action.needs_language,
+                         "needs": action.needs}
+                        for action in tool.actions],
+        }
 
-    def _t(self, key: str, default: str) -> str:
-        return self.app._t(key, default)
-
-    # ── 12. ARAÇ KUTUSU (TOOLBOX) SLOTLARI ───────────────────────────────
-    @pyqtSlot()
-    def runToolFontHelper(self) -> None:
-        """Run font compatibility check."""
-        if not self._require_tool_game_dir():
-            return
-        self.app.logMessage.emit(
-            "info",
-            self._t(
-                "log_font_check_starting", "🔤 Font compatibility check starting..."
-            ),
-        )
-        threading.Thread(target=self._run_font_helper_thread, daemon=True).start()
-
-    def _run_font_helper_thread(self) -> None:
-        try:
-            from src.tools.font_helper import check_font_for_project
-
-            target_lang = getattr(
-                self.config.translation_settings, "target_language", None
-            ) or self.config.default_renpy_language()
-            # The selected path may be the game's EXE; fonts live under game/.
-            summary = check_font_for_project(self.app._tool_game_dir(), target_lang)
-            total = summary.get("fonts_checked", 0)
-            compat = summary.get("compatible_fonts", 0)
-            incompat = summary.get("incompatible_fonts", 0)
-            suggestions = summary.get("suggestions", [])
-            sug_str = f" Recommended: {', '.join(suggestions[:3])}" if suggestions else ""
-            basis = (
-                "the characters your translation uses"
-                if summary.get("basis") == "translation"
-                else f"a '{target_lang}' sample (no translation yet)"
-            )
-            if incompat > 0:
-                missing = summary.get("missing_by_font", {})
-                details = "; ".join(f"{name}: {chars}" for name, chars in list(missing.items())[:3])
-                self.app.logMessage.emit(
-                    "warning",
-                    f"⚠️ Font check against {basis}: {total} font(s) scanned — {incompat} cannot show "
-                    f"all characters (missing → {details}).{sug_str} Use 'Inject' to add a matching font.",
-                )
-            elif total > 0:
-                self.app.logMessage.emit(
-                    "success",
-                    f"✅ Font check against {basis}: all {compat} font(s) can show '{target_lang}'.",
-                )
-            else:
-                self.app.logMessage.emit(
-                    "info",
-                    f"ℹ️ No custom fonts found in game folder. Ren'Py will use its default font.{sug_str}",
-                )
-        except Exception as e:
-            self.app.logMessage.emit("error", f"❌ Font helper error: {e}")
-
-    @pyqtSlot()
-    def runToolFontInject(self) -> None:
-        """Download and inject Google Fonts."""
-        if not self._require_tool_game_dir():
-            return
-        self.app.logMessage.emit(
-            "info", "🔤 Downloading and injecting font from Google Fonts..."
-        )
-        threading.Thread(target=self._run_font_inject_thread, daemon=True).start()
-
-    def _run_font_inject_thread(self) -> None:
-        try:
-            from src.tools.font_injector import inject_font
-
-            target_lang = getattr(
-                self.config.translation_settings, "target_language", None
-            ) or self.config.default_renpy_language()
-            result = inject_font(self.app._tool_game_dir(), target_lang)
-            if result.get("success"):
-                self.app.logMessage.emit(
-                    "success", f"✅ Font injected: {result.get('font', '?')}"
-                )
-            else:
-                self.app.logMessage.emit(
-                    "warning", f"⚠️ Font injection failed: {result.get('message', '?')}"
-                )
-        except Exception as e:
-            self.app.logMessage.emit("error", f"❌ Font injection error: {e}")
-
-    @pyqtSlot()
-    def runToolRenpyLint(self) -> None:
-        """Run Ren'Py lint on game project."""
-        if not self._require_tool_game_dir():
-            return
-        self.app.logMessage.emit(
-            "info", self._t("log_lint_starting", "🩺 Ren'Py Lint scanner running...")
-        )
-        threading.Thread(target=self._run_renpy_lint_thread, daemon=True).start()
-
-    def _run_renpy_lint_thread(self) -> None:
-        try:
-            from src.tools.renpy_lint import lint_translation_output
-
-            sdk_path = self.config.app_settings.renpy_sdk_path
-            game_dir = self.app._tool_game_dir()
-            tl_dir = os.path.join(game_dir, "tl")
-            target_path = tl_dir if os.path.isdir(tl_dir) else game_dir
-            report = lint_translation_output(
-                target_path,
-                try_engine_lint=bool(sdk_path),
-                game_dir=os.path.dirname(game_dir),
-                sdk_path=sdk_path,
-            )
-            if report is None:
-                self.app.logMessage.emit("warning", "⚠️ Lint could not run on the selected project.")
-            elif report.ok:
-                self.app.logMessage.emit(
-                    "success",
-                    f"✅ Lint passed: {report.files_scanned} files scanned, {report.translate_blocks} translate blocks, {report.old_new_pairs} old/new pairs. No syntax or indentation errors found.",
-                )
-            else:
-                self.app.logMessage.emit(
-                    "warning",
-                    f"⚠️ Lint findings: {report.errors} error(s), {report.warnings} warning(s)\n{report.summary()}",
-                )
-        except Exception as e:
-            self.app.logMessage.emit("error", f"❌ Ren'Py Lint error: {e}")
-
-    # ── Tool: language activation file ──────────────────────────────────
-
-    def _require_tool_game_dir(self) -> Optional[str]:
-        """game/ dir for a Toolbox action, or None after telling the user why."""
-        game_dir = self.app._tool_game_dir()
-        if not game_dir:
-            self.app.logMessage.emit("error", self._t(
-                "log_select_game", "❌ Please select a game folder or EXE first."))
-        return game_dir
-
-    @pyqtSlot(result=list)
-    def toolListTlLanguages(self) -> list:
-        """Languages that have a game/tl/<lang> folder in the selected project."""
-        game_dir = self.app._tool_game_dir()
-        if not game_dir:
+    @pyqtProperty("QStringList", notify=toolsChanged)
+    def languages(self) -> list:
+        """The languages the selected game has a translation in."""
+        source = self.app.game.editor_source()
+        if source is None:
             return []
-        from src.core.pipeline.saving import list_tl_languages
-        return list_tl_languages(game_dir)
+        # A translation made by the older separate app has no record, but the game holds it.
+        return list(dict.fromkeys([*source.languages(), *source.module.translated_languages(source.run_path, self.config)]))
 
-    @pyqtSlot(result=str)
-    def toolDefaultTlLanguage(self) -> str:
-        """Pre-selection for the tool: the dashboard target if it has a tl/ folder."""
-        langs = self.toolListTlLanguages()
+    @pyqtProperty(str, notify=toolsChanged)
+    def defaultLanguage(self) -> str:
+        """The target language when the game has it, else the first one."""
+        languages = self.languages
         target = (self.app._target_language or "").lower()
-        for lang in langs:
-            if lang.lower() == target:
-                return lang
-        return langs[0] if langs else ""
+        return next((name for name in languages if name.lower() == target), languages[0] if languages else "")
 
-    @pyqtSlot(str)
-    def runToolActivateLanguage(self, language: str) -> None:
-        """Write game/zzz_<lang>_language.rpy so the game starts in *language*.
-
-        Ren'Py does not list tl/ folders by itself; without this file (or a
-        language menu in the game) a finished translation never shows up.
-        """
-        game_dir = self.app._tool_game_dir()
-        if not game_dir:
-            self.app.logMessage.emit("error", self._t(
-                "log_select_game", "❌ Please select a game folder or EXE first."))
-            return
-        language = (language or "").strip()
-        if not language:
-            self.app.logMessage.emit("warning", self._t(
-                "tool_lang_no_tl", "No translation folders found in game/tl. Translate the game first."))
-            return
-        from src.core.pipeline.saving import create_language_init_file
-        create_language_init_file(game_dir, language, self.config, self.app.logMessage.emit, force=True)
-        self.app.logMessage.emit("success", self._t(
-            "log_lang_activated", "✅ The game will now start in: {lang}").replace("{lang}", language))
+    @pyqtProperty(bool, notify=busyChanged)
+    def busy(self) -> bool:
+        return self._busy
 
     @pyqtSlot()
-    def runToolRemoveLanguageActivation(self) -> None:
-        """Remove RenLocalizer's language activation file(s) from game/."""
-        game_dir = self.app._tool_game_dir()
-        if not game_dir:
-            self.app.logMessage.emit("error", self._t(
-                "log_select_game", "❌ Please select a game folder or EXE first."))
+    def refresh(self) -> None:
+        self.toolsChanged.emit()
+
+    # ── Running ──────────────────────────────────────────────────────────
+
+    @pyqtSlot(str, str)
+    def runTool(self, action_id: str, language: str) -> None:
+        self.runToolWith(action_id, language, "")
+
+    @pyqtSlot(str, str, str)
+    def runToolWith(self, action_id: str, language: str, picked: str) -> None:
+        """*picked* is the file or folder the user chose for an action that needs one."""
+        source = self.app.game.editor_source()
+        if source is None:
+            self._tell("error", self.app._t("log_select_game", "Please select a game folder or EXE first."))
             return
-        from src.core.pipeline.saving import remove_language_init_files
-        removed = remove_language_init_files(game_dir)
-        if removed:
-            self.app.logMessage.emit("success", self._t(
-                "log_lang_activation_removed",
-                "✅ Language activation removed; the game starts in its own language again."))
-        else:
-            self.app.logMessage.emit("info", self._t(
-                "log_lang_activation_none", "No language activation file was found in game/."))
+        action = next((action for tool in (*SHARED_TOOLS, *source.module.tools()) for action in tool.actions
+                       if action.id == action_id), None)
+        if action is None or (action.needs_language and not language) or (action.needs and not picked):
+            return
+        if action.confirm[0]:
+            if self._may_run(action):
+                self._pending = (action, language, source.root, picked)
+                self.confirmRequested.emit({
+                    "text": self.app._t(*action.confirm).replace("{lang}", language),
+                    "button": self.app._t(*action.title)})
+            return
+        self._start(action, language, source, picked)
 
     @pyqtSlot()
-    def runToolGlossaryExtractor(self) -> None:
-        """Extract glossary terms from project."""
-        if not self._require_tool_game_dir():
+    def confirmTool(self) -> None:
+        """The user said yes to the question of ``confirmRequested``."""
+        pending, self._pending = self._pending, None
+        source = self.app.game.editor_source()
+        if pending and source and source.root == pending[2]:
+            self._start(pending[0], pending[1], source, pending[3])
+
+    def _may_run(self, action: ToolAction) -> bool:
+        if self._busy:
+            return False
+        if action.changes_game and self.app._is_translating:
+            self._tell("warning", self.app._t("tool_err_translating", "A translation is running. Stop it first."))
+            return False
+        return True
+
+    def _start(self, action: ToolAction, language: str, source: Any, picked: str = "") -> None:
+        if not self._may_run(action):
             return
-        self.app.logMessage.emit(
-            "info",
-            self._t("log_glossary_extracting", "📚 Extracting glossary terms..."),
-        )
-        threading.Thread(
-            target=self._run_glossary_extractor_thread, daemon=True
-        ).start()
+        module, path, config = source.module, source.run_path, self.config
+        settings = config.translation_settings
+        ctx = ToolContext(path, config, settings.target_language or config.default_renpy_language(), picked)
 
-    def _run_glossary_extractor_thread(self) -> None:
-        try:
-            from src.tools.glossary_extractor.extractor import GlossaryExtractor
+        def work() -> None:
+            try:
+                if action.id == "revert":
+                    done = module.revert(path, config, language)
+                    result = ToolResult(config.get_ui_text(
+                        "tool_revert_done", "{count} files were taken out of the game. They are kept in: {path}"
+                    ).replace("{count}", str(done.files)).replace("{path}", done.backup))
+                else:
+                    result = module.run_tool(action.id, ctx, language)
+            except RunFailed as exc:
+                result = ToolResult(str(exc), "error")
+            except Exception as exc:
+                self.app.logger.exception("Tool %s failed", action.id)
+                result = ToolResult(str(exc), "error")
+            self._finished.emit(result, action.changes_game)
 
-            extractor = GlossaryExtractor()
-            # Scan game/ (the selected path may be the EXE). The terms go into
-            # RenLocalizer's own glossary; nothing is written into the game.
-            terms = extractor.extract_from_directory(
-                self.app._tool_game_dir(), min_occurrence=3
-            )
-            added = 0
-            for term, target in terms.items():
-                if term not in self.config.glossary:
-                    self.config.glossary[term] = target
-                    added += 1
-            self.config.save_glossary()
-            self.app.glossary.glossaryChanged.emit()
-            self.app.logMessage.emit(
-                "success",
-                self._t(
-                    "log_glossary_extracted",
-                    "✅ {found} terms found, {added} new ones added to the glossary (Glossary tab).",
-                ).replace("{found}", str(len(terms))).replace("{added}", str(added)),
-            )
-        except Exception as e:
-            self.app.logMessage.emit("error", f"❌ Glossary extractor error: {e}")
+        self._busy = True
+        self.busyChanged.emit()
+        self.app.logMessage.emit("info", f"{self.app._t(*action.title)}...")
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_finished(self, result: ToolResult, changed_game: bool) -> None:
+        self._busy = False
+        self.busyChanged.emit()
+        self._tell(result.level, result.text)
+        self.app.glossary.glossaryChanged.emit()
+        self.toolsChanged.emit()
+        if changed_game:
+            self.app.refreshProjectInfo()
+
+    def _tell(self, level: str, message: str) -> None:
+        self.app.logMessage.emit(level, message)
+        self.notify.emit(level, message)

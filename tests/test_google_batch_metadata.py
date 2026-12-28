@@ -1,10 +1,11 @@
 import asyncio
 
-from src.core.translator import (
+from src.translation import (
     GoogleTranslator,
     TranslationEngine,
     TranslationRequest,
 )
+from src.games.renpy.guard import RENPY_GUARD
 
 
 class DummyResp:
@@ -61,14 +62,14 @@ def test_batch_separator_preserves_metadata(monkeypatch):
             source_lang="en",
             target_lang="tr",
             engine=TranslationEngine.GOOGLE,
-            metadata={"placeholder_map": {"X": "Y"}},
+            metadata={"placeholder_map": {"X": "Y"}}, guard=RENPY_GUARD,
         ),
         TranslationRequest(
             text="two",
             source_lang="en",
             target_lang="tr",
             engine=TranslationEngine.GOOGLE,
-            metadata={"id": 42},
+            metadata={"id": 42}, guard=RENPY_GUARD,
         ),
     ]
 

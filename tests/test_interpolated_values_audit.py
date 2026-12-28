@@ -2,7 +2,7 @@
 """define/default text shown inside other text with [name] is reported (see audit_interpolated_text_values)."""
 from pathlib import Path
 
-from src.core.pipeline.extraction import audit_interpolated_text_values
+from src.games.renpy.extract.extraction import audit_interpolated_text_values
 
 
 def _game(tmp_path: Path, script: str) -> str:
@@ -84,10 +84,10 @@ def test_generated_and_tl_files_are_skipped(tmp_path):
 
 def test_warning_is_registered_localised_and_formats():
     import json
-    from src.core.pipeline.constants import COVERAGE_WARNING_UI_KEYS
+    from src.games.renpy.patterns import COVERAGE_WARNING_UI_KEYS
 
     key = COVERAGE_WARNING_UI_KEYS["interpolated_define_values"]
-    for lang in ("en", "tr", "de", "es", "fr", "ru", "fa", "zh-CN", "ja", "ko"):
+    for lang in ("en", "tr", "de", "es", "fr", "ru", "fa", "zh-CN", "ja", "ko", "it", "pt-BR"):
         text = json.loads(Path(f"locales/{lang}.json").read_text(encoding="utf-8"))[key]
         assert "{count}" in text
         assert text.format(count=3)

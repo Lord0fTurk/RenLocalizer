@@ -17,8 +17,9 @@ import pytest
 from src.backend.app_backend import AppBackend
 from src.backend.developer_backend import DeveloperBackend
 from src.backend.editor_backend import EditorBackend
+from src.editor.cache_sync import sync_translation_cache
 from src.backend.settings_backend import SettingsBackend
-from src.core.ai_translator import (
+from src.translation.ai_translator import (
     _DEEPSEEK_DEFAULT_MODEL,
     DeepSeekTranslator,
     GeminiTranslator,
@@ -26,16 +27,17 @@ from src.core.ai_translator import (
     OpenAITranslator,
     profile_prefers_single_segment,
 )
-from src.core.editor.project import load_language, save_edits, sync_translation_cache
-from src.core.editor.store import EditorStore
-from src.core.pipeline.orchestrator import TranslationPipeline
-from src.core.pipeline.validating import needs_re_extraction
-from src.core.tl_parser import TLParser, TranslationEntry
-from src.core.translator import TranslationEngine, TranslationManager, TranslationRequest, TranslationResult
-from src.core.translators.factory import build_translator
-from src.core.translators.google import GoogleTranslator
-from src.core.translators.router import EndpointRouter
+from src.games.renpy.module import RENPY
+from src.games.renpy.editor_files import load_language, save_edits
+from src.editor.store import EditorStore
+from src.games.renpy.extract.validating import needs_re_extraction
+from src.games.renpy.extract.tl_parser import TLParser, TranslationEntry
+from src.translation import TranslationEngine, TranslationManager, TranslationRequest, TranslationResult
+from src.translation.factory import build_translator
+from src.translation.google import GoogleTranslator
+from src.translation.router import EndpointRouter
 from src.utils.config import ConfigManager
+from src.games.renpy.guard import RENPY_GUARD
 
 
 # ---------------------------------------------------------------------------
@@ -152,7 +154,7 @@ def test_async_ai_error_vs_content_filter_outcomes(tmp_path: Path, monkeypatch):
     cfg.translation_settings.ai_retry_count = 0
     tr = OpenAITranslator(api_key="sk-test", config_manager=cfg)
 
-    from src.core import ai_translator as ai_mod
+    from src.translation import ai_translator as ai_mod
 
     class FakeAPIStatusError(Exception):
         def __init__(self, status_code: int):
@@ -173,7 +175,7 @@ def test_async_ai_error_vs_content_filter_outcomes(tmp_path: Path, monkeypatch):
         source_lang="en",
         target_lang="tr",
         engine=TranslationEngine.OPENAI,
-        metadata={"preprotected": True, "placeholders": {'<ph id="0">': "{b}"}, "original_text": "{b}Hello"},
+        metadata={"preprotected": True, "placeholders": {'<ph id="0">': "{b}"}, "original_text": "{b}Hello"}, guard=RENPY_GUARD,
     )
     res_single = asyncio.run(tr.translate_single(req_single))
     assert res_single.success is False
@@ -187,13 +189,13 @@ def test_async_ai_error_vs_content_filter_outcomes(tmp_path: Path, monkeypatch):
         source_lang="en",
         target_lang="tr",
         engine=TranslationEngine.OPENAI,
-        metadata={"original_text": "{i}Line 1{/i}"},
+        metadata={"original_text": "{i}Line 1{/i}"}, guard=RENPY_GUARD,
     )
     req_b2 = TranslationRequest(
         text="Line 2",
         source_lang="en",
         target_lang="tr",
-        engine=TranslationEngine.OPENAI,
+        engine=TranslationEngine.OPENAI, guard=RENPY_GUARD,
     )
     res_batch = asyncio.run(tr.translate_batch([req_b1, req_b2]))
     assert len(res_batch) == 2
@@ -226,7 +228,7 @@ def test_deepseek_filters_foreign_models(tmp_path: Path):
 
 
 def test_gemini_probe_custom_prompt_retry_and_no_chunk_storm(tmp_path: Path, monkeypatch):
-    from src.core import ai_translator as ai_mod
+    from src.translation import ai_translator as ai_mod
 
     monkeypatch.setattr(ai_mod, "_GEMINI_AVAILABLE", True)
     monkeypatch.setattr(ai_mod, "_GEMINI_MODE", "google_genai")
@@ -258,7 +260,7 @@ def test_gemini_probe_custom_prompt_retry_and_no_chunk_storm(tmp_path: Path, mon
         raise RuntimeError("503 temporary")
 
     monkeypatch.setattr(tr, "_generate", fail_transient)
-    req = TranslationRequest(text="Hello", source_lang="en", target_lang="tr", engine=TranslationEngine.GEMINI)
+    req = TranslationRequest(text="Hello", source_lang="en", target_lang="tr", engine=TranslationEngine.GEMINI, guard=RENPY_GUARD)
     res = asyncio.run(tr.translate_single(req))
     assert res.success is False
     assert calls["n"] == 2  # retries=1 => range(2)
@@ -284,7 +286,7 @@ def test_gemini_probe_custom_prompt_retry_and_no_chunk_storm(tmp_path: Path, mon
 
     with patch("asyncio.sleep", new=AsyncMock()):
         chunk = [
-            TranslationRequest(text=f"Line {i}", source_lang="en", target_lang="tr", engine=TranslationEngine.GEMINI)
+            TranslationRequest(text=f"Line {i}", source_lang="en", target_lang="tr", engine=TranslationEngine.GEMINI, guard=RENPY_GUARD)
             for i in range(5)
         ]
         out = asyncio.run(tr._translate_chunk(chunk))
@@ -331,7 +333,7 @@ def test_google_router_hooks_multi_q_and_sync_proxy(tmp_path: Path, monkeypatch)
     monkeypatch.setattr(gt, "_translate_via_lingva", AsyncMock(return_value=None))
 
     res = asyncio.run(gt.translate_single(
-        TranslationRequest(text="Hello", source_lang="en", target_lang="tr", engine=TranslationEngine.GOOGLE)
+        TranslationRequest(text="Hello", source_lang="en", target_lang="tr", engine=TranslationEngine.GOOGLE, guard=RENPY_GUARD)
     ))
     assert res.success is True
     assert res.translated_text == "Merhaba"
@@ -352,8 +354,8 @@ def test_google_router_hooks_multi_q_and_sync_proxy(tmp_path: Path, monkeypatch)
     monkeypatch.setattr(gt, "_translate_via_clients5_parallel", c5_mock)
 
     batch_out = asyncio.run(gt._multi_q([
-        TranslationRequest(text="Hi", source_lang="en", target_lang="tr", engine=TranslationEngine.GOOGLE),
-        TranslationRequest(text="Bye", source_lang="en", target_lang="tr", engine=TranslationEngine.GOOGLE),
+        TranslationRequest(text="Hi", source_lang="en", target_lang="tr", engine=TranslationEngine.GOOGLE, guard=RENPY_GUARD),
+        TranslationRequest(text="Bye", source_lang="en", target_lang="tr", engine=TranslationEngine.GOOGLE, guard=RENPY_GUARD),
     ]))
     assert c5_mock.await_count == 1
     assert batch_out == expected
@@ -399,7 +401,7 @@ def test_google_try_batch_separator_notifies_router_on_429_and_200(tmp_path: Pat
     monkeypatch.setattr(gt, "_get_session", AsyncMock(return_value=_MockSession()))
 
     with patch("asyncio.sleep", new=AsyncMock()):
-        reqs = [TranslationRequest(text="Hello", source_lang="en", target_lang="tr", engine=TranslationEngine.GOOGLE)]
+        reqs = [TranslationRequest(text="Hello", source_lang="en", target_lang="tr", engine=TranslationEngine.GOOGLE, guard=RENPY_GUARD)]
         parts = asyncio.run(gt._try_batch_separator(reqs))
 
     assert len(parts) == 1 and parts[0].translated_text == "Selam"
@@ -450,15 +452,14 @@ def test_orchestrator_provenance_proxy_and_aggressive_cache(tmp_path: Path, monk
     proxy_mgr.get_next_proxy = MagicMock(return_value=None)
     tm = TranslationManager(proxy_manager=proxy_mgr, config_manager=cfg)
     tm.translators[TranslationEngine.GEMINI] = MagicMock(_model="gemini-2.5-pro")
-    pipe = TranslationPipeline(cfg, tm)
-    pipe.engine = TranslationEngine.GEMINI
-    pipe.target_language = "turkish"
-    pipe.source_language = "en"
+    from renpy_helpers import RenPyRun
+    pipe = RenPyRun(cfg, tm)
+    pipe.configure(tmp_path, "turkish", "en", TranslationEngine.GEMINI)
 
     # Empty entry triggers provenance with gemini_model without running network
-    pipe._translate_entries([])
-    assert pipe.diagnostic_report.engine == "gemini"
-    assert pipe.diagnostic_report.model == "gemini-2.5-pro"
+    pipe.translate_entries([])
+    assert pipe.ctx.diagnostics.report.engine == "gemini"
+    assert pipe.ctx.diagnostics.report.model == "gemini-2.5-pro"
 
     # Aggressive retry skips unchanged cached entry
     tm._cache[("gemini", "en", "tr", "Attack")] = TranslationResult(
@@ -486,7 +487,7 @@ def test_orchestrator_provenance_proxy_and_aggressive_cache(tmp_path: Path, monk
         context_path=[],
     )
 
-    out = pipe._translate_entries([entry])
+    out = pipe.translate_entries([entry])
     assert sent_texts  # Was NOT skipped by cache
     assert out.get("id_attack") == "Saldır" or out.get("Attack") == "Saldır"
 
@@ -536,7 +537,7 @@ def test_editor_nested_backup_and_cache_sync_and_project_reset(tmp_path: Path):
 
     backup_dir = tmp_path / "backups"
     loaded = load_language(str(tmp_path / "game"), "turkish")
-    store = EditorStore()
+    store = EditorStore(RENPY_GUARD)
     store.load(loaded.rows)
     rows, _ = store.query()
     store.update(rows[0]["id"], "Tamam")
@@ -568,8 +569,7 @@ def test_editor_nested_backup_and_cache_sync_and_project_reset(tmp_path: Path):
         config=cfg,
         translation_manager=tm,
         _is_translating=False,
-        _project_path="",
-        _tool_game_dir=lambda: str(tmp_path / "game"),
+        game=SimpleNamespace(editor_source=lambda: RENPY.editor_source(tmp_path / "game", cfg)),
         translationStarted=MagicMock(),
         translationFinished=MagicMock(),
     )
@@ -577,13 +577,12 @@ def test_editor_nested_backup_and_cache_sync_and_project_reset(tmp_path: Path):
     assert eb._problem_text("replacement_char")
     assert eb._problem_text("renpy_tag_order_invalid")
 
-    eb._loaded = loaded
-    eb._game_dir = str(tmp_path / "game")
-    eb._language = "turkish"
-    game2 = tmp_path / "game2"
+    eb.refreshLanguages()
+    eb._loaded, eb._language = True, "turkish"
+    game2 = tmp_path / "other" / "game"
     (game2 / "tl" / "french").mkdir(parents=True)
     (game2 / "tl" / "french" / "script.rpy").write_text('translate french strings:\n', encoding="utf-8")
-    mock_app._tool_game_dir = lambda: str(game2)
+    mock_app.game = SimpleNamespace(editor_source=lambda: RENPY.editor_source(game2, cfg))
     eb.refreshLanguages()
     assert eb.loaded is False
     assert eb.languages == ["french"]
@@ -669,55 +668,47 @@ def _check_settings_page_bindings(tmp_path: Path):
         page_settings = QQmlExpression(root_ctx, root, "pageSettings").evaluate()[0]
         assert page_settings is not None
 
-        inner_item = next(c for c in page_settings.children() if c.property("visible") is not None)
-        inner_ctx = engine.contextForObject(inner_item)
-
-        # Activate Settings -> AI sub-tab so parent containers don't mask section visibility
+        # The service tab must be open, or its parents hide every row
         QQmlExpression(root_ctx, root, "navIndex = 1").evaluate()
-        QQmlExpression(inner_ctx, inner_item, "pageSettings.settingsSubTab = 1").evaluate()
+        QQmlExpression(root_ctx, root, "pageSettings.settingsSubTab = 1").evaluate()
         app.processEvents()
 
-        def eval_settings(expr: str):
-            expr_obj = QQmlExpression(inner_ctx, inner_item, expr)
-            val = expr_obj.evaluate()[0]
-            assert not expr_obj.hasError(), f"QML expression failed: {expr} ({expr_obj.error().toString()})"
-            return val
+        from PyQt6.QtQuick import QQuickItem
 
-        # Check Base URL visibility: only visible for openai, NOT deepseek/openrouter
+        def shown(name: str) -> bool:
+            app.processEvents()
+            rows = page_settings.findChildren(QQuickItem, name)
+            assert len(rows) == 1, name
+            return rows[0].isVisible()
+
+        # The address belongs to OpenAI alone: DeepSeek and OpenRouter have fixed ones
         backend.setSelectedEngine("deepseek")
-        app.processEvents()
-        assert eval_settings("settingsOpenaiBaseUrlField.parent.visible") is False
+        assert not shown("openaiBaseUrlRow")
         backend.setSelectedEngine("openai")
-        app.processEvents()
-        assert eval_settings("settingsOpenaiBaseUrlField.parent.visible") is True
+        assert shown("openaiBaseUrlRow")
 
-        # Check Local LLM section visibility: NOT visible for google
         backend.setSelectedEngine("google")
-        app.processEvents()
-        assert eval_settings("localLlmModeCombo.parent.parent.visible") is False
+        assert not shown("localLlmModeRow")
         backend.setSelectedEngine("local_llm")
-        app.processEvents()
-        assert eval_settings("localLlmModeCombo.parent.parent.visible") is True
+        assert shown("localLlmModeRow")
 
-        # Check AI Batch Mode section visibility: only openai/deepseek/openrouter/local_llm
-        backend.setSelectedEngine("gemini")
-        app.processEvents()
-        assert eval_settings("aiBatchModeCombo.parent.parent.parent.visible") is False
-        backend.setSelectedEngine("google")
-        app.processEvents()
-        assert eval_settings("aiBatchModeCombo.parent.parent.parent.visible") is False
+        # How lines are sent: an advanced setting, and only for services that have a choice
         backend.setSelectedEngine("openai")
-        app.processEvents()
-        assert eval_settings("aiBatchModeCombo.parent.parent.parent.visible") is True
+        assert not shown("aiBatchModeRow")
+        backend.developerMode = True
+        assert shown("aiBatchModeRow")
+        for engine_id in ("gemini", "google"):
+            backend.setSelectedEngine(engine_id)
+            assert not shown("aiBatchModeRow"), engine_id
 
-        # Two-way sync: changing appBackend properties updates SettingsPage fields
+        # Changing a value in the backend updates the fields
+        backend.setSelectedEngine("openai")
         backend.openaiApiKey = "sk-updated-123"
         backend.openaiModel = "gpt-4o"
         backend.localLlmUrl = "http://localhost:1234/v1"
         app.processEvents()
-        assert eval_settings("settingsOpenaiKeyField.text") == "sk-updated-123"
-        assert eval_settings("settingsOpenaiModelField.text") == "gpt-4o"
-        assert eval_settings("settingsLocalLlmUrlField.text") == "http://localhost:1234/v1"
+        texts = {str(item.property("text")) for item in page_settings.findChildren(QQuickItem)}
+        assert {"sk-updated-123", "gpt-4o", "http://localhost:1234/v1"} <= texts
     finally:
         root.hide()
         sip.delete(engine)
@@ -773,7 +764,7 @@ def test_developer_mode_setting_and_developer_backend(tmp_path: Path):
 
     mock_app = SimpleNamespace(
         config=cfg,
-        _tool_game_dir=lambda: str(game_dir),
+        game=SimpleNamespace(editor_source=lambda: RENPY.editor_source(game_dir, cfg)),
         openLocalPath=MagicMock(),
     )
     db = DeveloperBackend(mock_app)
@@ -795,8 +786,6 @@ def test_developer_mode_setting_and_developer_backend(tmp_path: Path):
     assert mock_app.openLocalPath.call_count == 1
 
     # Verify EditorBackend.focusEntry filters and selects the matching row
-    from src.core.editor.project import load_language as _load_lang
-
     (lang_dir / "script.rpy").write_text(
         'translate turkish strings:\n\n    old "Hi"\n    new "Selam"\n\n    old "Hello [name]"\n    new ""\n',
         encoding="utf-8",
@@ -805,16 +794,14 @@ def test_developer_mode_setting_and_developer_backend(tmp_path: Path):
         config=cfg,
         translation_manager=TranslationManager(config_manager=cfg),
         _is_translating=False,
-        _project_path="",
-        _tool_game_dir=lambda: str(game_dir),
+        game=SimpleNamespace(editor_source=lambda: RENPY.editor_source(game_dir, cfg)),
         translationStarted=MagicMock(),
         translationFinished=MagicMock(),
     )
     eb = EditorBackend(eb_app)
-    eb._loaded = _load_lang(str(game_dir), "turkish")
-    eb._game_dir = str(game_dir)
-    eb._language = "turkish"
-    eb.store.load(eb._loaded.rows)
+    eb.refreshLanguages()
+    eb._loaded, eb._language = True, "turkish"
+    eb.store.load(eb._source.load("turkish"))
     eb.focusEntry("turkish", "Hello [name]", "script.rpy")
     assert eb.search == "Hello [name]"
     assert eb.selected.get("original") == "Hello [name]"

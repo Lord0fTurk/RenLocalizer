@@ -1,9 +1,9 @@
 import zlib
 from pathlib import Path
 
-from src.core.numbered_choices import HOOK_FILENAME, game_builds_numbered_choices, render_hook
-from src.core.pipeline.saving import manage_numbered_choice_hook
-from src.core.constants import is_renlocalizer_generated_script
+from src.games.renpy.write.numbered_choices import HOOK_FILENAME, game_builds_numbered_choices, render_hook
+from src.games.renpy.write.saving import manage_numbered_choice_hook
+from src.games.renpy.constants import is_renlocalizer_generated_script
 
 
 def _game(tmp_path, body):

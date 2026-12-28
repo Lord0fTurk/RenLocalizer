@@ -9,16 +9,16 @@ from unittest.mock import MagicMock
 
 
 from src.utils.config import ConfigManager, TranslationSettings
-from src.core.pipeline.saving import (
+from src.games.renpy.write.saving import (
     generate_strings_json,
     get_diagnostics_dir,
     write_translation_reports,
 )
-from src.core.pipeline.extraction import reopen_stale_tl_entries
-from src.core.pipeline.translating import get_requested_translation_batch_size
-from src.core.translator import TranslationEngine
-from src.core.tl_parser import TranslationFile, TranslationEntry
-from src.core.diagnostics import DiagnosticReport
+from src.games.renpy.extract.extraction import reopen_stale_tl_entries
+from src.pipeline.translating import get_requested_translation_batch_size
+from src.translation import TranslationEngine
+from src.games.renpy.extract.tl_parser import TranslationFile, TranslationEntry
+from src.pipeline.diagnostics import DiagnosticReport
 
 
 def test_ai_batch_size_defaults():
@@ -185,7 +185,7 @@ def test_reopen_stale_tl_entries_case_and_quote_handling():
 
 def test_generate_native_tlid_content_includes_ui_strings():
     """Verify generate_native_tlid_content outputs both dialogue tlid and translate strings blocks."""
-    from src.core.pipeline.extraction import generate_native_tlid_content
+    from src.games.renpy.extract.extraction import generate_native_tlid_content
 
     entries = [
         {"text": "Hello world", "file_path": "game/script.rpy", "line_number": 10, "text_type": "dialogue"},
@@ -203,7 +203,7 @@ def test_generate_native_tlid_content_includes_ui_strings():
 
 def test_dialogue_inside_menu_retains_dialogue_type():
     """Verify that dialogue lines inside menu blocks retain dialogue type and do not become menu strings."""
-    from src.core.parser import RenPyParser
+    from src.games.renpy.extract.parser import RenPyParser
 
     parser = RenPyParser(ConfigManager())
     script_content = '''
@@ -245,7 +245,7 @@ label test_menu:
 
 def test_merge_tl_content():
     """Verify merge_tl_content combines dialogue and string blocks properly without header duplication."""
-    from src.core.pipeline.extraction import merge_tl_content
+    from src.games.renpy.extract.extraction import merge_tl_content
 
     existing = """# Existing TL file
 translate turkish label1_12345678:
@@ -277,8 +277,8 @@ translate turkish strings:
 
 def test_multibranch_duplicate_dialogue_preserved(tmp_path: Path):
     """Verify that identical dialogue in different if/else branches is preserved for Native TLID."""
-    from src.core.parser import RenPyParser
-    from src.core.pipeline.extraction import generate_native_tlid_content
+    from src.games.renpy.extract.parser import RenPyParser
+    from src.games.renpy.extract.extraction import generate_native_tlid_content
 
     script = """label branch_test:
     if cond == True:
@@ -310,7 +310,7 @@ def test_multibranch_duplicate_dialogue_preserved(tmp_path: Path):
 
 def test_spoken_dialogue_protected_from_should_skip():
     """Verify that spoken dialogue with character name is never dropped by technical code filters."""
-    from src.core.pipeline.extraction import generate_native_tlid_content
+    from src.games.renpy.extract.extraction import generate_native_tlid_content
 
     entries = [
         {
@@ -328,7 +328,7 @@ def test_spoken_dialogue_protected_from_should_skip():
 
 def test_merge_tl_content_deduplicates_existing_tlids_and_strings():
     """Verify merge_tl_content strictly deduplicates existing TLIDs and strings without duplication."""
-    from src.core.pipeline.extraction import merge_tl_content
+    from src.games.renpy.extract.extraction import merge_tl_content
 
     existing = """translate turkish label1_12345678:
     who "First dialogue"
@@ -362,7 +362,7 @@ translate turkish strings:
 
 def test_generate_native_tlid_content_handles_string_engine():
     """Verify generate_native_tlid_content works seamlessly when engine is passed as a string."""
-    from src.core.pipeline.extraction import generate_native_tlid_content
+    from src.games.renpy.extract.extraction import generate_native_tlid_content
 
     entries = [
         {"text": "Hello world", "file_path": "game/script.rpy", "line_number": 10, "text_type": "dialogue"},
@@ -380,7 +380,7 @@ def test_generate_native_tlid_content_handles_string_engine():
 
 def test_generate_native_tlid_content_deduplicates_multispeaker_strings():
     """Verify multi-speaker dialogue lines falling back to strings are deduplicated."""
-    from src.core.pipeline.extraction import generate_native_tlid_content
+    from src.games.renpy.extract.extraction import generate_native_tlid_content
 
     entries = [
         {"text": "Cheers!", "file_path": "game/script.rpy", "line_number": 10, "character": "A and B", "text_type": "dialogue"},

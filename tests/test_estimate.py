@@ -1,7 +1,10 @@
 """The pre-run estimate: speed is learned from real runs, never guessed."""
 import pytest
 
-from src.core import estimate
+from types import SimpleNamespace
+
+from src.games.renpy.module import RENPY
+from src.pipeline import estimate
 from src.utils import path_manager
 
 
@@ -45,4 +48,5 @@ def test_count_lines_reads_the_scripts(tmp_path):
     game.mkdir(parents=True)
     body = ['define e = Character("Eileen")', "label start:"] + [f'    e "Line number {i} of the story."' for i in range(12)]
     (game / "script.rpy").write_text("\n".join(body) + "\n", encoding="utf-8")
-    assert estimate.count_lines(str(game), include_rpyc=False) >= 12
+    config = SimpleNamespace(translation_settings=SimpleNamespace(enable_rpyc_reader=False))
+    assert RENPY.count_lines(game, config) >= 12

@@ -6,7 +6,7 @@ from pathlib import Path
 # Add src to path
 sys.path.append(os.getcwd())
 
-from src.core.parser import RenPyParser
+from src.games.renpy.extract.parser import RenPyParser
 
 def verify_false_positives():
     parser = RenPyParser()

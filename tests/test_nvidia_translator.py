@@ -7,13 +7,14 @@ import re
 
 import pytest
 
-from src.core.translators.base import TranslationEngine, TranslationRequest, TranslationResult
-from src.core.translators.nvidia import (
+from src.translation.base import TranslationEngine, TranslationRequest, TranslationResult
+from src.translation.nvidia import (
     AdaptiveBatchSizer,
     NvidiaTranslator,
     RateLimiter,
     riva_language_code,
 )
+from src.games.renpy.guard import RENPY_GUARD
 
 
 def run(coro):
@@ -180,7 +181,7 @@ class FakeNvidia(NvidiaTranslator):
 
 
 def reqs(texts, tgt="tr", src="en"):
-    return [TranslationRequest(t, src, tgt, TranslationEngine.NVIDIA) for t in texts]
+    return [TranslationRequest(t, src, tgt, TranslationEngine.NVIDIA, guard=RENPY_GUARD) for t in texts]
 
 
 def test_batch_uses_language_pair_and_numbered_tags():
@@ -358,7 +359,7 @@ def test_stop_aborts_requests_in_flight_and_skips_the_fallback():
 
 
 def test_manager_cancels_any_engine_when_stopped():
-    from src.core.translators.manager import TranslationManager
+    from src.translation.manager import TranslationManager
 
     class SlowGoogle:
         async def translate_batch(self, rs):
@@ -457,7 +458,7 @@ def test_rejected_key_during_a_run_is_an_error_not_a_google_translation():
 
 
 def test_stop_through_the_manager_cancels_the_open_requests():
-    from src.core.translators.manager import TranslationManager
+    from src.translation.manager import TranslationManager
 
     state = {"started": 0, "finished": 0, "cancelled": 0}
 

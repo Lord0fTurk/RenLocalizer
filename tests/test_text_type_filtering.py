@@ -16,7 +16,7 @@ from unittest.mock import MagicMock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from src.core.parser import RenPyParser
+from src.games.renpy.extract.parser import RenPyParser
 
 
 def _make_config(

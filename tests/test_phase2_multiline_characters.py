@@ -11,7 +11,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from src.core.parser import RenPyParser
+from src.games.renpy.extract.parser import RenPyParser
 
 
 class TestPhase2MultilineCharacterDefinitions(unittest.TestCase):

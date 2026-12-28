@@ -15,11 +15,12 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 
-from src.core.ai_translator import (
+from src.translation.ai_translator import (
     LocalLLMTranslator,
     profile_prefers_single_segment,
 )
-from src.core.translator import TranslationEngine, TranslationRequest, TranslationResult
+from src.translation import TranslationEngine, TranslationRequest, TranslationResult
+from src.games.renpy.guard import RENPY_GUARD
 
 
 def _config(**overrides):
@@ -51,7 +52,7 @@ def _translator(**overrides):
 
 def _requests(n):
     return [
-        TranslationRequest(f"Line {i}", "en", "tr", TranslationEngine.LOCAL_LLM)
+        TranslationRequest(f"Line {i}", "en", "tr", TranslationEngine.LOCAL_LLM, guard=RENPY_GUARD)
         for i in range(n)
     ]
 

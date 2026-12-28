@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
-"""End-to-end integration tests for TranslationPipeline."""
+"""End-to-end integration tests: a Ren'Py game through GameRunner."""
 
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
-from src.core.pipeline.orchestrator import TranslationPipeline, PipelineStage, PipelineResult
-from src.core.translator import (
+from renpy_helpers import RenPyRun
+from src.pipeline import PipelineStage, PipelineResult
+from src.translation import (
     TranslationEngine,
     TranslationManager,
     TranslationResult,
@@ -36,7 +37,7 @@ def minimal_game(tmp_path):
     return fake_exe
 
 
-from src.core.translator import GoogleTranslator
+from src.translation import GoogleTranslator
 
 
 @pytest.fixture
@@ -85,7 +86,7 @@ class TestPipelineE2E:
         """Pipeline runs all stages to completion with a valid game."""
         config = ConfigManager()
         translation_manager = TranslationManager(config_manager=config)
-        pipeline = TranslationPipeline(config=config, translation_manager=translation_manager)
+        pipeline = RenPyRun(config=config, translation_manager=translation_manager)
 
         pipeline.configure(
             game_exe_path=str(minimal_game),
@@ -104,7 +105,7 @@ class TestPipelineE2E:
         pipeline.finished.connect(on_finished)
 
         with patch.object(GoogleTranslator, "translate_batch", side_effect=mock_translator):
-            with patch.object(pipeline, "_run_translate_command", side_effect=mock_translate_command):
+            with patch.object(pipeline.session, "_run_translate_command", side_effect=mock_translate_command):
                 pipeline.run()
 
         assert len(result_holder) == 1, "Pipeline should emit exactly one finished signal"
@@ -127,7 +128,7 @@ class TestPipelineE2E:
 
         config = ConfigManager()
         translation_manager = TranslationManager(config_manager=config)
-        pipeline = TranslationPipeline(config=config, translation_manager=translation_manager)
+        pipeline = RenPyRun(config=config, translation_manager=translation_manager)
 
         pipeline.configure(
             game_exe_path=str(empty_dir / "fake.exe"),
@@ -150,7 +151,7 @@ class TestPipelineE2E:
         assert isinstance(result, PipelineResult)
 
     def test_pipeline_tl_mode_execution(self, tmp_path, mock_translator):
-        """Pipeline should route to translate_existing_tl when is_tl_mode is True."""
+        """Pipeline should use the TL folder flow when is_tl_mode is True."""
         tl_dir = tmp_path / "game" / "tl" / "turkish"
         tl_dir.mkdir(parents=True, exist_ok=True)
         (tl_dir / "script.rpy").write_text(
@@ -163,7 +164,7 @@ class TestPipelineE2E:
 
         config = ConfigManager()
         translation_manager = TranslationManager(config_manager=config)
-        pipeline = TranslationPipeline(config=config, translation_manager=translation_manager)
+        pipeline = RenPyRun(config=config, translation_manager=translation_manager)
 
         pipeline.configure(
             game_exe_path=str(tl_dir),
@@ -188,7 +189,7 @@ class TestPipelineE2E:
     def test_extract_raw_mapping_both_cases_preserved(self):
         """Ensure case variants ('Hello' and 'hello') are both preserved in mapping."""
         from types import SimpleNamespace
-        from src.core.pipeline.saving import _extract_raw_mapping
+        from src.games.renpy.write.saving import _extract_raw_mapping
 
         entry1 = SimpleNamespace(original_text="Hello", translated_text="Merhaba")
         entry2 = SimpleNamespace(original_text="hello", translated_text="Selam")
@@ -204,7 +205,7 @@ class TestPipelineE2E:
     def test_extract_raw_mapping_duplicate_key_conflict(self):
         """Ensure exact duplicate keys with differing translations preserve the first."""
         from types import SimpleNamespace
-        from src.core.pipeline.saving import _extract_raw_mapping
+        from src.games.renpy.write.saving import _extract_raw_mapping
 
         entry1 = SimpleNamespace(original_text="Save", translated_text="Kaydet")
         entry2 = SimpleNamespace(original_text="Save", translated_text="Sakla")

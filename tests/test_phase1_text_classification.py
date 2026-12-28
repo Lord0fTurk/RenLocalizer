@@ -9,8 +9,8 @@ Tests for:
 """
 
 import unittest
-from src.core.parser import RenPyParser, TextType
-from src.core.output_formatter import RenPyOutputFormatter
+from src.games.renpy.extract.parser import RenPyParser, TextType
+from src.games.renpy.extract.output_formatter import RenPyOutputFormatter
 
 
 class TestPhase1TextClassification(unittest.TestCase):

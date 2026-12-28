@@ -5,8 +5,8 @@ maps, the GUI list, the CLI list, three places that build the translator and a
 handful of ``if engine in (...)`` tuples. Each of those now reads this table.
 
 This module imports nothing from the project on purpose: ``config.py`` reads it
-while the ``src.core`` package is still being imported. The translator objects
-themselves are built in ``src/core/translators/factory.py``.
+while other ``src`` packages may still be being imported. The translator objects
+themselves are built in ``src/translation/factory.py``.
 """
 from __future__ import annotations
 
@@ -116,11 +116,12 @@ ENGINES: Tuple[EngineSpec, ...] = (
         cli_icon="🔗", cli_note="Any LibreTranslate-compatible API",
         kind="self_hosted", key=("translation_settings", "custom_endpoint_api_key"),
     ),
-    # Accepted in config.json and by the pipeline, not offered in the lists.
     EngineSpec(
         id="deepl", enum_value="deepl", label="DeepL",
-        key=("api_keys", "deepl_api_key"), in_gui=False, in_cli=False,
+        desc=("engine_desc_deepl", "API key"), icon="languages", cli_icon="🅳", cli_note="API key, free tier available",
+        key=("api_keys", "deepl_api_key"),
     ),
+    # Accepted in config.json and by the pipeline, not offered in the lists.
     EngineSpec(
         id="pseudo", enum_value="pseudo", label="Pseudo-localization",
         in_gui=False, in_cli=False,

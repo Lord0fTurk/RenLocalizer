@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from src.core.exporter import export_strings_to_rpy, _unescape_rpy
+from src.games.renpy.write.exporter import export_strings_to_rpy, _unescape_rpy
 
 
 def _prepare_tl_dir(tmp_path: Path) -> tuple[Path, Path]:

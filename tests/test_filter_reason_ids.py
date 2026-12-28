@@ -6,8 +6,8 @@ reports and logs, so renaming one is a visible change: it must be done on purpos
 """
 import pytest
 
-from src.core.output_formatter import RenPyOutputFormatter
-from src.core.parser import RenPyParser
+from src.games.renpy.extract.output_formatter import RenPyOutputFormatter
+from src.games.renpy.extract.parser import RenPyParser
 
 FORMATTER_EXAMPLES = {
     "empty": " ",

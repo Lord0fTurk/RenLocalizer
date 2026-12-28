@@ -13,11 +13,21 @@ from __future__ import annotations
 import logging
 from typing import Any, Callable, Dict, List, Optional
 
-from src.core.translator import TranslationEngine, TranslationManager
-from src.core.constants import NVIDIA_DEFAULT_MODEL
-from src.core.translators.factory import engine_enum
+from src.translation import TranslationEngine, TranslationManager
+from src.translation.constants import NVIDIA_DEFAULT_MODEL
+from src.translation.factory import engine_enum
 from src.utils.engine_registry import engine_ids
-from src.utils.config import ConfigManager
+from src.utils.config import ConfigManager, TranslationSettings
+
+
+# Shown only with the developer settings on, or when changed from the default:
+# names of TranslationSettings fields. The engines mark theirs with place="developer".
+ADVANCED_SETTINGS = (
+    "max_concurrent_threads", "request_delay", "max_batch_size", "use_multi_endpoint", "enable_parallel_batch",
+    "ai_temperature", "ai_max_tokens", "ai_timeout", "ai_batch_size", "ai_retry_count", "ai_concurrency",
+    "ai_batch_format", "ai_scene_batch_size", "ai_model_profile",
+    "local_llm_gpu_layers", "local_llm_ctx_size", "local_llm_server_path",
+)
 
 
 class SettingsBackend:
@@ -60,6 +70,8 @@ class SettingsBackend:
             "max_batch_size": [],
             "multi_endpoint": [],
             "lingva_fallback": [],
+            "engine_fallback": [],
+            "deepl_api_key": [],
             "aggressive_retry": [],
             "use_cache": [],
             "check_for_updates": [],
@@ -215,6 +227,14 @@ class SettingsBackend:
     def set_developer_mode(self, val: bool) -> None:
         self.config.app_settings.developer_mode = bool(val)
         self._emit("developer_mode")
+
+    def shown_advanced(self) -> List[str]:
+        """The advanced settings to show: all for developers, else the ones that were changed."""
+        if self.get_developer_mode():
+            return list(ADVANCED_SETTINGS)
+        plain = TranslationSettings()
+        return [name for name in ADVANCED_SETTINGS
+                if getattr(self.config.translation_settings, name) != getattr(plain, name)]
 
     def get_enable_rpyc_reader(self) -> bool:
         return self.config.translation_settings.enable_rpyc_reader
@@ -433,7 +453,7 @@ class SettingsBackend:
     def is_hy_mt2_model_detected(self) -> bool:
         """True when the configured local LLM model name is a Hy-MT family model."""
         try:
-            from src.core.ai_translator import detect_model_profile
+            from src.translation.ai_translator import detect_model_profile
         except Exception:
             return False
         if self.get_local_llm_mode() == "builtin":
@@ -492,7 +512,7 @@ class SettingsBackend:
                     self.logger.warning("factory_reset: could not remove %s", p)
 
         # 2) Data directories (recreated empty below)
-        for dirname in ("cache", "tm", "logs"):
+        for dirname in ("cache", "runs", "tm", "logs"):
             d = data_dir / dirname
             if d.is_dir():
                 try:
@@ -579,6 +599,20 @@ class SettingsBackend:
     # ═══════════════════════════════════════════════════════════════════════════
     #  NVIDIA (Riva-Translate) Settings
     # ═══════════════════════════════════════════════════════════════════════════
+
+    def get_deepl_api_key(self) -> str:
+        return self.config.api_keys.deepl_api_key or ""
+
+    def set_deepl_api_key(self, val: str) -> None:
+        self.config.api_keys.deepl_api_key = (val or "").strip()
+        self._emit("deepl_api_key")
+
+    def get_allow_engine_fallback(self) -> bool:
+        return self.config.translation_settings.allow_engine_fallback
+
+    def set_allow_engine_fallback(self, val: bool) -> None:
+        self.config.translation_settings.allow_engine_fallback = bool(val)
+        self._emit("engine_fallback")
 
     def get_nvidia_api_key(self) -> str:
         return self.config.api_keys.nvidia_api_key or ""
@@ -689,16 +723,18 @@ class SettingsBackend:
     @staticmethod
     def get_available_ui_languages() -> list:
         return [
-            {"code": "tr", "name": "🇹🇷 Türkçe"},
-            {"code": "en", "name": "🇬🇧 English"},
-            {"code": "de", "name": "🇩🇪 Deutsch"},
-            {"code": "fr", "name": "🇫🇷 Français"},
-            {"code": "es", "name": "🇪🇸 Español"},
-            {"code": "ru", "name": "🇷🇺 Русский"},
-            {"code": "fa", "name": "🇮🇷 فارسی"},
-            {"code": "zh-CN", "name": "🇨🇳 中文 (简体)"},
-            {"code": "ja", "name": "🇯🇵 日本語"},
-            {"code": "ko", "name": "🇰🇷 한국어"},
+            {"code": "tr", "name": "Türkçe"},
+            {"code": "en", "name": "English"},
+            {"code": "de", "name": "Deutsch"},
+            {"code": "fr", "name": "Français"},
+            {"code": "es", "name": "Español"},
+            {"code": "ru", "name": "Русский"},
+            {"code": "fa", "name": "فارسی"},
+            {"code": "zh-CN", "name": "中文 (简体)"},
+            {"code": "ja", "name": "日本語"},
+            {"code": "ko", "name": "한국어"},
+            {"code": "it", "name": "Italiano"},
+            {"code": "pt-BR", "name": "Português (Brasil)"},
         ]
 
     def get_current_ui_language(self) -> str:
@@ -817,6 +853,7 @@ class SettingsBackend:
         batch_size = self.config.translation_settings.max_batch_size
         multi = self.config.translation_settings.use_multi_endpoint
         lingva = self.config.translation_settings.enable_lingva_fallback
+        engine_fallback = self.config.translation_settings.allow_engine_fallback
         aggressive = self.config.translation_settings.aggressive_retry_translation
         cache_enabled = self.config.translation_settings.use_cache
         chk_updates = self.config.app_settings.check_for_updates
@@ -880,6 +917,7 @@ class SettingsBackend:
         gemini_model = self.config.translation_settings.gemini_model or "gemini-2.5-flash"
         gemini_safety = getattr(self.config.translation_settings, "gemini_safety_settings", "BLOCK_NONE") or "BLOCK_NONE"
         nvidia_key = self.config.api_keys.nvidia_api_key or ""
+        deepl_key = self.config.api_keys.deepl_api_key or ""
         nvidia_model = self.get_nvidia_model()
 
         libretranslate_url = (
@@ -906,10 +944,14 @@ class SettingsBackend:
         ai_delay = self.config.translation_settings.ai_request_delay
         ai_sys_prompt = self.config.translation_settings.ai_custom_system_prompt
         output_mode = self.config.translation_settings.output_mode
+        game_settings = self.config.game_settings
+        game_types = self.config.app_settings.game_type_overrides
 
         try:
             # 2. Reload config from disk to avoid overwriting full-version keys
             self.config.load_config()
+            self.config.game_settings = game_settings
+            self.config.app_settings.game_type_overrides = game_types
 
             # 3. Re-apply only the allowed settings
             self.config.translation_settings.max_concurrent_threads = threads
@@ -917,6 +959,7 @@ class SettingsBackend:
             self.config.translation_settings.max_batch_size = batch_size
             self.config.translation_settings.use_multi_endpoint = multi
             self.config.translation_settings.enable_lingva_fallback = lingva
+            self.config.translation_settings.allow_engine_fallback = engine_fallback
             self.config.translation_settings.aggressive_retry_translation = aggressive
             self.config.translation_settings.use_cache = cache_enabled
             self.config.app_settings.check_for_updates = chk_updates
@@ -951,6 +994,7 @@ class SettingsBackend:
 
             # NVIDIA
             self.config.api_keys.nvidia_api_key = nvidia_key
+            self.config.api_keys.deepl_api_key = deepl_key
             self.config.translation_settings.nvidia_model = nvidia_model
 
             # LibreTranslate / Custom

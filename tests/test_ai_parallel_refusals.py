@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.core import ai_translator as ai
+from src.translation import ai_translator as ai
 
 
 def _bad_request(message):

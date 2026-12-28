@@ -31,7 +31,8 @@ MAX_SECRET_CHARS = 1000
 class SecretStore:
     """Thin, failure-tolerant wrapper around one keyring backend."""
 
-    def __init__(self, enabled: bool = True, backend=None) -> None:
+    def __init__(self, enabled: bool = True, backend=None, service: str = SERVICE) -> None:
+        self.service = service
         self._lock = threading.Lock()
         self._backend = backend
         self.reason = ""
@@ -75,7 +76,7 @@ class SecretStore:
             return None
         try:
             with self._lock:
-                return self._backend.get_password(SERVICE, name)
+                return self._backend.get_password(self.service, name)
         except Exception as exc:
             logger.warning("Could not read '%s' from the credential store: %s", name, exc.__class__.__name__)
             return None
@@ -86,9 +87,9 @@ class SecretStore:
             return False
         try:
             with self._lock:
-                self._backend.set_password(SERVICE, name, value)
+                self._backend.set_password(self.service, name, value)
                 # Read back: a store that accepts and forgets would lose the key.
-                return self._backend.get_password(SERVICE, name) == value
+                return self._backend.get_password(self.service, name) == value
         except Exception as exc:
             logger.warning("Could not write '%s' to the credential store: %s", name, exc.__class__.__name__)
             return False
@@ -99,6 +100,6 @@ class SecretStore:
         try:
             with self._lock:
                 if self._backend.get_password(SERVICE, name) is not None:
-                    self._backend.delete_password(SERVICE, name)
+                    self._backend.delete_password(self.service, name)
         except Exception as exc:
             logger.debug("Could not delete '%s' from the credential store: %s", name, exc.__class__.__name__)

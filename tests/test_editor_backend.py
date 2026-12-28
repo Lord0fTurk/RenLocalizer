@@ -9,6 +9,9 @@ from types import SimpleNamespace
 import pytest
 from PyQt6.QtCore import QCoreApplication, QObject, pyqtSignal
 
+from src.games.base import TranslationOutcome
+from src.games.renpy.module import RENPY
+from src.games.renpy.guard import RENPY_GUARD
 from src.backend.editor_backend import EditorBackend
 
 TL = (
@@ -27,6 +30,7 @@ def qapp():
 class FakeApp(QObject):
     translationStarted = pyqtSignal()
     translationFinished = pyqtSignal(bool, str)
+    logMessage = pyqtSignal(str, str)
 
     def __init__(self, game_dir, tmp_path):
         super().__init__()
@@ -40,8 +44,7 @@ class FakeApp(QObject):
                 target_language="turkish", use_global_cache=False, cache_path="cache", source_language="auto"),
         )
 
-    def _tool_game_dir(self):
-        return self._game_dir
+        self.game = SimpleNamespace(editor_source=lambda: RENPY.editor_source(self._project_path, self.config))
 
 
 @pytest.fixture
@@ -55,6 +58,8 @@ def editor(qapp, tmp_path):
     messages = []
     backend.notify.connect(lambda level, msg: messages.append((level, msg)))
     backend.messages = messages
+    backend.logged = []
+    app.logMessage.connect(lambda level, msg: backend.logged.append((level, msg)))
     backend.fake_app = app
     return backend
 
@@ -80,6 +85,8 @@ def load(editor):
 
 def test_load_filter_and_select(editor):
     load(editor)
+    # Loading is routine: it goes to the log, not on the screen
+    assert [level for level, _ in editor.logged] == ["info"] and editor.messages == []
     assert editor.totalCount == 3
     assert editor.stats["empty"] == 1 and editor.stats["source_copy"] == 1
     editor.setStatusFilter("untranslated")
@@ -144,21 +151,22 @@ class _FakeManager:
 
 
 def _fake_pipeline(monkeypatch, calls, answer):
-    import src.core.pipeline as pipeline_pkg
+    import src.pipeline as pipeline_pkg
 
     class FakePipeline:
         def __init__(self, config, manager):
             self.manager = manager
 
-        def configure(self, **kwargs):
-            calls.update(kwargs)
+        def configure(self, module, path, **kwargs):
+            calls.update(kwargs, path=path)
 
-        def _translate_entries(self, entries):
-            calls["text"] = entries[0].original_text
+        def translate(self, lines, context=()):
+            calls["text"] = lines[0].text
+            calls["context"] = [(line.text, line.speaker, line.protect_speaker) for line in context]
             calls["cache_bypassed"] = self.manager.bypassed
-            return {entries[0].translation_id: answer}
+            return TranslationOutcome(translations={lines[0].id: answer})
 
-    monkeypatch.setattr(pipeline_pkg, "TranslationPipeline", FakePipeline)
+    monkeypatch.setattr(pipeline_pkg, "GameRunner", FakePipeline)
 
 
 def test_suggest_fills_the_editor_without_saving(editor, monkeypatch):
@@ -176,6 +184,8 @@ def test_suggest_fills_the_editor_without_saving(editor, monkeypatch):
     editor.suggest()
     wait_idle(editor)
     assert calls["text"] == "Hello, [name]!" and calls["target_language"] == "turkish"
+    # Names are decided from the whole game, not from the chosen line.
+    assert calls["context"] == [("Hello, [name]!", "m", True), ("Bye.", "m", True), ("Start", "", True)]
     # The cache would only hand back the current translation.
     assert calls["cache_bypassed"] and not app.translation_manager.bypassed
     assert editor.selected["translated"] == "Merhaba, [name]!" and editor.selected["modified"]
@@ -226,7 +236,7 @@ def test_developer_lists_runtime_misses_from_active_language(editor):
 
     from src.backend.developer_backend import DeveloperBackend
 
-    path = Path(editor.fake_app._tool_game_dir()) / "tl" / ".diagnostics" / "turkish"
+    path = Path(editor.fake_app._game_dir) / "tl" / ".diagnostics" / "turkish"
     path.mkdir(parents=True)
     records = [
         '{"text":"Hello, [name]!","layer":"say_menu","source_kind":"dialogue"}',
@@ -244,7 +254,7 @@ def test_developer_lists_runtime_misses_from_active_language(editor):
 
 def _batch_app(editor, monkeypatch, answers, fail=False, hold=False):
     """Fake pipeline answering by original text, one line per call; returns what it was sent."""
-    import src.core.pipeline as pipeline_pkg
+    import src.pipeline as pipeline_pkg
 
     sent = []
     stopped = threading.Event()
@@ -253,27 +263,27 @@ def _batch_app(editor, monkeypatch, answers, fail=False, hold=False):
         should_stop = False
 
         def __init__(self, config, manager):
-            self._run_counts = {}
-
-        def configure(self, **kwargs):
             pass
 
-        def _get_effective_translation_batch_size(self):
+        def configure(self, module, path, **kwargs):
+            pass
+
+        def batch_size(self):
             return 1
 
         def stop(self):
             self.should_stop = True
             stopped.set()
 
-        def _translate_entries(self, entries):
-            sent.append([e.original_text for e in entries])
+        def translate(self, lines, context=()):
+            sent.append([line.text for line in lines])
             if hold and len(sent) > 1:
                 stopped.wait(5)
-            self._run_counts = {"sent": len(entries), "engine_failed": len(entries) if fail else 0}
-            return {} if fail else {e.translation_id: answers.get(e.original_text, e.original_text)
-                                    for e in entries}
+            return TranslationOutcome(
+                translations={} if fail else {line.id: answers.get(line.text, line.text) for line in lines},
+                counts={"sent": len(lines), "engine_failed": len(lines) if fail else 0})
 
-    monkeypatch.setattr(pipeline_pkg, "TranslationPipeline", FakePipeline)
+    monkeypatch.setattr(pipeline_pkg, "GameRunner", FakePipeline)
     app = editor.fake_app
     app._selected_engine = "google"
     app.translation_manager = _FakeManager()
@@ -344,14 +354,15 @@ def test_checking_rows_by_click_range_and_page(editor):
 
 def test_refused_output_reaches_the_editor_but_not_the_file(editor, monkeypatch):
     _batch_app(editor, monkeypatch, {})
-    import src.core.pipeline as pipeline_pkg
+    import src.pipeline as pipeline_pkg
 
-    def refuse(self, entries):
-        self._run_counts = {"sent": len(entries), "guard_blocked": len(entries)}
-        self._rejected_outputs = {e.translation_id: "Merhaba!" for e in entries}  # [name] lost
-        return {e.translation_id: e.original_text for e in entries}
+    def refuse(self, lines, context=()):
+        return TranslationOutcome(
+            translations={line.id: line.text for line in lines},
+            rejected_texts={line.id: "Merhaba!" for line in lines},  # [name] lost
+            counts={"sent": len(lines), "guard_blocked": len(lines)})
 
-    monkeypatch.setattr(pipeline_pkg.TranslationPipeline, "_translate_entries", refuse)
+    monkeypatch.setattr(pipeline_pkg.GameRunner, "translate", refuse)
     load(editor)
     editor.setSearch("hello")
     editor.suggest()
@@ -371,18 +382,17 @@ def test_refused_output_reaches_the_editor_but_not_the_file(editor, monkeypatch)
 
 
 def test_output_the_engine_dropped_itself_reaches_the_editor(editor, monkeypatch):
-    from src.core.translators.base import note_refused
+    from src.translation.base import note_refused
 
     _batch_app(editor, monkeypatch, {})
-    import src.core.pipeline as pipeline_pkg
+    import src.pipeline as pipeline_pkg
 
-    def give_up(self, entries):
-        for e in entries:
-            note_refused(e.original_text, "Merhaba!")
-        self._run_counts = {"sent": len(entries)}
-        return {e.translation_id: e.original_text for e in entries}
+    def give_up(self, lines, context=()):
+        for line in lines:
+            note_refused(line.text, "Merhaba!")
+        return TranslationOutcome(translations={line.id: line.text for line in lines}, counts={"sent": len(lines)})
 
-    monkeypatch.setattr(pipeline_pkg.TranslationPipeline, "_translate_entries", give_up)
+    monkeypatch.setattr(pipeline_pkg.GameRunner, "translate", give_up)
     load(editor)
     editor.setSearch("hello")
     editor.suggest()
@@ -391,12 +401,13 @@ def test_output_the_engine_dropped_itself_reaches_the_editor(editor, monkeypatch
 
 
 def test_gemini_reports_what_it_drops():
-    from src.core.ai_translator import GeminiTranslator
-    from src.core.translators.base import REFUSED
+    from src.translation.ai_translator import GeminiTranslator
+    from src.translation.base import REFUSED
 
     translator = object.__new__(GeminiTranslator)
     request = SimpleNamespace(text="Hi <ph id=\"0\">[name]</ph>",
-                              metadata={"original_text": "Hi [name]", "placeholders": {"0": "[name]"}})
+                              metadata={"original_text": "Hi [name]", "placeholders": {"0": "[name]"}},
+                              guard=RENPY_GUARD)
     dropped = {}
     token = REFUSED.set(dropped)
     try:
@@ -404,3 +415,16 @@ def test_gemini_reports_what_it_drops():
     finally:
         REFUSED.reset(token)
     assert dropped == {"Hi [name]": "Selam"}
+
+
+def test_opening_with_a_status_shows_only_those_lines(editor):
+    """The result page sends people to the lines that need them, whatever was searched before."""
+    editor.refreshLanguages()
+    editor.loadLanguage("turkish")
+    editor.showStatus("untranslated")       # still loading, as right after a run
+    wait_idle(editor)
+    assert editor.statusFilter == "untranslated" and editor.totalCount == 2
+    editor.setSearch("hello")
+    editor.setKindFilter("string")
+    editor.showStatus("untranslated")
+    assert editor.search == "" and editor.totalCount == 2

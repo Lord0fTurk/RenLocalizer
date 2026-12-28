@@ -3,13 +3,13 @@ import os
 
 import pytest
 
-import src.core.rpyc_reader as rpyc_reader
-from src.core.pipeline import extraction
-from src.core.pipeline.orchestrator import TranslationPipeline
-from src.core.project_info import inspect_project
-from src.core.tl_parser import TLParser
-from src.core.translators.base import TranslationEngine
-from src.core.translators.manager import TranslationManager
+import src.games.renpy.extract.rpyc_reader as rpyc_reader
+from src.games.renpy.extract import extraction
+from renpy_helpers import RenPyRun
+from src.games.renpy.project_info import inspect_project
+from src.games.renpy.extract.tl_parser import TLParser
+from src.translation.base import TranslationEngine
+from src.translation.manager import TranslationManager
 from src.utils.config import ConfigManager
 from test_retranslate_from_scratch import _TaggingTranslator
 
@@ -52,7 +52,7 @@ def test_author_file_and_strings_are_kept(game, tmp_path, mode):
         manager = TranslationManager(config)
         engine = _TaggingTranslator("MT")
         manager.add_translator(TranslationEngine.GOOGLE, engine)
-        pipeline = TranslationPipeline(config, manager)
+        pipeline = RenPyRun(config, manager)
         results = []
         pipeline.finished.connect(results.append)
         pipeline.configure(str(game.parent), "tr", "en", TranslationEngine.GOOGLE, auto_unren=True)

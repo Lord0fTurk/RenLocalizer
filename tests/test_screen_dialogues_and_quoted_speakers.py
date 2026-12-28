@@ -9,9 +9,9 @@ Tests for:
 import tempfile
 from pathlib import Path
 
-from src.core.parser import RenPyParser
-from src.core.rpyc_reader import ASTTextExtractor
-from src.core.tl_parser import TLParser
+from src.games.renpy.extract.parser import RenPyParser
+from src.games.renpy.extract.rpyc_reader import ASTTextExtractor
+from src.games.renpy.extract.tl_parser import TLParser
 
 
 def test_parser_rejects_screen_properties_as_dialogues():

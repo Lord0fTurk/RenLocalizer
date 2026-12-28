@@ -1,7 +1,10 @@
+import logging
 import os
 import sys
 import platform
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 def get_app_dir() -> Path:
     """Returns the physical directory of the executable or script."""
@@ -224,7 +227,8 @@ def resolve_project_root(path: str) -> str:
         return ""
     path = unwrap_mac_app(path)
     candidate = path if os.path.isdir(path) else os.path.dirname(path)
-    if os.path.basename(os.path.normpath(candidate)).lower() == 'game':
+    # A folder that has its own game/ is the root, whatever it is called
+    if os.path.basename(os.path.normpath(candidate)).lower() == 'game' and not os.path.isdir(os.path.join(candidate, 'game')):
         return os.path.dirname(os.path.normpath(candidate))
     if not os.path.isdir(os.path.join(candidate, 'game')):
         parent = os.path.dirname(os.path.normpath(candidate))
@@ -233,17 +237,62 @@ def resolve_project_root(path: str) -> str:
     return candidate
 
 
-def translation_cache_file(config, project_path: str, game_exe_path: Optional[str], target_language: str) -> str:
-    """Path of the translation cache the pipeline uses for this project and language."""
-    if getattr(config.translation_settings, 'use_global_cache', True):
+def project_folder_name(project_path: str, game_exe_path: Optional[str], game_type: str) -> str:
+    """The project's folder under cache/ and runs/.
+
+    Ren'Py projects keep the place they always had; every other engine has its
+    own ``@<type>`` folder, so equal names never share translations.
+    """
+    name = get_project_id(project_path, game_exe_path)
+    return name.lstrip("@") or "project" if game_type == "renpy" else os.path.join("@" + game_type, name)
+
+
+def folder_key(path: str) -> str:
+    """How ``game_type_overrides`` names the folder of a selected game."""
+    folder = os.path.dirname(path) if os.path.isfile(path) else path
+    return os.path.normcase(os.path.normpath(folder)) if folder else ""
+
+
+def run_record_file(config, project_path: str, target_language: str, game_type: str) -> str:
+    """The lines of the last run, for the editor (``src/editor/run_record.py``)."""
+    return os.path.join(config.data_dir, "runs", project_folder_name(project_path, None, game_type),
+                        f"{target_language}.json")
+
+
+def translation_cache_file(config, project_path: str, game_exe_path: Optional[str], target_language: str,
+                           game_type: str = "renpy") -> str:
+    """Path of the translation cache a run uses for this project and language."""
+    if game_type != "renpy" or getattr(config.translation_settings, 'use_global_cache', True):
         id_path = project_path
         # TL mode points project_path at <project>/game; naming the cache
         # after "game" made every TL-mode project share one cache folder.
         if id_path and os.path.basename(os.path.normpath(id_path)).lower() == 'game':
             id_path = os.path.dirname(os.path.normpath(id_path))
-        project_name = get_project_id(id_path, game_exe_path)
+        project_name = project_folder_name(id_path, game_exe_path, game_type)
         base_cache_dir = os.path.join(config.data_dir, getattr(config.translation_settings, 'cache_path', 'cache'))
         cache_dir = os.path.join(base_cache_dir, project_name, target_language)
     else:
         cache_dir = os.path.join(project_path, 'game', 'tl', target_language)
     return os.path.join(cache_dir, "translation_cache.json")
+
+
+def probe_directory_writable(directory: str) -> bool:
+    """True when a file can actually be created and removed in *directory*.
+
+    os.access(W_OK) only checks the read-only attribute on Windows and ignores
+    ACLs, so games under Program Files looked writable for standard users and
+    the run failed much later with PermissionError (fine when run as admin).
+    """
+    import tempfile
+
+    try:
+        fd, probe_path = tempfile.mkstemp(dir=directory, prefix=".rl_write_probe_")
+    except OSError as exc:
+        logger.warning("Directory is not writable: %s (%s)", directory, exc)
+        return False
+    try:
+        os.close(fd)
+        os.unlink(probe_path)
+    except OSError:
+        pass
+    return True

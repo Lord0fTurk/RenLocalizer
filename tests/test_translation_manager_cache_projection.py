@@ -1,11 +1,12 @@
 import asyncio
 
-from src.core.translator import (
+from src.translation import (
     TranslationEngine,
     TranslationManager,
     TranslationRequest,
     TranslationResult,
 )
+from src.games.renpy.guard import RENPY_GUARD
 
 
 def test_translate_with_retry_projects_cross_engine_cache_hits_to_requested_engine() -> None:
@@ -24,7 +25,7 @@ def test_translate_with_retry_projects_cross_engine_cache_hits_to_requested_engi
         source_lang="auto",
         target_lang="tr",
         engine=TranslationEngine.DEEPL,
-        metadata={"original_text": "About"},
+        metadata={"original_text": "About"}, guard=RENPY_GUARD,
     )
 
     result = asyncio.run(manager.translate_with_retry(request))
@@ -53,7 +54,7 @@ def test_translate_batch_projects_source_lang_fallback_cache_hits() -> None:
         source_lang="auto",
         target_lang="tr",
         engine=TranslationEngine.DEEPL,
-        metadata={"original_text": "Save"},
+        metadata={"original_text": "Save"}, guard=RENPY_GUARD,
     )
 
     result = asyncio.run(manager.translate_batch([request]))[0]
@@ -68,7 +69,7 @@ def test_translate_batch_projects_source_lang_fallback_cache_hits() -> None:
 
 def test_translate_batch_routes_to_google_translator_without_name_error() -> None:
     from unittest.mock import AsyncMock
-    from src.core.translator import GoogleTranslator
+    from src.translation import GoogleTranslator
 
     manager = TranslationManager()
     gt = GoogleTranslator()
@@ -96,8 +97,8 @@ def test_translate_batch_routes_to_google_translator_without_name_error() -> Non
     manager.add_translator(TranslationEngine.GOOGLE, gt)
 
     reqs = [
-        TranslationRequest("Hello", "en", "tr", TranslationEngine.GOOGLE),
-        TranslationRequest("World", "en", "tr", TranslationEngine.GOOGLE),
+        TranslationRequest("Hello", "en", "tr", TranslationEngine.GOOGLE, guard=RENPY_GUARD),
+        TranslationRequest("World", "en", "tr", TranslationEngine.GOOGLE, guard=RENPY_GUARD),
     ]
 
     results = asyncio.run(manager.translate_batch(reqs))
@@ -109,7 +110,7 @@ def test_translate_batch_routes_to_google_translator_without_name_error() -> Non
 
 def test_translate_batch_routes_to_deepl_and_libre_without_name_error() -> None:
     from unittest.mock import AsyncMock
-    from src.core.translator import DeepLTranslator
+    from src.translation import DeepLTranslator
 
     manager = TranslationManager()
     dt = DeepLTranslator(api_key="mock_key")
@@ -127,7 +128,7 @@ def test_translate_batch_routes_to_deepl_and_libre_without_name_error() -> None:
     )
     manager.add_translator(TranslationEngine.DEEPL, dt)
     results = asyncio.run(
-        manager.translate_batch([TranslationRequest("Hi", "en", "tr", TranslationEngine.DEEPL)])
+        manager.translate_batch([TranslationRequest("Hi", "en", "tr", TranslationEngine.DEEPL, guard=RENPY_GUARD)])
     )
     assert len(results) == 1
     assert results[0].translated_text == "Selam"

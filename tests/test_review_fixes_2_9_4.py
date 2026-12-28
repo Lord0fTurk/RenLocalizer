@@ -5,11 +5,12 @@ from __future__ import annotations
 import textwrap
 from pathlib import Path
 
-from src.core.ai_translator import _parse_scene_batch
-from src.core.pipeline.extraction import merge_tl_content
-from src.core.pipeline.saving import manage_runtime_hook
-from src.core.runtime_hook_template import render_runtime_hook
+from src.translation.ai_translator import _parse_scene_batch
+from src.games.renpy.extract.extraction import merge_tl_content
+from src.games.renpy.write.saving import manage_runtime_hook
+from src.games.renpy.write.runtime_hook_template import render_runtime_hook
 from src.utils.config import ConfigManager
+from src.games.renpy.guard import RENPY_GUARD
 
 
 def _hook_function(name: str, end_marker: str, namespace: dict):
@@ -60,10 +61,11 @@ def test_scene_parser_without_sources_never_strips_a_colon():
 
 
 def test_the_game_sources_are_never_rewritten():
-    from src.core.pipeline import extraction, orchestrator
+    from src.games.renpy.extract import extraction
+    from src.games.renpy import session
 
     assert not hasattr(extraction, "make_source_translatable")
-    assert not hasattr(orchestrator.TranslationPipeline, "_make_source_translatable")
+    assert not hasattr(session.RenPySession, "_make_source_translatable")
 
 
 NEW_STRINGS = 'translate turkish strings:\n\n    old "Quit"\n    new "Cik"\n\n    old "B"\n    new "C"\n'
@@ -108,14 +110,14 @@ def test_rpa_extraction_never_touches_the_unrpa_package():
     for name in ("requirements.txt", "constraints-release.txt", "RenLocalizer.spec"):
         assert "unrpa" not in (root / name).read_text(encoding="utf-8").replace("unrpa_adapter", "")
 
-    src = (root / "src" / "utils" / "unrpa_adapter.py").read_text(encoding="utf-8")
+    src = (root / "src" / "games" / "renpy" / "archive" / "unrpa_adapter.py").read_text(encoding="utf-8")
     assert "from unrpa" not in src and "import unrpa" not in src
 
 
 def test_google_close_also_closes_the_bing_fallback():
     import asyncio
 
-    from src.core.translators.google import GoogleTranslator
+    from src.translation.google import GoogleTranslator
 
     closed = []
 
@@ -137,7 +139,7 @@ def test_google_close_also_closes_the_bing_fallback():
 # ── OpenAI parameter drift (T9) ──────────────────────────────────────────────
 
 def _openai(model, base_url=None):
-    from src.core.ai_translator import OpenAITranslator
+    from src.translation.ai_translator import OpenAITranslator
 
     return OpenAITranslator(api_key="sk-test", model=model, base_url=base_url)
 
@@ -253,7 +255,7 @@ def test_a_400_about_temperature_drops_it_and_remembers():
 # ── Glossary case (T18) ──────────────────────────────────────────────────────
 
 def test_glossary_capitalisation_keeps_the_rest_of_a_multi_word_term():
-    from src.core.glossary_manager import preserve_case
+    from src.glossary.glossary_manager import preserve_case
 
     assert preserve_case("Dark Lord", "Karanlık Lord") == "Karanlık Lord"
     assert preserve_case("Dark lord", "karanlık lord") == "Karanlık lord"
@@ -276,7 +278,7 @@ VOICED = (
 
 
 def test_a_voice_statement_is_never_read_as_a_translation(tmp_path: Path):
-    from src.core.tl_parser import TLParser
+    from src.games.renpy.extract.tl_parser import TLParser
 
     path = tmp_path / "a.rpy"
     path.write_bytes(VOICED.encode("utf-8"))
@@ -315,8 +317,8 @@ class _LibreSession:
 def test_libretranslate_does_not_report_success_when_tags_are_still_missing(monkeypatch):
     import asyncio
 
-    from src.core.translators import services
-    from src.core.translators.base import TranslationRequest
+    from src.translation import services
+    from src.translation.base import TranslationRequest
 
     t = services.LibreTranslateTranslator(base_url="http://localhost:5000")
 
@@ -325,9 +327,9 @@ def test_libretranslate_does_not_report_success_when_tags_are_still_missing(monk
 
     monkeypatch.setattr(t, "_get_session", session)
     # The repair step gives up: the answer keeps no tag at all.
-    monkeypatch.setattr(services, "inject_missing_placeholders", lambda restored, *a, **k: "Merhaba dünya")
+    monkeypatch.setattr(RENPY_GUARD, "inject", lambda restored, *a, **k: "Merhaba dünya")
 
-    req = TranslationRequest(text="Hello {i}world{/i}", source_lang="en", target_lang="tr", engine=services.TranslationEngine.LIBRETRANSLATE)
+    req = TranslationRequest(text="Hello {i}world{/i}", source_lang="en", target_lang="tr", engine=services.TranslationEngine.LIBRETRANSLATE, guard=RENPY_GUARD)
     result = asyncio.run(t.translate_batch([req]))[0]
     assert result.success is False
 
@@ -378,7 +380,7 @@ class _DeepLSession:
 
 
 def _deepl(monkeypatch, replies):
-    from src.core.translators import services
+    from src.translation import services
 
     t = services.DeepLTranslator(api_key="key:fx")
     session = _DeepLSession(replies)
@@ -391,13 +393,13 @@ def _deepl(monkeypatch, replies):
 
 
 def _deepl_request(text):
-    from src.core.translators.base import TranslationEngine, TranslationRequest
+    from src.translation.base import TranslationEngine, TranslationRequest
 
-    return TranslationRequest(text=text, source_lang="en", target_lang="tr", engine=TranslationEngine.DEEPL)
+    return TranslationRequest(text=text, source_lang="en", target_lang="tr", engine=TranslationEngine.DEEPL, guard=RENPY_GUARD)
 
 
 def test_deepl_traditional_chinese_is_not_sent_as_simplified():
-    from src.core.translators.services import DeepLTranslator
+    from src.translation.services import DeepLTranslator
 
     t = DeepLTranslator(api_key="k")
     assert t._map_lang("zh-tw", is_target=True) == "ZH-HANT"
@@ -449,7 +451,7 @@ def test_an_ordinary_save_directory_keeps_its_id(tmp_path: Path):
 
 
 def test_parser_splits_lines_like_renpy(tmp_path: Path):
-    from src.core.parser import RenPyParser
+    from src.games.renpy.extract.parser import RenPyParser
 
     script = tmp_path / "s.rpy"
     script.write_bytes('e "one\u2028still line one"\r\ne "two"\n'.encode("utf-8"))
@@ -500,15 +502,6 @@ def test_autosave_never_overwrites_a_file_it_could_not_read(tmp_path, monkeypatc
 
     assert cfg.save_if_changed() is False
     assert (tmp_path / "config.json").read_bytes() == b"{ not json"
-
-
-def test_progress_bar_is_one_slice_per_stage_and_never_runs_back():
-    root = Path(__file__).resolve().parent.parent
-    main = (root / "src" / "gui" / "qml" / "Main.qml").read_text(encoding="utf-8")
-    # parsing ends at 40, saving starts at 90: translating owns what is between
-    assert '"parsing": 40' in main and '"saving": 90' in main
-    assert "0.40 + 0.50 * Math.min(1, current / total)" in main
-    assert "pageDashboard.progressBar.value = current / total" not in main
 
 
 def test_progress_line_holds_only_the_count_and_the_time_left():
@@ -571,7 +564,7 @@ def test_the_renpy_name_of_the_default_language_is_not_hardcoded(monkeypatch):
 
 
 def test_glossary_capitalisation_follows_the_target_language():
-    from src.core.glossary_manager import preserve_case
+    from src.glossary.glossary_manager import preserve_case
 
     assert preserve_case("Istanbul", "istanbul", "tr") == "İstanbul"
     assert preserve_case("Istanbul", "istanbul", "turkish") == "İstanbul"
@@ -581,7 +574,7 @@ def test_glossary_capitalisation_follows_the_target_language():
 
 
 def test_the_pipeline_tells_the_glossary_which_language_it_writes():
-    from src.core.output_formatter import RenPyOutputFormatter
+    from src.games.renpy.extract.output_formatter import RenPyOutputFormatter
 
     formatter = RenPyOutputFormatter()
     formatter.target_language = "tr"
@@ -666,7 +659,7 @@ def test_a_refused_effort_steps_up_one_value_at_a_time_then_gives_up():
 
 
 def test_local_models_are_asked_not_to_think():
-    from src.core.ai_translator import LocalLLMTranslator
+    from src.translation.ai_translator import LocalLLMTranslator
 
     body = LocalLLMTranslator(api_key="none", model="qwen3")._provider_extra_body()
     assert body["reasoning_effort"] == "none"
@@ -674,7 +667,7 @@ def test_local_models_are_asked_not_to_think():
 
 
 def _gemini_thinking(model):
-    from src.core import ai_translator
+    from src.translation import ai_translator
 
     cfg = ai_translator._build_gemini_thinking_config(model)
     return None if cfg is None else (cfg.thinking_budget, str(cfg.thinking_level.value) if cfg.thinking_level else None)
@@ -682,7 +675,7 @@ def _gemini_thinking(model):
 
 def test_gemini_thinking_follows_what_each_family_allows():
     pytest = __import__("pytest")
-    from src.core import ai_translator
+    from src.translation import ai_translator
 
     if ai_translator._GEMINI_MODE != "google_genai":
         pytest.skip("google-genai is not installed")
@@ -698,7 +691,7 @@ def test_gemini_retries_without_thinking_when_the_model_refuses_it():
     import asyncio
 
     pytest = __import__("pytest")
-    from src.core import ai_translator
+    from src.translation import ai_translator
 
     if ai_translator._GEMINI_MODE != "google_genai":
         pytest.skip("google-genai is not installed")
@@ -731,11 +724,10 @@ def test_gemini_retries_without_thinking_when_the_model_refuses_it():
 
 
 def test_hybrid_is_the_mode_that_carries_the_recommended_badge():
+    from src.games.renpy.module import RENPY
+    mode = next(option for option in RENPY.options() if option.id == "output_mode")
+    assert [choice.value for choice in mode.choices if choice.recommended] == ["hybrid"] == [mode.default]
     root = Path(__file__).resolve().parent.parent
-    qml = (root / "src" / "gui" / "qml" / "pages" / "SettingsPage.qml").read_text(encoding="utf-8")
-    hybrid = qml.index("btnHybridMode")
-    native = qml.index("btnNativeMode")
-    badge = qml.index('"badge_recommended"')
+    qml = (root / "src" / "gui" / "qml" / "components" / "GameOptions.qml").read_text(encoding="utf-8")
     assert qml.count('"badge_recommended"') == 1
-    assert hybrid < badge < native                       # inside the hybrid button, before the native one
     assert ConfigManager().translation_settings.output_mode == "hybrid"

@@ -19,8 +19,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from src.core import local_llm_server as lls
-from src.core.local_llm_server import (
+from src.translation import local_llm_server as lls
+from src.translation.local_llm_server import (
     LlamaServerError,
     LlamaServerManager,
     RuntimeAsset,
@@ -29,7 +29,7 @@ from src.core.local_llm_server import (
     find_server_binary,
     resolve_asset_name,
 )
-from src.core.constants import LLAMACPP_PINNED_BUILD
+from src.translation.constants import LLAMACPP_PINNED_BUILD
 
 
 # ── helpers ──────────────────────────────────────────────────────────────

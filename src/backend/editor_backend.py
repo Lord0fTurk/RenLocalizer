@@ -1,27 +1,27 @@
 # -*- coding: utf-8 -*-
 """QML bridge for the translation editor page.
 
-The editor reads and writes game/tl/<language>/*.rpy directly. It is
-read-only while a translation run is active (both would write the same
-files) and reloads afterwards, carrying unsaved edits over.
+The selected game's module says where the lines come from (``EditorSource``).
+The editor is read-only while a translation run is active (both would write
+the same files) and reloads afterwards, carrying unsaved edits over.
 """
 from __future__ import annotations
 
 import logging
-import os
 import threading
-import time
 from typing import Any, Callable, Dict, List, Optional
 
 from PyQt6.QtCore import QObject, pyqtProperty, pyqtSignal, pyqtSlot
 
-from src.core.editor.checks import code_tokens, find_problem
-from src.core.editor.project import (
-    LoadedLanguage, load_language, save_edits, sync_strings_json, sync_translation_cache,
-)
-from src.core.editor.store import KIND_FILTERS, STATUS_FILTERS, EditorStore
-from src.core.exceptions import EngineUnavailableError
-from src.core.translators.base import REFUSED
+from src.editor.cache_sync import sync_memory_cache, sync_translation_cache
+from src.editor.checks import code_tokens, find_problem
+from src.editor.source import EditorSource, SaveOutcome
+from src.games.guard import NoGuard
+from src.pipeline.constants import RENPY_TO_API_LANG
+from src.editor.store import KIND_FILTERS, STATUS_FILTERS, EditorStore, row_line
+from src.translation.factory import engine_enum
+from src.translation.exceptions import EngineUnavailableError
+from src.translation.base import REFUSED
 
 PAGE_SIZE = 50
 # Lines per pipeline call in a batch: results arrive (and Stop keeps them) after each.
@@ -32,8 +32,11 @@ BATCH_CHUNK_LIMIT = 100
 _SAVABLE_PROBLEMS = {"", "length_inflation"}
 
 _PROBLEM_TEXT = {
+    "length_limit": ("editor_problem_length", "Longer than this game allows; the original was kept."),
     "placeholder_set_mismatch": ("editor_problem_placeholder", "A [variable] or placeholder from the original is missing or changed."),
     "renpy_tag_set_mismatch": ("editor_problem_tags", "Text tags ({i}, {color}, ...) differ from the original."),
+    "tag_order_mismatch": ("editor_problem_tag_order",
+                                 "A text tag is closed before it is opened (for example {/i} before {i}); the game shows an error on this line."),
     "renpy_tag_order_mismatch": ("editor_problem_tag_order",
                                  "A text tag is closed before it is opened (for example {/i} before {i}); the game shows an error on this line."),
     "renpy_tag_order_invalid": ("editor_problem_tag_order",
@@ -63,14 +66,14 @@ class EditorBackend(QObject):
         super().__init__(parent)
         self.logger = logging.getLogger(__name__)
         self.app = app_backend
-        self.store = EditorStore()
-        self._loaded: Optional[LoadedLanguage] = None
-        self._game_dir = ""
+        self._source: Optional[EditorSource] = None
+        self.store = EditorStore(NoGuard())
+        self._last_counts: Dict[str, Any] = {}
+        self._loaded = False
         self._language = ""
         self._languages: List[str] = []
         self._busy = False
         self._locked = bool(getattr(app_backend, "_is_translating", False))
-        self._session_stamp = time.strftime("%Y%m%d-%H%M%S")
 
         self._search = ""
         self._file = "all"
@@ -134,7 +137,7 @@ class EditorBackend(QObject):
         if isinstance(result, EngineUnavailableError):
             self._alert(str(result))
         if isinstance(result, Exception):
-            self.notify.emit("error", f"❌ {result}")
+            self.notify.emit("error", f"{result}")
         else:
             done(result)
         self.stateChanged.emit()
@@ -223,11 +226,11 @@ class EditorBackend(QObject):
 
     @pyqtProperty(str, notify=stateChanged)
     def gameName(self) -> str:
-        return os.path.basename(os.path.dirname(self._game_dir)) if self._game_dir else ""
+        return self._source.name if self._source else ""
 
     @pyqtProperty(bool, notify=stateChanged)
     def loaded(self) -> bool:
-        return self._loaded is not None
+        return self._loaded
 
     @pyqtProperty(bool, notify=stateChanged)
     def busy(self) -> bool:
@@ -309,27 +312,30 @@ class EditorBackend(QObject):
 
     @pyqtSlot()
     def refreshLanguages(self) -> None:
-        """Language folders of the currently selected project."""
-        from src.core.pipeline.saving import list_tl_languages
-
-        game_dir = self.app._tool_game_dir() or ""
-        if self._loaded is not None and game_dir != self._game_dir:
-            self.stopBatch()
-            self._drop_picks()
-            self._loaded = None
-            self._game_dir = game_dir
-            self._language = ""
-            self.store = EditorStore()
-            self._rows = []
-            self._stats = {}
-            self._selected = {}
-            self._total = 0
-            self._page = 1
-            self.stateChanged.emit()
-            self.pageChanged.emit()
-            self.selectedChanged.emit()
-        self._languages = list_tl_languages(game_dir) if game_dir else []
+        """The languages the selected game has a translation in."""
+        self._switch_game()
+        self._languages = self._source.languages() if self._source else []
         self.languagesChanged.emit()
+
+    def _switch_game(self) -> None:
+        """Follow the game selected on the Translate page; another game empties the editor."""
+        source = self.app.game.editor_source()
+        if source and self._source and (source.module, source.root) == (self._source.module, self._source.root):
+            return  # the loaded source knows how its files looked when they were read
+        if source is None and self._source is None:
+            return
+        self.stopBatch()
+        self._drop_picks()
+        self._source = source
+        self._loaded = False
+        self._language = ""
+        self.store = EditorStore(source.guard if source else NoGuard())
+        self._rows, self._stats, self._selected = [], {}, {}
+        self._total, self._page = 0, 1
+        self._file = "all"
+        self.stateChanged.emit()
+        self.pageChanged.emit()
+        self.selectedChanged.emit()
 
     @pyqtSlot(result=str)
     def preferredLanguage(self) -> str:
@@ -344,19 +350,21 @@ class EditorBackend(QObject):
 
     @pyqtSlot(str)
     def loadLanguage(self, language: str) -> None:
-        game_dir = self.app._tool_game_dir() or ""
-        if not game_dir or not language or self._busy:
-            if not game_dir:
-                self.notify.emit("error", self._t("log_select_game", "❌ Please select a game folder or EXE first."))
+        if self._busy or not language:
             return
-        if game_dir != self._game_dir or language != self._language:
-            self.store.load([])  # a different folder: nothing to carry over
+        self._switch_game()
+        source = self._source
+        if source is None:
+            self.notify.emit("error", self._t("log_select_game", "Please select a game folder or EXE first."))
+            return
+        if language != self._language:
+            self.store.load([])  # another translation: nothing to carry over
             self._selected = {}
-        self._game_dir, self._language = game_dir, language
+        self._language = language
 
-        def done(loaded: LoadedLanguage) -> None:
-            self._loaded = loaded
-            self.store.load(loaded.rows)
+        def done(rows: List[Dict[str, Any]]) -> None:
+            self._loaded = True
+            self.store.load(rows)
             self._drop_picks()  # ids are reassigned by every load
             self._page = 1
             if self._pending_focus_query is not None or self._pending_focus_file is not None:
@@ -367,9 +375,9 @@ class EditorBackend(QObject):
                 self._apply_focus(q, f, self._pending_focus_exact)
             else:
                 self._refresh_page()
-            self.notify.emit("info", self._t("editor_loaded", "{count} lines loaded.", count=len(loaded.rows)))
+            self.app.logMessage.emit("info", self._t("editor_loaded", "{count} lines loaded.", count=len(rows)))
 
-        self._run(lambda: load_language(game_dir, language), done)
+        self._run(lambda: source.load(language), done)
 
     def _apply_focus(self, search_query: str, file_rel: str, exact: bool = False) -> None:
         self._kind = "all"
@@ -392,10 +400,12 @@ class EditorBackend(QObject):
     @pyqtSlot(str, str, str, bool)
     def focusEntry(self, language: str, search_query: str = "", file_rel: str = "", exact: bool = False) -> None:
         """Open *language* in the editor, filter by *file_rel*/*search_query*, and select the first match."""
-        game_dir = self.app._tool_game_dir() or ""
-        if not game_dir or not language or self._busy:
+        if not language or self._busy:
             return
-        if self._loaded is not None and game_dir == self._game_dir and language == self._language:
+        self._switch_game()
+        if self._source is None:
+            return
+        if self._loaded and language == self._language:
             self._apply_focus(search_query, file_rel, exact)
             return
         self._pending_focus_query = search_query or ""
@@ -435,6 +445,15 @@ class EditorBackend(QObject):
             self._status, self._page = value, 1
             self._refresh_page()
 
+    @pyqtSlot(str)
+    def showStatus(self, value: str) -> None:
+        """Only the lines with this status, without the search and filters left from before."""
+        if value not in STATUS_FILTERS:
+            return
+        self._search, self._file, self._kind, self._status, self._page = "", "all", "all", value, 1
+        self._pending_focus_query = self._pending_focus_file = None
+        self._refresh_page()
+
     @pyqtSlot(int)
     def setPage(self, page: int) -> None:
         page = max(1, min(page, self.pageCount))
@@ -453,7 +472,7 @@ class EditorBackend(QObject):
         """Warning for *text* as the selected line's translation, while it is typed."""
         if not self._selected:
             return ""
-        code = find_problem(self._selected.get("original", ""), text)
+        code = find_problem(self._selected.get("original", ""), text, self._source.guard)
         return self._problem_text(code) if code else ""
 
     @pyqtSlot(str)
@@ -483,53 +502,11 @@ class EditorBackend(QObject):
     # ── Saving ──────────────────────────────────────────────────────────
 
     def _target_codes(self) -> List[str]:
-        from src.core.pipeline.constants import RENPY_TO_API_LANG
-
         language = self._language
         codes = [language, RENPY_TO_API_LANG.get(language.lower(), "")]
         if language.lower() == (self.app.config.translation_settings.target_language or "").lower():
             codes.append(RENPY_TO_API_LANG.get(language.lower(), language))
         return [c for c in codes if c]
-
-    def _sync_memory_cache(self, changes: Dict[str, str], codes: List[str]) -> None:
-        tm = getattr(self.app, "translation_manager", None)
-        cache = getattr(tm, "_cache", None)
-        if not changes or cache is None:
-            return
-        from src.core.pipeline.constants import RENPY_TO_API_LANG
-        from src.core.translator import TranslationEngine, TranslationResult
-        from src.core.translators.factory import engine_enum
-
-        wanted = {c.lower() for c in codes if c}
-        updated_originals = set()
-        target_bucket = None
-        for key, val in list(cache.items()):
-            if not (isinstance(key, tuple) and len(key) == 4):
-                continue
-            eng_str, sl, tl, orig = key
-            if tl.lower() in wanted:
-                if target_bucket is None:
-                    target_bucket = (eng_str, sl, tl, getattr(val, "engine", None))
-                if orig in changes and isinstance(val, TranslationResult):
-                    val.translated_text = changes[orig]
-                    val.success = True
-                    updated_originals.add(orig)
-        missing = {o: t for o, t in changes.items() if o not in updated_originals}
-        if missing:
-            if target_bucket is not None:
-                eng_str, sl, tl, eng_obj = target_bucket
-                if not isinstance(eng_obj, TranslationEngine):
-                    eng_obj = engine_enum(eng_str)
-            else:
-                selected = getattr(self.app.config.translation_settings, "selected_engine", "google") or "google"
-                eng_obj = engine_enum(selected)
-                eng_str = eng_obj.value
-                sl = getattr(self.app.config.translation_settings, "source_language", "auto") or "auto"
-                tl = RENPY_TO_API_LANG.get(self._language.lower(), self._language)
-            for orig, text in missing.items():
-                cache[(eng_str, sl, tl, orig)] = TranslationResult(
-                    orig, text, sl, tl, eng_obj, True, confidence=1.0
-                )
 
     @pyqtSlot()
     def save(self) -> None:
@@ -545,57 +522,37 @@ class EditorBackend(QObject):
                 "editor_save_blocked",
                 "{count} lines were not saved: their codes or tags do not match the original. "
                 "Fix them (see Warnings) and save again.", count=blocked))
-            edits = {path: kept for path, rows in edits.items()
-                     if (kept := [r for r in rows if r["problem"] in _SAVABLE_PROBLEMS])}
-            if not edits:
-                return
-        from src.core.pipeline.constants import RENPY_TO_API_LANG
-        from src.core.pipeline.saving import get_diagnostics_dir
-        from src.core.translators.factory import engine_enum
-        from src.utils.path_manager import resolve_project_root, translation_cache_file
+        rows = [row for found in edits.values() for row in found if row["problem"] in _SAVABLE_PROBLEMS]
+        if not rows:
+            return
 
-        lang_dir = os.path.join(self._game_dir, "tl", self._language)
-        backup_dir = os.path.join(get_diagnostics_dir(lang_dir, self._language), "editor_backup", self._session_stamp)
-        snapshots = self._loaded.snapshots
-        project_root = resolve_project_root(self._game_dir)
-        cache_file = translation_cache_file(self.app.config, project_root, self.app._project_path, self._language)
+        source, language = self._source, self._language
+        settings = self.app.config.translation_settings
         codes = self._target_codes()
-        selected_eng = getattr(self.app.config.translation_settings, "selected_engine", "google") or "google"
-        insert_eng = engine_enum(selected_eng).value
-        insert_src = getattr(self.app.config.translation_settings, "source_language", "auto") or "auto"
-        insert_tl = RENPY_TO_API_LANG.get(self._language.lower(), self._language)
-        pending_changes: Dict[str, str] = {}
+        engine = getattr(settings, "selected_engine", "google") or "google"
+        source_lang = getattr(settings, "source_language", "auto") or "auto"
+        target_lang = RENPY_TO_API_LANG.get(language.lower(), language)
+        changes: Dict[str, str] = {}
 
-        def job() -> Any:
-            result = save_edits(edits, snapshots, backup_dir, lang_dir=lang_dir)
+        def job() -> SaveOutcome:
+            result = source.save(language, rows)
             saved = set(result.saved_ids)
-            changes = {
-                r["original"]: r["translated"]
-                for rows in edits.values() for r in rows
-                if r["id"] in saved and r["status"] == "translated" and not r["problem"]
-            }
-            pending_changes.update(changes)
-            strings = {
-                r["original"]: r["translated"]
-                for rows in edits.values() for r in rows
-                if r["id"] in saved and r["kind"] == "string" and r["status"] == "translated" and not r["problem"]
-            }
+            changes.update({
+                row["original"]: row["translated"] for row in rows
+                if row["id"] in saved and row["status"] == "translated" and not row["problem"]})
             try:
-                sync_strings_json(lang_dir, strings)
                 sync_translation_cache(
-                    cache_file,
-                    codes,
-                    changes,
-                    insert_missing_engine=insert_eng,
-                    insert_missing_source=insert_src,
-                    insert_missing_target=insert_tl,
-                )
-            except Exception as exc:  # the tl files are saved; the cache is a bonus
-                self.logger.warning("[Editor] cache/strings.json sync failed: %s", exc)
+                    source.cache_file(language), codes, changes,
+                    insert_missing_engine=engine_enum(engine).value,
+                    insert_missing_source=source_lang, insert_missing_target=target_lang)
+            except Exception as exc:  # the game is saved; the cache is a bonus
+                self.logger.warning("[Editor] cache sync failed: %s", exc)
             return result
 
-        def done(result: Any) -> None:
-            self._sync_memory_cache(pending_changes, codes)
+        def done(result: SaveOutcome) -> None:
+            cache = getattr(getattr(self.app, "translation_manager", None), "_cache", None)
+            if changes and cache is not None:
+                sync_memory_cache(cache, codes, changes, engine=engine, source=source_lang, target=target_lang)
             self.store.mark_saved(result.saved_ids)
             self._refresh_page()
             if result.saved_ids:
@@ -621,7 +578,7 @@ class EditorBackend(QObject):
     # ── Machine translation ─────────────────────────────────────────────
 
     def _pipeline_factory(self) -> Optional[Callable[[], Any]]:
-        """Prepare the selected engine; returns a builder of configured pipelines (None: not ready)."""
+        """Prepare the selected engine; returns a builder of configured runners (None: not ready)."""
         app = self.app
         if app._is_builtin_local_llm() and not app.llama_server.is_running():
             self.notify.emit("warning", self._t(
@@ -629,15 +586,14 @@ class EditorBackend(QObject):
             return None
         app._refresh_active_translator()
         # The project's own path keeps the cache id identical to a normal run.
-        exe_path = app._project_path if app._tool_game_dir() == self._game_dir else os.path.dirname(self._game_dir)
-        language = self._language
+        source, language = self._source, self._language
 
         def build() -> Any:
-            from src.core.pipeline import TranslationPipeline
+            from src.pipeline import GameRunner
 
-            pipeline = TranslationPipeline(app.config, app.translation_manager)
+            pipeline = GameRunner(app.config, app.translation_manager)
             pipeline.configure(
-                game_exe_path=exe_path,
+                source.module, source.run_path,
                 target_language=language,
                 source_language=app.config.translation_settings.source_language or "auto",
                 engine=app._selected_engine,
@@ -649,29 +605,23 @@ class EditorBackend(QObject):
 
     def _translate_rows(self, pipeline: Any, rows: List[Dict[str, Any]]) -> Dict[int, str]:
         """Engine translations for *rows*, keyed by row id (worker thread)."""
-        from src.core.tl_parser import TranslationEntry
-
-        entries = [TranslationEntry(
-            original_text=r["original"], translated_text="", file_path=r["file_path"],
-            line_number=r["line"], entry_type=r["kind"], translation_id=f"editor_{r['id']}",
-            character=r["speaker"] or None,
-        ) for r in rows]
+        lines = [row_line(r) for r in rows]
         # The cache holds each line's current translation (or the hand edit
         # synced on save); a new translation has to come from the engine.
         dropped: Dict[str, str] = {}
         token = REFUSED.set(dropped)
         try:
             with self.app.translation_manager.bypass_cache():
-                out = pipeline._translate_entries(entries)
+                outcome = pipeline.translate(lines, context=self.store.lines())
         finally:
             REFUSED.reset(token)
         # A refused output is handed over too: the row shows it with its warning
         # so it can be fixed by hand, and save() keeps it out of the files.
-        refused = getattr(pipeline, "_rejected_outputs", None) or {}
+        self._last_counts = outcome.counts
         texts: Dict[int, str] = {}
         for r in rows:
-            key = f"editor_{r['id']}"
-            text = refused.get(key) or out.get(key, "")
+            key = str(r["id"])
+            text = outcome.rejected_texts.get(key) or outcome.translations.get(key, "")
             if not text or text == r["original"]:  # the engine itself may have thrown one away
                 text = dropped.get(r["original"]) or text
             texts[r["id"]] = text
@@ -776,13 +726,13 @@ class EditorBackend(QObject):
             """Returns why the batch ended: "", "stopped", "engine" or an error text."""
             try:
                 pipeline = self._batch_pipeline = build()
-                size = max(1, min(pipeline._get_effective_translation_batch_size(), BATCH_CHUNK_LIMIT))
+                size = max(1, min(pipeline.batch_size(), BATCH_CHUNK_LIMIT))
                 for start in range(0, len(rows), size):
                     if cancel.is_set():
                         return "stopped"
                     chunk = rows[start:start + size]
                     texts = self._translate_rows(pipeline, chunk)
-                    counts = dict(getattr(pipeline, "_run_counts", None) or {})
+                    counts = dict(self._last_counts)
                     self._chunkDone.emit(store, (chunk, texts, counts))
                     if cancel.is_set():
                         return "stopped"
@@ -812,7 +762,7 @@ class EditorBackend(QObject):
             # The engine returning the source must not replace an existing translation.
             if (current and text and text != current["original"] and text != current["translated"]
                     and current["translated"] == batch["before"][entry_id]):
-                broken = find_problem(current["original"], text) not in (None, "length_inflation")
+                broken = find_problem(current["original"], text, self._source.guard) not in (None, "length_inflation")
                 store.update(entry_id, text)
                 if broken:
                     batch["flagged"] += 1  # stays checked: can be retried, cannot be saved as is
@@ -829,7 +779,7 @@ class EditorBackend(QObject):
         batch, self._batch = self._batch, None
         self._batch_pipeline = None
         self.batchChanged.emit()
-        if batch is None or self._loaded is None:
+        if batch is None or not self._loaded:
             return
         self._refresh_page()
         if reason == "engine":
@@ -844,7 +794,7 @@ class EditorBackend(QObject):
                 done=batch["done"], total=batch["total"]))
         elif reason:
             self._alert(reason)
-            self.notify.emit("error", f"❌ {reason}")
+            self.notify.emit("error", f"{reason}")
         if batch["done"]:
             self.notify.emit("success" if batch["changed"] else "warning", self._t(
                 "editor_batch_done",
@@ -876,5 +826,5 @@ class EditorBackend(QObject):
         self._locked = False
         self.stateChanged.emit()
         self.refreshLanguages()
-        if self._loaded is not None and self._language:
+        if self._loaded and self._language:
             self.reload()

@@ -3,10 +3,10 @@ import hashlib
 
 import pytest
 
-from src.core.output_formatter import format_renpy_speaker
-from src.core.parser import RenPyParser
-from src.core.pipeline.extraction import generate_native_tlid_content
-from src.core.tl_parser import TLParser
+from src.games.renpy.extract.output_formatter import format_renpy_speaker
+from src.games.renpy.extract.parser import RenPyParser
+from src.games.renpy.extract.extraction import generate_native_tlid_content
+from src.games.renpy.extract.tl_parser import TLParser
 from src.utils.config import ConfigManager
 
 SCRIPT = '''label day1:

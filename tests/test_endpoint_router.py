@@ -3,7 +3,7 @@
 Tests for EndpointRouter — smart endpoint routing between Google families.
 """
 import asyncio
-from src.core.translator import _FamilyHealth, EndpointRouter
+from src.translation import _FamilyHealth, EndpointRouter
 
 # ── _FamilyHealth ──────────────────────────────────────────────────────────
 
@@ -35,25 +35,25 @@ def test_router_initial_state():
     assert r.best_family_for_single() == EndpointRouter.FAMILY_PRIMARY
 
 def test_router_blocks_after_threshold():
-    from src.core.constants import RATE_LIMIT_CIRCUIT_BREAKER_THRESHOLD as T
+    from src.translation.constants import RATE_LIMIT_CIRCUIT_BREAKER_THRESHOLD as T
     r = EndpointRouter()
     for _ in range(T): r.record_primary_429()
     assert r.primary_blocked
 
 def test_router_batch_routes_to_batchexecute_when_primary_blocked():
-    from src.core.constants import RATE_LIMIT_CIRCUIT_BREAKER_THRESHOLD as T
+    from src.translation.constants import RATE_LIMIT_CIRCUIT_BREAKER_THRESHOLD as T
     r = EndpointRouter()
     for _ in range(T): r.record_primary_429()
     assert r.best_family_for_batch() == EndpointRouter.FAMILY_BATCHEXECUTE
 
 def test_router_single_routes_to_clients5_when_primary_blocked():
-    from src.core.constants import RATE_LIMIT_CIRCUIT_BREAKER_THRESHOLD as T
+    from src.translation.constants import RATE_LIMIT_CIRCUIT_BREAKER_THRESHOLD as T
     r = EndpointRouter()
     for _ in range(T): r.record_primary_429()
     assert r.best_family_for_single() == EndpointRouter.FAMILY_CLIENTS5
 
 def test_router_falls_to_clients5_when_batchexecute_blocked():
-    from src.core.constants import RATE_LIMIT_CIRCUIT_BREAKER_THRESHOLD as T
+    from src.translation.constants import RATE_LIMIT_CIRCUIT_BREAKER_THRESHOLD as T
     r = EndpointRouter()
     for _ in range(T): r.record_primary_429()
     r.record_family_failure(EndpointRouter.FAMILY_BATCHEXECUTE, block_for=120.0)
@@ -61,7 +61,7 @@ def test_router_falls_to_clients5_when_batchexecute_blocked():
     assert r.best_family_for_batch() == EndpointRouter.FAMILY_CLIENTS5
 
 def test_router_recovers_on_success():
-    from src.core.constants import RATE_LIMIT_CIRCUIT_BREAKER_THRESHOLD as T
+    from src.translation.constants import RATE_LIMIT_CIRCUIT_BREAKER_THRESHOLD as T
     r = EndpointRouter()
     for _ in range(T): r.record_primary_429()
     assert r.primary_blocked
@@ -69,7 +69,7 @@ def test_router_recovers_on_success():
     assert not r.primary_blocked
 
 def test_probe_task_singleton():
-    from src.core.constants import RATE_LIMIT_CIRCUIT_BREAKER_THRESHOLD as T
+    from src.translation.constants import RATE_LIMIT_CIRCUIT_BREAKER_THRESHOLD as T
     async def run():
         r = EndpointRouter()
         async def slow(): await asyncio.sleep(999); return False

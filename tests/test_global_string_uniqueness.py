@@ -17,7 +17,7 @@ location on purpose (multi-branch support).
 import re
 
 
-from src.core.pipeline.extraction import generate_native_tlid_content
+from src.games.renpy.extract.extraction import generate_native_tlid_content
 
 
 def _entry(text, character="", file_path="game/a.rpy", line=10, text_type="dialogue"):
@@ -116,8 +116,8 @@ class TestOrchestratorWiring:
         """Every file of a run must receive the same set object."""
         import inspect
 
-        from src.core.pipeline import orchestrator
+        from src.games.renpy import session
 
-        source = inspect.getsource(orchestrator.TranslationPipeline)
+        source = inspect.getsource(session.RenPySession)
         assert "shared_string_texts = set(existing_global_strings)" in source
         assert "seen_string_texts=shared_string_texts" in source

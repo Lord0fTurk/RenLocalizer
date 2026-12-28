@@ -9,8 +9,8 @@ import zlib
 
 import pytest
 
-from src.core.rpyc_reader import ASTTextExtractor, extract_texts_from_rpyc, read_rpyc_file
-from src.core.tl_parser import TLParser
+from src.games.renpy.extract.rpyc_reader import ASTTextExtractor, extract_texts_from_rpyc, read_rpyc_file
+from src.games.renpy.extract.tl_parser import TLParser
 
 
 def _ast_module():

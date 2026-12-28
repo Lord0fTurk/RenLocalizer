@@ -8,10 +8,10 @@ Tests for RenLocalizer Toolbox tools:
 """
 
 
-from src.tools.font_helper import FontHelper
-from src.tools.font_injector import _normalize_lang_code, FONT_CANDIDATES
-from src.tools.renpy_lint import lint_translation_output
-from src.tools.glossary_extractor.extractor import GlossaryExtractor
+from src.games.renpy.tools.font_helper import FontHelper
+from src.games.renpy.tools.font_injector import _normalize_lang_code, FONT_CANDIDATES
+from src.games.renpy.tools.renpy_lint import lint_translation_output
+from src.games.renpy.tools.glossary_extractor.extractor import GlossaryExtractor
 
 
 def test_font_helper_suggestions_languages():
@@ -148,7 +148,7 @@ def test_glossary_extractor_latin1_fallback(tmp_path):
 def test_google_translator_init_binding():
     """Verify GoogleTranslator gracefully handles positional and keyword config_manager."""
     from src.utils.config import ConfigManager
-    from src.core.translators.google import GoogleTranslator
+    from src.translation.google import GoogleTranslator
 
     cfg = ConfigManager()
     cfg.translation_settings.max_concurrent_threads = 24

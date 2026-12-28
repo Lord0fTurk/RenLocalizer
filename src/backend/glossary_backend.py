@@ -11,6 +11,11 @@ import threading
 
 from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot, pyqtProperty
 
+from src.games.guard import NoGuard
+from src.pipeline.constants import RENPY_TO_API_LANG
+from src.translation.base import TranslationRequest
+from src.translation.factory import build_translator, engine_enum
+from src.utils.engine_registry import engine_spec
 
 
 class GlossaryBackend(QObject):
@@ -41,8 +46,11 @@ class GlossaryBackend(QObject):
     def proxy_manager(self):
         return self.app.proxy_manager
 
-    def _t(self, key: str, default: str) -> str:
-        return self.app._t(key, default)
+    def _t(self, key: str, default: str, **values) -> str:
+        text = self.app._t(key, default)
+        for name, value in values.items():
+            text = text.replace("{%s}" % name, str(value))
+        return text
 
     # ── 📚 Sözlük Yönetimi (Glossary Management) ──────────────────────────
 
@@ -79,7 +87,7 @@ class GlossaryBackend(QObject):
 
     @pyqtSlot()
     def translateEmptyGlossary(self) -> None:
-        """Boş hedef alanlarını Google Translate ile çevir."""
+        """Boş hedef alanlarını seçili çeviri servisiyle çevir."""
         if self._is_translating:
             return
         threading.Thread(
@@ -94,34 +102,43 @@ class GlossaryBackend(QObject):
                 return
             empty_keys = [k for k, v in self.config.glossary.items() if not v]
             if not empty_keys:
-                msg = "✅ All glossary terms already have translations."
+                msg = self._t("glossary_msg_none_empty", "All words already have a translation.")
                 self.app.logMessage.emit("info", msg)
                 self.glossaryToast.emit(msg, "info")
                 return
 
-            start_msg = f"🌐 Translating {len(empty_keys)} empty terms via Google..."
+            engine_id = self.settings.get_selected_engine()
+            engine = engine_enum(engine_id)
+            label = engine_spec(engine_id).label
+            if self.app._is_builtin_local_llm(engine) and not self.app.llama_server.is_running():
+                msg = self._t("editor_suggest_server", "Start the local model server first (AI settings).")
+                self.app.logMessage.emit("warning", msg)
+                self.glossaryToast.emit(msg, "warning")
+                return
+            # Its own translator: a running translation may be using the app's.
+            translator = build_translator(engine_id, self.config, self.proxy_manager)
+            if translator is None:
+                raise RuntimeError(label)
+
+            start_msg = self._t(
+                "glossary_msg_translating", "Translating {count} words with {engine}...",
+                count=len(empty_keys), engine=label)
             self.app.logMessage.emit("info", start_msg)
             self.glossaryToast.emit(start_msg, "info")
-            from src.core.translator import (
-                GoogleTranslator,
-                TranslationEngine,
-                TranslationRequest,
-            )
-            from src.tools.font_injector import _normalize_lang_code
+
+            module = self.app.game.module()
+            guard = module.guard if module else NoGuard()
 
             ts = getattr(self.config, "translation_settings", None)
             raw_src = getattr(ts, "source_language", "auto") if ts else "auto"
             raw_tgt = getattr(self.app, "_target_language", None) or (
                 getattr(ts, "target_language", None) or self.config.default_renpy_language()
             )
-            src_lang = _normalize_lang_code(raw_src) if raw_src != "auto" else "auto"
-            tgt_lang = _normalize_lang_code(raw_tgt)
+            src_lang = RENPY_TO_API_LANG.get(raw_src.lower(), raw_src)
+            tgt_lang = RENPY_TO_API_LANG.get(raw_tgt.lower(), raw_tgt)
 
-            translator = GoogleTranslator(
-                config_manager=self.config,
-                proxy_manager=self.proxy_manager,
-            )
             count = 0
+            error = ""
             chunk_size = 25
             loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)
@@ -133,20 +150,24 @@ class GlossaryBackend(QObject):
                             text=key,
                             source_lang=src_lang,
                             target_lang=tgt_lang,
-                            engine=TranslationEngine.GOOGLE,
+                            engine=engine, guard=guard,
                         )
                         for key in chunk
                     ]
                     try:
                         results = loop.run_until_complete(translator.translate_batch(requests))
                         for key, res in zip(chunk, results or []):
-                            translated = getattr(res, "translated_text", "") if res else ""
+                            if not (res and res.success):
+                                error = getattr(res, "error", "") or label
+                                continue
+                            translated = res.translated_text
                             if translated and translated != key:
                                 self.config.glossary[key] = translated
                                 count += 1
-                    except Exception:
+                    except Exception as exc:
+                        error = str(exc) or label
                         self.logger.warning(
-                            "Failed to translate glossary batch starting at index %d", start
+                            "Failed to translate glossary batch starting at index %d: %s", start, exc
                         )
             finally:
                 try:
@@ -155,13 +176,15 @@ class GlossaryBackend(QObject):
                     pass
                 loop.close()
 
+            if error and not count:
+                raise RuntimeError(error)
             self.config.save_glossary()
             self.glossaryChanged.emit()
-            done_msg = f"✅ {count} glossary terms translated and saved."
+            done_msg = self._t("glossary_msg_translated", "{count} words were translated.", count=count)
             self.app.logMessage.emit("success", done_msg)
             self.glossaryToast.emit(done_msg, "success")
         except Exception as e:
-            err_msg = f"❌ Glossary translation failed: {e}"
+            err_msg = self._t("glossary_msg_translate_failed", "The words could not be translated: {error}", error=e)
             self.app.logMessage.emit("error", err_msg)
             self.glossaryToast.emit(err_msg, "error")
         finally:
@@ -181,7 +204,7 @@ class GlossaryBackend(QObject):
         if count > 0:
             self.config.save_glossary()
             self.glossaryChanged.emit()
-            msg = f"✅ {count} empty terms filled with source text."
+            msg = self._t("glossary_msg_filled", "{count} words stay as they are.", count=count)
             self.app.logMessage.emit("success", msg)
             self.glossaryToast.emit(msg, "success")
         else:
@@ -193,15 +216,15 @@ class GlossaryBackend(QObject):
     def exportGlossary(self, filepath: str) -> None:
         """Export glossary to JSON/XLSX/CSV."""
         try:
-            from src.utils.data_transfer import export_glossary_to_file
+            from src.glossary.data_transfer import export_glossary_to_file
 
             glossary = getattr(self.config, "glossary", {})
             export_glossary_to_file(glossary, filepath)
-            msg = f"📤 Glossary exported to: {filepath}"
+            msg = self._t("glossary_msg_exported", "The glossary was saved: {path}", path=filepath)
             self.app.logMessage.emit("success", msg)
             self.glossaryToast.emit(msg, "success")
         except Exception as e:
-            err_msg = f"❌ Export error: {e}"
+            err_msg = self._t("glossary_msg_export_failed", "The glossary could not be saved: {error}", error=e)
             self.app.logMessage.emit("error", err_msg)
             self.glossaryToast.emit(err_msg, "error")
 
@@ -209,7 +232,7 @@ class GlossaryBackend(QObject):
     def importGlossary(self, filepath: str) -> None:
         """Import glossary from JSON/XLSX/CSV."""
         try:
-            from src.utils.data_transfer import import_glossary_from_file
+            from src.glossary.data_transfer import import_glossary_from_file
 
             imported = import_glossary_from_file(filepath)
             if not hasattr(self.config, "glossary"):
@@ -226,10 +249,10 @@ class GlossaryBackend(QObject):
                     new_count += 1
             self.config.save_glossary()
             self.glossaryChanged.emit()
-            msg = f"📥 Imported: {new_count} new, {updated_count} updated."
+            msg = self._t("glossary_msg_imported", "{added} words added, {updated} changed.", added=new_count, updated=updated_count)
             self.app.logMessage.emit("success", msg)
             self.glossaryToast.emit(msg, "success")
         except Exception as e:
-            err_msg = f"❌ Import error: {e}"
+            err_msg = self._t("glossary_msg_import_failed", "The file could not be read: {error}", error=e)
             self.app.logMessage.emit("error", err_msg)
             self.glossaryToast.emit(err_msg, "error")

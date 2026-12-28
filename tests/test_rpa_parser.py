@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from src.utils.rpa_parser import (
+from src.games.renpy.archive.rpa_parser import (
     RPAParser,
     _RestrictedRPAUnpickler,
     _safe_loads_rpa_index,
@@ -219,7 +219,7 @@ class TestArchiveDeobfuscation:
 
 @pytest.mark.parametrize("blocked", [True, False])
 def test_native_game_extraction_only_removes_fully_extracted_archives(tmp_path, monkeypatch, blocked):
-    from src.utils.unrpa_adapter import UnrpaAdapter
+    from src.games.renpy.archive.unrpa_adapter import UnrpaAdapter
 
     archive = _build_rpa3(tmp_path, {"script.rpy": b"dialogue", "asset.txt": b"asset"})
     original = archive.read_bytes()
@@ -285,7 +285,7 @@ class TestLooseFilesWin:
 
 class TestAdapterFollowsRenpy:
     def test_sub_folder_archive_is_extracted_into_game_root(self, tmp_path):
-        from src.utils.unrpa_adapter import UnrpaAdapter
+        from src.games.renpy.archive.unrpa_adapter import UnrpaAdapter
 
         game = tmp_path / "game"
         rpa = _place(game / "sub" / "patch.rpa", {"images/bg.png": b"PNG"})
@@ -296,7 +296,7 @@ class TestAdapterFollowsRenpy:
         assert not rpa.exists()
 
     def test_the_archive_sorting_last_wins_like_in_renpy(self, tmp_path):
-        from src.utils.unrpa_adapter import UnrpaAdapter
+        from src.games.renpy.archive.unrpa_adapter import UnrpaAdapter
 
         game = tmp_path / "game"
         _place(game / "a_fix.rpa", {"script.rpyc": b"FROM_A_FIX"})
@@ -306,7 +306,7 @@ class TestAdapterFollowsRenpy:
         assert (game / "script.rpyc").read_bytes() == b"FROM_SCRIPTS"
 
     def test_loose_patch_survives_extraction(self, tmp_path):
-        from src.utils.unrpa_adapter import UnrpaAdapter
+        from src.games.renpy.archive.unrpa_adapter import UnrpaAdapter
 
         game = tmp_path / "game"
         game.mkdir()
@@ -317,7 +317,7 @@ class TestAdapterFollowsRenpy:
         assert (game / "script.rpyc").read_bytes() == b"PATCHED"
 
     def test_archives_are_kept_when_deleting_is_off(self, tmp_path):
-        from src.utils.unrpa_adapter import UnrpaAdapter
+        from src.games.renpy.archive.unrpa_adapter import UnrpaAdapter
 
         game = tmp_path / "game"
         rpa = _place(game / "scripts.rpa", {"script.rpy": b"x"})
@@ -393,7 +393,7 @@ class TestFormats:
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Requires Windows file sharing")
 def test_native_extraction_leaves_a_locked_existing_file_alone(tmp_path):
-    from src.utils.unrpa_adapter import UnrpaAdapter
+    from src.games.renpy.archive.unrpa_adapter import UnrpaAdapter
 
     archive = _build_rpa3(tmp_path, {"script.rpy": b"dialogue", "asset.txt": b"new"})
     target = tmp_path / "asset.txt"
@@ -412,7 +412,7 @@ def test_native_extraction_leaves_a_locked_existing_file_alone(tmp_path):
 def test_pipeline_extraction_follows_the_delete_setting(tmp_path, delete):
     from types import SimpleNamespace
 
-    from src.core.pipeline.extraction import run_extraction
+    from src.games.renpy.extract.extraction import run_extraction
 
     game = tmp_path / "game"
     rpa = _place(game / "scripts.rpa", {"script.rpy": b"x"})

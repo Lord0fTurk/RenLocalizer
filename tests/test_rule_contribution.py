@@ -11,8 +11,8 @@ _spec = importlib.util.spec_from_file_location("rule_contribution", SCRIPTS / "r
 rc = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(rc)
 
-from src.core.output_formatter import RenPyOutputFormatter  # noqa: E402
-from src.core.parser import RenPyParser  # noqa: E402
+from src.games.renpy.extract.output_formatter import RenPyOutputFormatter  # noqa: E402
+from src.games.renpy.extract.parser import RenPyParser  # noqa: E402
 
 GAME = '''\
 label start:

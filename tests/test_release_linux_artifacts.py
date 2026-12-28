@@ -56,3 +56,37 @@ def test_appimage_apprun_retries_glx_signal_crashes_with_software():
     )["jobs"]["build-linux"]["steps"]
     create_appimage = next(s for s in create_steps if s.get("name") == "Create AppImage")
     assert "cp build/linux/AppRun RenLocalizer.AppDir/AppRun" in create_appimage["run"]
+
+
+def _workflow(name):
+    return yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8"))
+
+
+def _upstream(jobs, name):
+    needs = jobs[name].get("needs", [])
+    seen = set([needs] if isinstance(needs, str) else needs)
+    for parent in list(seen):
+        seen |= _upstream(jobs, parent)
+    return seen
+
+
+def test_windows_and_linux_release_never_waits_for_a_macos_runner():
+    jobs = _workflow("release.yml")["jobs"]
+    for name in _upstream(jobs, "release"):
+        job = jobs[name]
+        assert "macos" not in str(job.get("runs-on", "")), name
+        if "uses" in job:
+            called = _workflow(Path(job["uses"]).name)
+            assert "macos" not in str(called["jobs"]), name
+    assert "macOS" not in str(jobs["release"])
+
+
+def test_macos_package_is_tested_then_added_to_the_release():
+    jobs = _workflow("release.yml")["jobs"]
+    assert jobs["verify-macos"]["uses"] == "./.github/workflows/tests-macos.yml"
+    assert {"verify", "verify-macos"} <= _upstream(jobs, "build-macos")
+    assert {"release", "build-macos"} <= _upstream(jobs, "release-macos")
+    assert "refs/tags/" in jobs["release-macos"]["if"]
+    script = jobs["release-macos"]["steps"][-1]["run"]
+    assert "sha256sum RenLocalizer-macOS-arm64.dmg >> SHA256SUMS.txt" in script
+    assert "gh release upload" in script and "--clobber" in script

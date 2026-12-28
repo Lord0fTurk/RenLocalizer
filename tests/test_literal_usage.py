@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """The usage index: a lone word the project uses as a name is code, a word that is only shown stays text."""
-from src.core.literal_usage import (
+from src.games.renpy.extract.literal_usage import (
     CODE_ROLES,
     WEAK_ROLES,
     UsageIndex,
@@ -8,8 +8,8 @@ from src.core.literal_usage import (
     scan_rpy_text,
     scan_rpyc_nodes,
 )
-from src.core.parser import RenPyParser
-from src.core import rpyc_reader as rr
+from src.games.renpy.extract.parser import RenPyParser
+from src.games.renpy.extract import rpyc_reader as rr
 from src.utils.config import ConfigManager
 
 
@@ -189,7 +189,7 @@ def test_the_policy_can_be_switched_off_for_diagnosis(tmp_path):
 
 
 def test_diagnostic_report_carries_usage_policy():
-    from src.core.diagnostics import DiagnosticReport
+    from src.pipeline.diagnostics import DiagnosticReport
     report = DiagnosticReport()
     report.usage_policy = {'dropped_entries': 1, 'dropped_words': ['bathroom']}
     assert report.to_dict()['usage_policy']['dropped_words'] == ['bathroom']

@@ -6,6 +6,7 @@ Manages application settings and configuration.
 """
 
 import functools
+import copy
 import json
 import logging
 import locale
@@ -42,6 +43,8 @@ class Language(Enum):
     CHINESE_S = "zh-CN"
     JAPANESE = "ja"
     KOREAN = "ko"
+    ITALIAN = "it"
+    PORTUGUESE_BR = "pt-BR"
 
 
 TURKIC_PRIMARY_LANG_IDS = {
@@ -127,6 +130,8 @@ def _build_ui_lang_map() -> dict[str, str]:
         "zh": "zh-CN",
         "ja": "ja",
         "ko": "ko",
+        "it": "it",
+        "pt": "pt-BR",
     }
 
 
@@ -153,6 +158,8 @@ def detect_system_language() -> str:
                     0x04: "zh-CN",
                     0x11: "ja",
                     0x12: "ko",
+                    0x10: "it",
+                    0x16: "pt-BR",
                 }
                 if primary_lang in TURKIC_PRIMARY_LANG_IDS:
                     return "tr"
@@ -264,6 +271,7 @@ class TranslationSettings:
     enable_runtime_hook: bool = True
     # Multi-endpoint Google Translator settings (v2.1.0)
     use_multi_endpoint: bool = True  # Birden fazla Google mirror kullan
+    allow_engine_fallback: bool = True  # off: the text goes to the chosen service only
     enable_lingva_fallback: bool = (
         True  # Lingva fallback (ücretsiz, API key gerektirmez)
     )
@@ -594,9 +602,19 @@ class AppSettings:
     accent_preset: str = "cyan_teal"
     # Games picked before, newest first (dashboard's recent list)
     recent_projects: list = field(default_factory=list)
+    # Older separate apps the user was asked about (their settings, taken or not)
+    old_apps_seen: list = field(default_factory=list)
+    # Engine the player picked for a game that fits several (or was recognised
+    # wrongly): folder -> game type
+    game_type_overrides: dict = field(default_factory=dict)
     # Support row in the completion dialog: shown from the 3rd finished run unless dismissed
     completed_runs: int = 0
     hide_support_prompt: bool = False
+    # The Translate page's note that some settings wait behind the developer settings
+    advanced_note_seen: bool = False
+    # Last size of the window; it opens small and keeps what the user made of it
+    window_width: int = 860
+    window_height: int = 680
 
     def __post_init__(self):
         """Validate enum/allowlist fields."""
@@ -607,14 +625,25 @@ class AppSettings:
         if self.accent_preset not in ("cyan", "cyan_teal", "emerald", "indigo", "amber"):
             self.accent_preset = "cyan_teal"
         self.ui_language = str(self.ui_language).strip()
+        if not isinstance(self.old_apps_seen, list):
+            self.old_apps_seen = []
         if not isinstance(self.recent_projects, list):
             self.recent_projects = []
         self.recent_projects = [str(p) for p in self.recent_projects if isinstance(p, str) and p.strip()][:MAX_RECENT_PROJECTS]
+        if not isinstance(self.game_type_overrides, dict):
+            self.game_type_overrides = {}
+        self.game_type_overrides = dict(
+            [(k, v) for k, v in self.game_type_overrides.items() if isinstance(k, str) and isinstance(v, str)][-50:])
         try:
             self.completed_runs = max(0, int(self.completed_runs))
         except (TypeError, ValueError):
             self.completed_runs = 0
         self.hide_support_prompt = bool(self.hide_support_prompt)
+        self.advanced_note_seen = bool(self.advanced_note_seen)
+        for name, default, low in (("window_width", 860, 760), ("window_height", 680, 600)):
+            value = getattr(self, name)
+            if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= 10000:
+                setattr(self, name, default)
 
 
 @dataclass
@@ -675,7 +704,7 @@ class ConfigManager:
             self.locales_dir = Path(sys._MEIPASS) / "locales"
         else:
             # Running in development
-            self.locales_dir = Path("locales")
+            self.locales_dir = Path(__file__).resolve().parent.parent.parent / "locales"
 
         # Default configuration
         self.translation_settings = TranslationSettings()
@@ -694,6 +723,10 @@ class ConfigManager:
         self.api_keys = ApiKeys()
         self.app_settings = AppSettings()
         self.proxy_settings = ProxySettings()
+        # Options of the game engines: game type -> option -> value. Each
+        # engine's module knows its options (GameModule.options()); values this
+        # version does not know are kept.
+        self.game_settings: Dict[str, Dict[str, Any]] = {}
 
         # Load language files
         self._language_data = {}
@@ -726,6 +759,7 @@ class ConfigManager:
                 "api_keys": asdict(self.api_keys),
                 "app_settings": asdict(self.app_settings),
                 "proxy_settings": asdict(self.proxy_settings),
+                "game_settings": self.game_settings,
             },
             sort_keys=True,
             default=str,
@@ -759,6 +793,7 @@ class ConfigManager:
                     "api_keys": asdict(self.api_keys),
                     "app_settings": asdict(self.app_settings),
                     "proxy_settings": asdict(self.proxy_settings),
+                    "game_settings": copy.deepcopy(self.game_settings),
                 }
                 self._move_secrets_to_vault(config_data)
 
@@ -819,7 +854,26 @@ class ConfigManager:
         ("translation_settings", "custom_endpoint_api_key"),
         ("proxy_settings", "proxy_url"),
         ("proxy_settings", "manual_proxies"),
+        ("game_settings.godot", "pck_key"),
     )
+
+    def _secret_value(self, section: str, attr: str) -> Any:
+        if section.startswith("game_settings."):
+            return self.game_settings.get(section.split(".", 1)[1], {}).get(attr, "")
+        return getattr(getattr(self, section), attr, "")
+
+    def _set_secret_value(self, section: str, attr: str, value: Any) -> None:
+        if section.startswith("game_settings."):
+            self.set_game_option(section.split(".", 1)[1], attr, value)
+        else:
+            setattr(getattr(self, section), attr, value)
+
+    def game_options(self, game_type: str) -> Dict[str, Any]:
+        """The stored options of one engine (only what differs from its defaults, or was set)."""
+        return dict(self.game_settings.get(game_type, {}))
+
+    def set_game_option(self, game_type: str, option: str, value: Any) -> None:
+        self.game_settings.setdefault(game_type, {})[option] = value
 
     @staticmethod
     def _secret_to_text(value) -> str:
@@ -842,7 +896,7 @@ class ConfigManager:
             return
         for section, attr in self.SECRET_FIELDS:
             name = f"{section}.{attr}"
-            value = getattr(getattr(self, section), attr, "")
+            value = self._secret_value(section, attr)
             text = self._secret_to_text(value)
             if not self._is_secret_worth_storing(attr, text):
                 # Unknown counts as "may be there": a stale entry would come
@@ -853,7 +907,10 @@ class ConfigManager:
                 continue
             if self._vault_known.get(name) == text or store.set(name, text):
                 self._vault_known[name] = text
-                config_data[section][attr] = [] if isinstance(value, (list, tuple)) else ""
+                holder = config_data
+                for part in section.split("."):
+                    holder = holder[part]
+                holder[attr] = [] if isinstance(value, (list, tuple)) else ""
             elif not self._vault_warned:
                 # Stays in config.json: never lose a key because the store failed.
                 self._vault_warned = True
@@ -881,8 +938,7 @@ class ConfigManager:
         found_plain = False
         for section, attr in self.SECRET_FIELDS:
             name = f"{section}.{attr}"
-            holder = getattr(self, section)
-            value = getattr(holder, attr, "")
+            value = self._secret_value(section, attr)
             text = self._secret_to_text(value)
             if self._is_secret_worth_storing(attr, text):
                 found_plain = True  # written to the store by the save that follows
@@ -893,9 +949,9 @@ class ConfigManager:
             self._vault_known[name] = stored
             if stored:
                 if isinstance(value, (list, tuple)):
-                    setattr(holder, attr, [line for line in stored.splitlines() if line.strip()])
+                    self._set_secret_value(section, attr, [line for line in stored.splitlines() if line.strip()])
                 else:
-                    setattr(holder, attr, stored)
+                    self._set_secret_value(section, attr, stored)
         return found_plain
 
     def forget_secrets(self) -> None:
@@ -945,14 +1001,11 @@ class ConfigManager:
             # Dynamically load all JSON files
             for json_file in self.locales_dir.glob("*.json"):
                 try:
-                    stem = json_file.stem.lower()  # e.g., "tr", "en", "zh-cn"
+                    stem = json_file.stem.lower()  # e.g., "tr", "english", "zh-cn"
 
                     # Map to proper language code
-                    if stem in FILENAME_TO_LANG_CODE:
-                        lang_code = FILENAME_TO_LANG_CODE[stem]
-                    else:
-                        # Fallback: use stem as-is for 2-letter codes, otherwise first 2 chars
-                        lang_code = stem if len(stem) <= 5 else stem[:2]
+                    # A file named by its code keeps its casing ("pt-BR").
+                    lang_code = FILENAME_TO_LANG_CODE.get(stem, json_file.stem)
 
                     with open(json_file, "r", encoding="utf-8") as f:
                         self._language_data[lang_code] = json.load(f)
@@ -1058,6 +1111,8 @@ class ConfigManager:
             "zh-CN": dict(_en_core),
             "ja": dict(_en_core),
             "ko": dict(_en_core),
+            "it": dict(_en_core),
+            "pt-BR": dict(_en_core),
         }
 
     def load_config(self) -> bool:
@@ -1118,6 +1173,11 @@ class ConfigManager:
 
                     proxy_data = self._filter_config_data(ProxySettings, proxy_data)
                     self.proxy_settings = ProxySettings(**proxy_data)
+
+                stored_games = config_data.get("game_settings")
+                self.game_settings = {
+                    game_type: options for game_type, options in stored_games.items() if isinstance(options, dict)
+                } if isinstance(stored_games, dict) else {}
 
                 config_loaded = True
                 self.logger.info("Configuration loaded successfully")
@@ -1797,4 +1857,5 @@ class ConfigManager:
         self.api_keys = ApiKeys()
         self.app_settings = AppSettings()
         self.proxy_settings = ProxySettings()
+        self.game_settings = {}
         self.logger.info("Configuration reset to defaults")

@@ -17,10 +17,10 @@ across 24 files, all of which stayed English.
 
 import pytest
 
-from src.core.output_formatter import RenPyOutputFormatter
-from src.core.parser import RenPyParser
-from src.core.pipeline.translating import classify_translation_corruption
-from src.core.syntax_guard import protect_renpy_syntax, restore_renpy_syntax
+from src.games.renpy.extract.output_formatter import RenPyOutputFormatter
+from src.games.renpy.extract.parser import RenPyParser
+from src.games.renpy.text_checks import classify_translation_corruption
+from src.games.renpy.syntax_guard import protect_renpy_syntax, restore_renpy_syntax
 
 # The forms the same label takes along the pipeline.
 SOURCE_FORM = '"\\[Sleep until the next morning\\]"'   # as written in the .rpy

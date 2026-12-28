@@ -2,16 +2,14 @@
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Any, cast
 
-from src.core.runtime_coverage import (
+from src.games.renpy.write.runtime_coverage import (
     load_runtime_miss_log,
     score_runtime_miss_entries,
     score_runtime_miss_entry,
     summarize_runtime_miss_scores,
 )
-from src.core.translation_pipeline import TranslationPipeline
+from src.games.renpy.write.saving import analyze_runtime_miss_log
 
 
 def test_score_runtime_miss_entry_prefers_long_dialogue_fragment() -> None:
@@ -245,9 +243,7 @@ def test_pipeline_analyze_runtime_miss_log_returns_ranked_candidates(tmp_path: P
         encoding="utf-8",
     )
 
-    config = SimpleNamespace(translation_settings=SimpleNamespace(), get_ui_text=lambda key, default=None, **kwargs: default or key)
-    pipeline = TranslationPipeline(cast(Any, config), cast(Any, object()))
-    result = pipeline.analyze_runtime_miss_log(str(log_path))
+    result = analyze_runtime_miss_log(str(log_path))
 
     assert result["summary"]["total"] == 2
     assert result["top_candidates"][0]["text"].startswith("And the continuation")

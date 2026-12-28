@@ -113,7 +113,7 @@ def test_certificate_error_detection():
 
 
 def test_translator_logs_tls_error_once_and_skips_backoff(caplog):
-    from src.core.translators.base import BaseTranslator
+    from src.translation.base import BaseTranslator
 
     class Dummy(BaseTranslator):
         async def translate_single(self, *a, **k): ...

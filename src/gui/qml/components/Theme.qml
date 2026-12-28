@@ -11,8 +11,8 @@
 //     focus. Selected navigation, icons and switches stay neutral.
 //   * Structure comes from spacing and hairlines (borderCard), not from boxes.
 //
-// Type scale (test_qml_integrity enforces it): 10 badge/chip · 11 secondary ·
-// 12 body · 13 emphasised body/label · 14 subheading · 16 section title ·
+// Type scale (test_qml_integrity enforces it): 12 secondary · 14 body and
+// labels · 16 section title ·
 // 18 dialog title · 20 icon in a 40 px tile · 24 page title · 36 empty-state icon.
 pragma Singleton
 import QtQuick
@@ -55,22 +55,23 @@ QtObject {
     readonly property color presetAmber:   "#F59E0B"
 
     // ── Surfaces ─────────────────────────────────────────────────────────
-    readonly property color canvas:         light ? "#F4F5F7" : "#0F1114"  // window
-    readonly property color surfaceSidebar: light ? "#ECEEF1" : "#0B0D0F"
-    readonly property color surfaceCard:    light ? "#FFFFFF" : "#15181C"  // panels, cards
-    readonly property color surfaceControl: light ? "#FFFFFF" : "#1A1E23"  // inputs, buttons
-    readonly property color surfaceHover:   light ? "#E9ECF0" : "#22272E"
-    readonly property color surfaceSubtle:  light ? "#F7F8FA" : "#13161A"
+    readonly property color canvas:         light ? "#FFFFFF" : "#17181A"  // window
+    readonly property color surfaceSidebar: light ? "#F4F4F5" : "#121314"
+    readonly property color surfaceCard:    light ? "#FFFFFF" : "#1B1C1F"  // panels, cards
+    readonly property color surfaceControl: light ? "#FFFFFF" : "#1F2124"  // inputs, buttons
+    readonly property color surfaceHover:   light ? "#ECEDEF" : "#26282C"
+    readonly property color selected:       light ? "#E1E3E6" : "#2D3035"  // the page in view, the picked choice
+    readonly property color surfaceSubtle:  light ? "#F7F7F8" : "#1B1C1F"
 
     // ── Lines ────────────────────────────────────────────────────────────
-    readonly property color borderCard:    light ? "#DFE3E8" : "#23272D"   // hairlines, panel edges
-    readonly property color borderControl: light ? "#C9CFD6" : "#2E343C"   // inputs
+    readonly property color borderCard:    light ? "#E6E7E9" : "#2A2C30"   // hairlines, panel edges
+    readonly property color borderControl: light ? "#C9CCD1" : "#3A3D43"   // inputs
     readonly property color borderFocus:   accentSolid
 
     // ── Text ─────────────────────────────────────────────────────────────
-    readonly property color textPrimary:   light ? "#15181C" : "#F3F4F6"
-    readonly property color textSecondary: light ? "#4B5563" : "#AAB2BD"
-    readonly property color textMuted:     light ? "#5F6976" : "#8C95A2"
+    readonly property color textPrimary:   light ? "#1B1C1E" : "#ECEDEE"
+    readonly property color textSecondary: light ? "#5D6269" : "#A3A7AE"
+    readonly property color textMuted:     light ? "#6B7078" : "#8D929A"
 
     // ── Accent tints ─────────────────────────────────────────────────────
     readonly property color accentSubtle: Qt.rgba(accentSolid.r, accentSolid.g, accentSolid.b, light ? 0.10 : 0.12)

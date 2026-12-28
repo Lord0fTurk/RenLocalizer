@@ -2,7 +2,7 @@
 """tl_parser must not corrupt or overwrite translations when it rewrites a tl file."""
 import pytest
 
-from src.core.tl_parser import TLParser
+from src.games.renpy.extract.tl_parser import TLParser
 
 
 @pytest.mark.parametrize("raw", [

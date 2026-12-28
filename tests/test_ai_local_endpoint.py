@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from src.core.tl_parser import TranslationEntry
+from src.games.renpy.extract.tl_parser import TranslationEntry
 from src.utils.net import is_local_endpoint
 
 
@@ -59,7 +59,7 @@ def local_server():
 
 
 def _local_translator(url):
-    from src.core.ai_translator import LocalLLMTranslator
+    from src.translation.ai_translator import LocalLLMTranslator
     from src.utils.config import ConfigManager
 
     config = ConfigManager()
@@ -100,7 +100,7 @@ def test_renpy_template_copies_count_as_untranslated():
 
 
 def test_builtin_server_prefers_a_stable_port(monkeypatch):
-    from src.core import local_llm_server as lls
+    from src.translation import local_llm_server as lls
 
     monkeypatch.setattr(lls, "_port_is_free", lambda port: True)
     assert lls._auto_port() == lls.LLAMACPP_DEFAULT_PORT

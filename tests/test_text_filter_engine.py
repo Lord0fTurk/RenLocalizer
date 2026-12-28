@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """The rule engine: first answer wins, ACCEPT stops the search, matching_rules judges each rule alone."""
-from src.core.output_formatter import RenPyOutputFormatter
-from src.core.text_filter import ACCEPT, FilterRule, TextView, matching_rules, run_rules
+from src.games.renpy.extract.output_formatter import RenPyOutputFormatter
+from src.games.renpy.extract.text_filter import ACCEPT, FilterRule, TextView, matching_rules, run_rules
 
 
 def _rule(name, answer, accept=False):
@@ -56,7 +56,7 @@ def test_formatter_rule_ids_are_unique_and_prefixed():
 
 
 def test_parser_runs_steps_on_one_shared_view():
-    from src.core.parser import RenPyParser
+    from src.games.renpy.extract.parser import RenPyParser
     parser = RenPyParser(None)
     # an escaped menu label is normalised by an early step; the later steps judge the words it renders as
     escaped = chr(92) + "[Sleep until the next morning" + chr(92) + "]"
@@ -67,7 +67,7 @@ def test_parser_runs_steps_on_one_shared_view():
 
 
 def test_parser_rule_ids_are_unique_and_prefixed():
-    from src.core.parser import RenPyParser
+    from src.games.renpy.extract.parser import RenPyParser
     ids = RenPyParser.rule_ids()
     assert len(ids) == len(set(ids)) == 49
     assert all(rule_id.startswith("parse:") for rule_id in ids)
@@ -84,8 +84,8 @@ def test_exemption_policy_lives_in_one_method():
 
 
 def test_parser_remembers_repeated_texts_and_stays_bounded():
-    import src.core.parser as parser_module
-    from src.core.parser import RenPyParser
+    import src.games.renpy.extract.parser as parser_module
+    from src.games.renpy.extract.parser import RenPyParser
     parser = RenPyParser(None)
     first = parser.reject_reason("game_state")
     assert parser.reject_reason("game_state") == first

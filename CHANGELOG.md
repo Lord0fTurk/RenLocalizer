@@ -4,6 +4,44 @@ render_with_liquid: false
 
 # RenLocalizer Changelog
 
+#### [3.0.0] - 2026-12-27
+
+- **One app for four engines.** Godot, Unity and RPG Maker / WOLF RPG Editor games are now translated next to Ren'Py games, on the same page. Drop a game on the app and it recognises the engine; the options, tools and editor follow it.
+  - **Godot 3 and 4:** the translation is added as a small patch next to the game, or as a full copy. Encrypted packages ask for the game's key.
+  - **Unity (Mono and IL2CPP):** the game's texts are read and shown through BepInEx and XUnity.AutoTranslator, downloaded into the game folder on the first translation.
+  - **RPG Maker MV/MZ** get a patch folder; **XP, VX, VX Ace and WOLF** are changed in place, with the originals kept in the app's data folder.
+- **A new, smaller window.** It does one thing at a time: drop the game, choose the language, press Translate, start the game. The menu is at the top, next to the version number; the window remembers its size, and in a wide window the text list and the text you edit stand side by side. The result is shown on the page instead of in a box.
+- **Settings are written in plain words** in all 12 languages. Technical ones wait behind *Developer settings*; the Translate page says so, and a setting you had changed stays visible.
+- **Help on the way.** The first page names the engines that work, a running translation says you may do something else and shows its percentage in the window title, and the finished page leads from what you see in the game (squares instead of letters, an error message, the old language) to the tool that helps. Existing translations are listed by language name, not by folder name.
+- **A calmer finished page.** The way back to the Translate page and *Another game* stand at the top, *Correct these lines* opens the Texts page with only the lines that were left out, and the numbers are folded away under *Details*. Choosing *Translate* in the menu also leaves the result.
+- The drawing in the program icon is larger, so that it can be recognised in the taskbar.
+- **Japanese, Chinese or Korean left in a translation** is asked for once more, in every engine; the answer with less of it is kept.
+- **RPG Maker: the AI services are told who is speaking** (Gemini now gets speaker names in every game), from the MZ name box or the name tag written into the line (`\n<Mayor>`).
+- **One form for each name.** A Japanese, Chinese or Korean character name is translated once and used in every line. In RPG Maker games an English name that the text shows to be a name (such as *Rain*) stays as it is instead of being translated as a word.
+- **Godot: games that bring extra packs** (updates or content in a sub-folder, mounted when the game starts) are read with those packs, and the patch stays on top of them. The translation also holds when the game switches to the language of its original texts after starting; before, start and menu screens of such a game stayed untranslated.
+- **Godot: a game that does not start.** Some games check their texts at start and close when a translation is longer than they allow. *The game does not start* reads the game's error log and puts the original back at those places; later runs remember them. The help for a game that looks wrong is now open after translating and stays on the game's page, for games started from their own folder.
+- **Ren'Py: a game folder called "Game"** is now read correctly; its existing translation was not seen. The limits can also be typed in under the developer settings.
+- Persian runs from right to left, and the text of the interface is larger.
+- Fixed: swapping the languages while the source was detected automatically could set a target nobody had chosen.
+- Glossary messages are translated (they were always English), and messages no longer carry emoji.
+- The **editor**, glossary, translation memory, from-scratch run and resume work for every engine. The command line gained `inspect`, `revert`, `--game-type` and `--option`.
+- **Settings, API keys and finished translations of GodotLocalizer, UnityLocalizer and RPGMLocalizer can be taken over.** Their folders are only read.
+- **DeepL** can be chosen. A new switch, *Use another service when this one fails*, keeps your text with the chosen service only.
+- The app speaks **Italian and Brazilian Portuguese**. Persian and Russian messages that left out the error or the file path are complete.
+- The app opens faster: the OpenAI and Gemini libraries are loaded only when those services are used.
+- `--self-check` reports whether every part of an installed copy works. On a computer where an engine's library is missing, the app opens and says so.
+- Fixed: when the engine's usage limit was reached on a single remaining line, the run went on instead of stopping.
+- Fixed: Ren'Py distribution names (`build.*`) and the save folder name (`config.save_directory`) are no longer sent for translation.
+- Fixed: a stopped or unfinished run was reported as completed. The result window, status bar, notification and command line now say whether the run finished, was stopped or has lines left, show how many lines are still in the original language, and offer to continue. The progress bar now shows the share of translated lines.
+- Fixed: on Windows the app could close by itself at random while it was busy, for example while opening a game's archives. The crash logger itself caused it.
+- Fixed: in RPG Maker games the menu texts `Save`, `BGM Volume`, `BGS Volume`, `ME Volume` and `SE Volume` were reported as translated but stayed in the original language. A text that is left out because it looks like a file name is no longer counted as translated, and the log says so.
+- Fixed: a suggestion in the editor could spell a Japanese, Chinese or Korean name differently from the run, and kept titles such as `Mayor` in English in RPG Maker games.
+- Fixed: a Japanese or Korean name is no longer replaced inside a longer word.
+- "Translate empty words" in the glossary uses the service you chose instead of always Google, and reports an error when the service cannot be reached.
+- **Interface fixes.** The update messages and theme settings are translated in German, Spanish, French, Russian, Japanese, Chinese and Persian; "Retranslate from scratch" is also available in small windows; the log page follows the light theme; a game that is changed in place says so instead of naming an empty folder.
+
+**Tried with real games:** full runs without a translation service (translate, run again, undo) on copies of a Ren'Py 7, a Godot, an RPG Maker MV and two Unity (Mono) games. **Not yet tried:** the translated text inside those running games, the BepInEx and XUnity download, Unity IL2CPP, RPG Maker MZ, XP, VX and Ace and WOLF (small sample games only), taking over settings from a real older installation, and DeepL with a real key.
+
 #### [2.9.3] - 2026-12-23
 
 - **The default target language now follows your operating system** (English when the system language is not supported) instead of Turkish. Saved settings are not touched. The glossary capitalises replacements by the target language's own rules (Turkish and Azerbaijani `i/İ`, `ı/I`).

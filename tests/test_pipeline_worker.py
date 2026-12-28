@@ -10,14 +10,14 @@ from pathlib import Path
 
 import pytest
 
-from src.core.pipeline.base import PipelineResult, PipelineStage, PipelineWorker
-from src.core.pipeline.signals import Signal
+from src.pipeline.base import PipelineResult, PipelineStage, PipelineWorker
+from src.pipeline.signals import Signal
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class DummyPipeline:
-    """Same surface as TranslationPipeline: five signals, run(), stop()."""
+    """Same surface as GameRunner: five signals, run(), stop()."""
 
     def __init__(self):
         self.stage_changed = Signal("stage_changed")
@@ -115,8 +115,10 @@ def test_core_and_cli_import_without_pyqt6():
         "        if name == 'PyQt6' or name.startswith('PyQt6.'):\n"
         "            raise ImportError('PyQt6 is blocked in this test')\n"
         "sys.meta_path.insert(0, Block())\n"
-        "import src.core.pipeline, src.core.translation_pipeline, src.cli_main\n"
-        "from src.core.pipeline import TranslationPipeline, PipelineWorker\n"
+        "import src.pipeline, src.games.renpy.module, src.games.renpy.session, src.cli_main\n"
+        "import src.games.godot.module, src.games.godot.session, src.games.unity.module, src.games.unity.session\n"
+        "import src.games.rpgmaker.module, src.games.rpgmaker.session, src.games.rpgmaker.tools\n"
+        "from src.pipeline import GameRunner, PipelineWorker\n"
         "print('ok', sorted(m for m in sys.modules if m.startswith('PyQt6')))\n"
     )
     out = subprocess.run([sys.executable, "-c", code], cwd=str(ROOT), capture_output=True, text=True, timeout=120)

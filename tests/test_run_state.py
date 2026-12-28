@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from src.core import run_state
+from src.pipeline import run_state
 from src.utils import path_manager
 
 

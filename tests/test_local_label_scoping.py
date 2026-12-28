@@ -1,6 +1,6 @@
-from src.core.parser import RenPyParser
-from src.core.pipeline.extraction import generate_native_tlid_content
-from src.core.rpyc_reader import ASTTextExtractor, FakeLabel, FakeSay
+from src.games.renpy.extract.parser import RenPyParser
+from src.games.renpy.extract.extraction import generate_native_tlid_content
+from src.games.renpy.extract.rpyc_reader import ASTTextExtractor, FakeLabel, FakeSay
 
 
 def test_sequential_local_labels_scoping_in_parser(tmp_path):
@@ -188,7 +188,7 @@ label day21:
 def test_renpy_84_label_name_is_read_from_private_field():
     """Ren'Py 8.4+ pickles Label.name as "_name"; reading "" put every line of
     an .rpyc-only game under start_<hash> (verified on Den of the Defiant)."""
-    from src.core.rpyc_reader import ASTTextExtractor, FakeLabel, FakeSay
+    from src.games.renpy.extract.rpyc_reader import ASTTextExtractor, FakeLabel, FakeSay
 
     label = FakeLabel.__new__(FakeLabel)        # unpickling skips __init__
     say = FakeSay()
@@ -205,7 +205,7 @@ def test_rpyc_lines_are_only_matched_against_their_own_rpy(tmp_path, monkeypatch
     """The same sentence in two .rpyc-only scenes is two say statements with two
     ids; only a line the script's own .rpy already has is a duplicate
     (Den of the Defiant, .rpyc-only: 5,183 -> 362 -> fewer missing lines)."""
-    from src.core.parser import RenPyParser
+    from src.games.renpy.extract.parser import RenPyParser
     from src.utils.config import ConfigManager
 
     game = tmp_path / "game"
@@ -231,7 +231,7 @@ def test_rpyc_lines_are_only_matched_against_their_own_rpy(tmp_path, monkeypatch
 def test_rpyc_label_inside_a_menu_names_the_lines_after_it():
     """Ren'Py keeps one current label in source order: a label written inside
     a menu choice also names the lines after the menu (Willing Temptations)."""
-    from src.core.rpyc_reader import ASTTextExtractor, FakeLabel, FakeMenu, FakeSay
+    from src.games.renpy.extract.rpyc_reader import ASTTextExtractor, FakeLabel, FakeMenu, FakeSay
 
     def say(text, line):
         node = FakeSay()
@@ -260,7 +260,7 @@ def test_rpyc_label_inside_a_menu_names_the_lines_after_it():
 def test_rpyc_reader_does_not_take_prose_for_python():
     """Bare "for ... in" / "return" / "raise" matched dialogue in the .rpyc
     reader (Den of the Defiant, Willing Temptations)."""
-    from src.core.rpyc_reader import ASTTextExtractor
+    from src.games.renpy.extract.rpyc_reader import ASTTextExtractor
 
     extractor = ASTTextExtractor()
     for text in (

@@ -36,7 +36,7 @@ class MockStore:
 sys.modules["renpy"] = MockRenpy()
 sys.modules["renpy.store"] = MockStore()
 
-from src.core import runtime_hook_template as rht
+from src.games.renpy.write import runtime_hook_template as rht
 
 
 def test_template_logic(tmp_path):
@@ -172,7 +172,7 @@ def test_runtime_hook_native_rtl(tmp_path):
 
 def test_is_rtl_language_helper():
     """Test is_rtl_language accurately categorizes languages."""
-    from src.core.pipeline.constants import is_rtl_language
+    from src.pipeline.constants import is_rtl_language
 
     # RTL positive
     assert is_rtl_language("persian") is True
@@ -204,7 +204,7 @@ def test_is_rtl_language_helper():
 
 def test_create_language_init_file_rtl_isolation(tmp_path):
     """Test create_language_init_file includes RTL config ONLY for RTL languages."""
-    from src.core.pipeline.saving import create_language_init_file
+    from src.games.renpy.write.saving import create_language_init_file
     from unittest.mock import MagicMock
 
     mock_config = MagicMock()

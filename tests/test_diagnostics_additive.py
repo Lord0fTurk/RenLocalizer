@@ -8,7 +8,7 @@ Tests for v2.8.17 additive diagnostic report enhancements:
   - alias_kinds tracking for synthesized variants
 """
 
-from src.core.diagnostics import DiagnosticReport
+from src.pipeline.diagnostics import DiagnosticReport
 
 
 class TestDiagnosticsAdditiveFields:

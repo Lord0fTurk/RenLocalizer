@@ -5,8 +5,8 @@
 <h1 align="center">RenLocalizer</h1>
 
 <p align="center">
-  <b>Play any Ren'Py visual novel in your own language.</b><br>
-  Drop in the game, pick a language, press Start.<br>
+  <b>Play Ren'Py, Godot, Unity and RPG Maker games in your own language.</b><br>
+  Drop in the game, pick a language, press Translate.<br>
   Free, open source, 135 languages, and the game keeps working.
 </p>
 
@@ -20,12 +20,13 @@
 <p align="center">
   <a href="https://github.com/Lord0fTurk/RenLocalizer/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/Lord0fTurk/RenLocalizer?style=flat-square&label=latest&color=111827"></a>
   <a href="https://github.com/Lord0fTurk/RenLocalizer/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/Lord0fTurk/RenLocalizer/total?style=flat-square&color=111827"></a>
-  <img alt="Ren'Py 7 and 8" src="https://img.shields.io/badge/Ren'Py-7%20%26%208-111827?style=flat-square">
+  <img alt="Ren'Py, Godot, Unity, RPG Maker and WOLF RPG Editor" src="https://img.shields.io/badge/games-Ren'Py%20%C2%B7%20Godot%20%C2%B7%20Unity%20%C2%B7%20RPG%20Maker%20%C2%B7%20WOLF-111827?style=flat-square">
 </p>
 
 <p align="center">
   <a href="#how-it-works">How it works</a> ·
-  <a href="#which-engine-should-i-use">Engines</a> ·
+  <a href="#which-games-can-it-translate">Games</a> ·
+  <a href="#which-translation-service-should-i-use">Services</a> ·
   <a href="#why-your-game-keeps-working">Why it's safe</a> ·
   <a href="#questions">Questions</a> ·
   <a href="https://github.com/Lord0fTurk/RenLocalizer/wiki">Wiki</a> ·
@@ -40,38 +41,66 @@
 
 ## How it works
 
-Download the package for your platform and run RenLocalizer. On Linux, launch the AppImage directly or extract the portable `.tar.gz` and run `RenLocalizer.sh`.
+One small window that does one thing at a time. Download the package for your platform and run RenLocalizer. On Linux, launch the AppImage or extract the `.tar.gz` and run `RenLocalizer.sh`.
 
 <table>
   <tr>
     <td width="36%">
       <h3>1. Drop in your game</h3>
-      Drag the game folder or its <code>.exe</code> onto the window, or use <b>Folder</b> / <b>EXE File</b>. RenLocalizer shows the game's name, version and Ren'Py version.
+      Drag the game's folder onto the window, or use <b>Choose folder</b> / <b>Choose game file</b>. The program finds out by itself how the game was made.
     </td>
-    <td><img src=".github/assets/step-1-game.png" width="520" alt="The Translate page with a game loaded: game name and version, language pair, engine and the Run panel"></td>
+    <td><img src=".github/assets/step-1-game.png" width="520" alt="The first page: which game do you want to translate, with the supported engines named"></td>
   </tr>
   <tr>
     <td>
       <h3>2. Pick a language</h3>
-      Search 135 languages. Google Translate is selected by default and needs no account.
+      Search 135 languages. Google Translate is the default and needs no account.
     </td>
-    <td><img src=".github/assets/step-2-language.png" width="520" alt="The target language list, searchable, with Turkish selected"></td>
+    <td><img src=".github/assets/step-2-language.png" width="520" alt="A game is loaded and the searchable target language list is open"></td>
   </tr>
   <tr>
     <td>
       <h3>3. Translate and play</h3>
-      Press <b>Translate</b>. When it finishes, click <b>Launch Game</b>. It opens in your language.
+      Press <b>Translate</b>. When it is ready, press <b>Start the game</b>. If something looks wrong, the same page leads you to the tool that helps.
     </td>
-    <td><img src=".github/assets/step-3-play.png" width="520" alt="The summary after translating: how many lines were translated, with Launch Game and Review in Editor buttons"></td>
+    <td><img src=".github/assets/step-3-play.png" width="520" alt="The finished page: how many lines were translated, Start the game, and help for common problems"></td>
   </tr>
 </table>
 
 > [!TIP]
-> Game got an update? Run it again. Lines that were already translated are reused, and only the new ones are sent for translation.
+> Game got an update? Run it again. Lines that were already translated are reused, and only the new ones are sent.
+
+### New in 3.0
+
+- **Four engines, one app:** Ren'Py, Godot, Unity and RPG Maker / WOLF.
+- **A simpler window.** Technical settings wait behind **Developer settings**, and the page tells you they are there.
+- **Help where you need it:** squares instead of letters, an error message, the old language. Each leads to a fix.
+- **Coming from GodotLocalizer, UnityLocalizer or RPGMLocalizer?** Their settings, keys and finished translations can be taken over. Their folders are only read.
 
 ---
 
-## Which engine should I use?
+## Which games can it translate?
+
+<p align="center">
+  <img src=".github/assets/engines.png" width="860" alt="The Translate page with an RPG Maker game loaded: the engine is named under the game">
+</p>
+
+| Game made with | How the translation gets into the game | To undo |
+| :--- | :--- | :--- |
+| **Ren'Py 7 and 8** | Ren'Py translation files in `game/tl/` | **Tools › Remove the translation** or `revert` |
+| **Godot 3 and 4** | A small patch next to the game, or a full copy. Encrypted games need their key. | **Tools › Remove the translation** or `revert` |
+| **Unity** (Mono and IL2CPP, Windows and Linux builds) | BepInEx and XUnity.AutoTranslator, downloaded into the game folder on the first translation | **Tools › Remove the translation** or `revert` |
+| **RPG Maker MV / MZ** | A patch folder; the game's own text files are not changed | **Tools › Remove the translation** or `revert` |
+| **RPG Maker XP / VX / VX Ace, WOLF RPG Editor** | The data files are changed; the originals are kept in the app's data folder | **Tools › Remove the translation** or `revert` |
+
+The same text editor, glossary, translation memory and translation services work for all of them. Packed archives of RPG Maker XP–VX Ace (`.rgss*`) and WOLF (`.wolf`) have to be unpacked first; the app tells you when that is the case.
+
+> [!NOTE]
+> Support for Unity and RPG Maker / WOLF is new and has been tested with small sample games, not yet with many real ones. Keep a copy of your game and [report what goes wrong](https://github.com/Lord0fTurk/RenLocalizer/issues).
+
+---
+
+## Which translation service should I use?
 
 | If you want… | Use | What you need |
 | :--- | :--- | :--- |
@@ -82,13 +111,15 @@ Download the package for your platform and run RenLocalizer. On Linux, launch th
 AI engines read lines as a scene, with who is speaking to whom, so tone, gender and relationships stay consistent.
 
 <details>
-<summary><b>All engines compared</b></summary>
+<summary><b>All services compared</b></summary>
 <br>
 
-| Engine | Needs | Cost | Notes |
+| Service | Needs | Cost | Notes |
 | :--- | :--- | :--- | :--- |
 | Google Translate | Nothing | Free | The default. Rotates between several endpoints to avoid limits. |
 | Bing / Microsoft Edge | Nothing | Free | Separate from Google's limits; falls back to Google if it fails. |
+| DeepL | API key | Free tier / paid | Strong for European languages. |
+| NVIDIA Riva | Free `nvapi-` key | Free | A translation model; falls back to Google for languages it lacks. |
 | DeepSeek | API key | Low | Strong quality for the price. |
 | Google Gemini | API key | Free tier / paid | Large context window. |
 | OpenRouter | API key | Varies | One key for hundreds of models (`vendor/model` names). Nothing else to set up. |
@@ -103,7 +134,7 @@ AI engines read lines as a scene, with who is speaking to whom, so tone, gender 
 
 ## Why your game keeps working
 
-Most translation tools treat a Ren'Py script like plain text, and the game crashes on the first broken tag. RenLocalizer is built around not breaking anything.
+Most translation tools treat game text like plain text, and the game breaks on the first damaged code. RenLocalizer protects the code of each engine separately. For Ren'Py:
 
 <table>
   <tr>
@@ -133,13 +164,13 @@ Most translation tools treat a Ren'Py script like plain text, and the game crash
     </td>
     <td valign="top">
       <b>You have the last word</b><br>
-      The built-in editor lists every line with its original. Search, filter, fix, or ask for a fresh suggestion; your edits are kept by later runs.
+      The <b>Texts</b> page lists every line with its original. Search, filter, fix, or translate a line again; your edits are kept by later runs.
     </td>
   </tr>
 </table>
 
 <p align="center">
-  <img src=".github/assets/editor.png" width="860" alt="The translation editor showing original and translated lines side by side">
+  <img src=".github/assets/editor.png" width="860" alt="The Texts page: original and translated lines, with the selected line open for editing">
 </p>
 
 ---
@@ -160,33 +191,38 @@ Install the latest version manually when upgrading from 2.9.1 or older. For in-a
 <summary><b>The game still starts in English.</b></summary>
 <br>
 
-**Settings › General & Output › Start the game in the translated language** is on by default and adds a small file that switches the game at launch. If you turned it off, or the game forces its own language, open **Toolbox › Language Activation** and pick your language. Games with their own language menu also list it under Preferences.
+For Ren'Py, **Settings › Games › Start the game in the translated language** is on by default. If you turned it off, or the game forces its own language, open **Tools › Language Activation**. Games with their own language menu also list it in their preferences.
 </details>
 
 <details>
 <summary><b>Some lines are still in English.</b></summary>
 <br>
 
-Character names, sound effects and short exclamations are often the same in every language, so they are kept as they are. The summary at the end shows how many lines were translated, kept, or held back to protect the game. Open the editor to translate any of them by hand. To translate speaker names too, turn on **Settings › General & Output › Translate Character & Speaker Names**.
+Names, sound effects and short exclamations are often the same in every language, so they are kept. The finished page shows how many lines were translated, kept, or held back to protect the game. Open **Texts** to translate any of them by hand. To translate speaker names in Ren'Py games too, turn on **Settings › Games › Translate Character & Speaker Names**.
+</details>
+
+<details>
+<summary><b>A Godot game does not start after translating.</b></summary>
+<br>
+
+Some games check their texts at start and close when a translation is longer than they allow. Start the game once, then use **Tools › The game does not start**. It reads the game's error log and puts the original back exactly there.
 </details>
 
 <details>
 <summary><b>Does it change my game files or saves?</b></summary>
 <br>
 
-Your saves are not touched. RenLocalizer writes the translation to `game/tl/<language>/` and adds a few small files starting with `zzz_` in `game/`. If the game's scripts are packed in `.rpa` archives, they are unpacked and the archives are removed to save disk space.
+Your saves are not touched. How each engine's translation is written and undone is listed under [Which games can it translate?](#which-games-can-it-translate). For Ren'Py, the translation goes to `game/tl/<language>/` plus a few small files starting with `zzz_` in `game/`. If the scripts are packed in `.rpa` archives, they are unpacked and the archives are removed to save disk space (you can turn that off in **Settings › Games**).
 
 > [!IMPORTANT]
-> Keep a copy of the game folder before your first translation, especially for games that use `.rpa` archives.
-
-To remove a translation, delete `game/tl/<language>/` and the `zzz_` files RenLocalizer added.
+> Keep a copy of the game folder before your first translation.
 </details>
 
 <details>
 <summary><b>Windows warns me, or my antivirus flags the app.</b></summary>
 <br>
 
-The app is not code-signed, so Windows SmartScreen may show a warning: click **More info › Run anyway** (or **Yine de çalıştır** on Turkish Windows). Some antivirus programs flag apps packaged with PyInstaller by mistake. All release builds are compiled publicly via **GitHub Actions** directly from this repository — if you want to be sure, you can inspect the open-source code yourself (or review it with any AI tool) and [run it from source](#for-power-users) instead.
+The app is not code-signed, so Windows SmartScreen may show a warning: click **More info › Run anyway**. Some antivirus programs flag apps packaged with PyInstaller by mistake. All release builds are compiled publicly via **GitHub Actions** directly from this repository — if you want to be sure, you can inspect the open-source code yourself (or review it with any AI tool) and [run it from source](#for-power-users) instead.
 </details>
 
 <details>
@@ -211,7 +247,7 @@ If it still does not open, [report it](https://github.com/Lord0fTurk/RenLocalize
 <summary><b>Which games work?</b></summary>
 <br>
 
-Games made with Ren'Py 7 or 8 on Windows, Linux and macOS, including macOS `.app` games, games that ship only compiled `.rpyc` files, and games packed in `.rpa` archives.
+See the [table of engines](#which-games-can-it-translate). Ren'Py games work on Windows, Linux and macOS, including macOS `.app` games, games that ship only compiled `.rpyc` files, and games packed in `.rpa` archives.
 </details>
 
 More help is in the [Wiki](https://github.com/Lord0fTurk/RenLocalizer/wiki). Found a bug? [Open an issue](https://github.com/Lord0fTurk/RenLocalizer/issues).
@@ -236,7 +272,14 @@ python run_cli.py translate "C:\Games\MyVisualNovel\game.exe" -e deepseek -t ru 
 # Translate to German with a local model, scanning deeper for hidden strings
 python run_cli.py translate "C:\Games\MyVisualNovel\game.exe" -e local_llm -t de --deep-scan
 
-# Make the game start in an already translated language
+# See which engine a game uses, and remove a translation
+python run_cli.py inspect "C:\Games\SomeGame"
+python run_cli.py revert "C:\Games\SomeGame"
+
+# Choose an engine option for this run (inspect lists the names)
+python run_cli.py translate "C:\Games\SomeGame" --option bilingual_mode=true
+
+# Make a Ren'Py game start in an already translated language
 python run_cli.py activate-language "C:\Games\MyVisualNovel" --lang turkish
 
 # Step-by-step menu
@@ -274,7 +317,7 @@ python run.py
 - **Restoration:** placeholders are put back in several passes, from exact matches to repairs of tokens an engine changed or moved. Text tags that come back in the wrong order are swapped back when that is safe.
 - **Integrity check:** a line with missing placeholders, leaked tokens, mismatched `%` specifiers or tags Ren'Py would refuse is retried, then kept in the original.
 - **Batch formats for AI:** scene (with speakers), JSON, XML, or one line per request for small and translation-only models.
-- **Output modes:** native Ren'Py `translate` blocks (default), or a `strings.json` file read by a small runtime hook.
+- **Output modes:** Hybrid (default: native `translate` blocks for dialogue, plus a small `strings.json` hook for Python and interface text), Native only, or `strings.json` only. The choice is a developer setting.
 </details>
 
 ---
@@ -302,5 +345,14 @@ It builds on these open-source projects:
 | [Lucide](https://lucide.dev) | ISC | Interface icons. A subset of the Lucide icon font ships in `src/gui/qml/fonts/` with its license (`LUCIDE_LICENSE.txt`). |
 | [rpycdec](https://pypi.org/project/rpycdec/) | MIT | Complementary `.rpyc` decompilation |
 | [rich](https://github.com/Textualize/rich) | MIT | Command-line interface |
+| [UnityPy](https://github.com/K0lb3/UnityPy) | MIT | Reading Unity asset files |
+| [BepInEx](https://github.com/BepInEx/BepInEx) | LGPL-2.1 | Unity mod loader, downloaded into the game on request; **not** bundled |
+| [XUnity.AutoTranslator](https://github.com/bbepis/XUnity.AutoTranslator) | MIT | Shows the translation in Unity games, downloaded on request; **not** bundled |
+| [Tree-sitter](https://github.com/tree-sitter/tree-sitter) and its JavaScript grammar | MIT | Reading RPG Maker plugin code |
+| [GDRE Tools](https://github.com/GDRETools/gdsdecomp) | MIT | Recovers compiled Godot scripts; downloaded only if you agree, **not** bundled |
+| [rubymarshal](https://github.com/d9pouces/RubyMarshal) | WTFPL | RPG Maker XP, VX and VX Ace data files |
+| [Lark](https://github.com/lark-parser/lark) | MIT | Grammar parsing |
+| [py7zr](https://github.com/miurahr/py7zr) | LGPL-2.1-or-later | `.7z` downloads |
+| [python-bidi](https://github.com/MeirKriheli/python-bidi) and [arabic-reshaper](https://github.com/mpcabd/python-arabic-reshaper) | LGPL-3.0 / MIT | Right-to-left text in games that cannot shape it |
 
-Translation engines are used through their public endpoints or official SDKs (Google Translate, Microsoft Translator via the Edge endpoint, LibreTranslate, OpenAI, Google Gemini, DeepSeek).
+Translation services are used through their public endpoints or official SDKs (Google Translate, Microsoft Translator via the Edge endpoint, DeepL, NVIDIA, LibreTranslate, OpenAI, OpenRouter, Google Gemini, DeepSeek).

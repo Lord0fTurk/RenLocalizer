@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""Runs a TranslationPipeline on a QThread and turns its signals into Qt signals.
+"""Runs a GameRunner on a QThread and turns its signals into Qt signals.
 
-The pipeline itself is plain Python (src/core/pipeline/signals.py) and calls its
+The pipeline itself is plain Python (src/pipeline/signals.py) and calls its
 listeners in the worker thread. Re-emitting through Qt signals here is what
 makes delivery to the GUI thread safe: Qt queues a signal emitted from another
 thread to receivers that live in the GUI thread.

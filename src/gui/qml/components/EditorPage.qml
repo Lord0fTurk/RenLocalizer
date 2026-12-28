@@ -7,7 +7,10 @@ import QtQuick.Layouts
 Item {
     id: page
 
-    // The main window; colors come from its palette.
+    // Wide enough for the list and the text side by side
+    readonly property bool wide: width >= 1060
+    // Too low for everything: the text boxes matter more than the lines around them
+    readonly property bool low: !wide && height < 600
     property string pendingLanguage: ""
 
     function t(key, fallback) {
@@ -125,173 +128,65 @@ Item {
         Icon { anchors.centerIn: parent; visible: parent.checked; glyph: Icons.circleCheck; size: 16; color: Theme.txt }
     }
 
-    component Chip: Rectangle {
-        property string label
-        property color tint
-        property bool active: false
-        signal clicked()
-        implicitHeight: 28
-        implicitWidth: chipText.implicitWidth + 22
-        radius: 14
-        color: active ? Theme.alpha(tint, 0.22) : Theme.alpha(tint, 0.08)
-        border.color: Theme.alpha(tint, active ? 0.8 : 0.3)
+    // A line of advice about the selected text
+    component Advice: RowLayout {
+        property alias text: adviceText.text
+        Layout.fillWidth: true
+        spacing: 8
+        Icon { glyph: Icons.triangleAlert; size: 14; color: Theme.warn; Layout.alignment: Qt.AlignTop; Layout.topMargin: 1 }
+        Label { id: adviceText; Layout.fillWidth: true; color: Theme.warn; font.pixelSize: 12; wrapMode: Text.WordWrap }
+    }
+    // The line before or after the selected one in the game
+    component Neighbour: RowLayout {
+        property string speaker: ""
+        property string line: ""
+        property alias pointing: arrow.pointing
+        visible: line.length > 0 && !page.low
+        Layout.fillWidth: true
+        spacing: 6
+        Chevron { id: arrow; size: 7; color: Theme.txtDim }
         Label {
-            id: chipText
-            anchors.centerIn: parent
-            text: parent.label
-            color: parent.tint
-            font.pixelSize: 12
-            font.bold: parent.active
-        }
-        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: parent.clicked() }
-    }
-
-    // Same look as the app's other buttons (e.g. the Glossary toolbar):
-    // emphasised buttons get a coloured border and label, the rest stay neutral.
-    component ActionButton: Button {
-        id: actionButton
-        property color tint: Theme.accent
-        property bool emphasized: true
-        property string glyph: ""
-        implicitHeight: 34
-        // Material adds 6px insets above and below; the app's buttons use none.
-        topInset: 0; bottomInset: 0
-        leftPadding: 12; rightPadding: 12
-        opacity: enabled ? 1.0 : 0.5
-        background: Rectangle {
-            radius: 8
-            color: actionButton.down ? Theme.cardHover : (actionButton.hovered && actionButton.enabled ? Theme.cardHover : Theme.input)
-            border.color: actionButton.emphasized ? actionButton.tint
-                        : (actionButton.hovered && actionButton.enabled ? Theme.txtDim : Theme.borderControl)
-            border.width: 1
-            Behavior on border.color { ColorAnimation { duration: 150 } }
-        }
-        contentItem: IconLabel {
-            glyph: actionButton.glyph
-            text: actionButton.text
-            color: actionButton.emphasized ? actionButton.tint : Theme.txt
-            font.pixelSize: 11
-            font.bold: actionButton.emphasized
+            Layout.fillWidth: true
+            text: (parent.speaker ? parent.speaker + ": " : "") + parent.line
+            color: Theme.txtDim; font.pixelSize: 12; elide: Text.ElideRight; textFormat: Text.PlainText
         }
     }
-
-    // Combo box in the app's style (see the Toolbox language list in Main.qml).
-    component ThemedCombo: ComboBox {
-        id: combo
-        implicitHeight: 36
-        topInset: 0; bottomInset: 0
-        font.pixelSize: 12
-        background: Rectangle {
-            radius: 8
-            color: Theme.input
-            border.color: combo.hovered || combo.visualFocus ? Theme.txtDim : Theme.borderControl
-            border.width: 1
-            Behavior on border.color { ColorAnimation { duration: 150 } }
-        }
-        contentItem: Label {
-            leftPadding: 12; rightPadding: 30
-            text: combo.displayText
-            color: combo.enabled ? Theme.txt : Theme.txtDim
-            font.pixelSize: 12
-            elide: Text.ElideRight
-            verticalAlignment: Text.AlignVCenter
-        }
-        delegate: ItemDelegate {
-            width: combo.width
-            contentItem: Label {
-                text: modelData
-                color: combo.highlightedIndex === index ? Theme.txt : Theme.txt
-                font.pixelSize: 12; leftPadding: 12; elide: Text.ElideRight
-            }
-            background: Rectangle { color: hovered ? Theme.cardHover : "transparent" }
-        }
-        popup: Popup {
-            y: combo.height + 4
-            width: combo.width
-            implicitHeight: Math.min(contentItem.implicitHeight + 8, 320)
-            padding: 4
-            contentItem: ListView {
-                clip: true
-                implicitHeight: contentHeight
-                model: combo.delegateModel
-                currentIndex: combo.highlightedIndex
-                ScrollBar.vertical: ScrollBar {}
-            }
-            background: Rectangle { color: Theme.card; radius: 8; border.color: Theme.cardBorder; border.width: 1 }
-        }
+    component PageButton: QuietButton {
+        property alias pointing: turn.pointing
+        implicitWidth: 36; leftPadding: 0; rightPadding: 0
+        Chevron { id: turn; anchors.centerIn: parent }
     }
-
-    // Single-line input like the Glossary search box.
-    component ThemedInput: Rectangle {
-        id: inputBox
-        property alias text: inputField.text
-        property string placeholder: ""
-        property string icon: ""
-        implicitHeight: 34
-        radius: 8
-        color: Theme.input
-        border.color: inputField.activeFocus ? Theme.txtDim : Theme.borderControl
-        border.width: 1
-        Behavior on border.color { ColorAnimation { duration: 150 } }
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 10; anchors.rightMargin: 10
-            spacing: 8
-            Icon { visible: inputBox.icon.length > 0; glyph: inputBox.icon; size: 14; color: Theme.txtDim }
-            TextInput {
-                id: inputField
-                Layout.fillWidth: true
-                font.pixelSize: 12
-                color: Theme.txt
-                selectionColor: Theme.alpha(Theme.accent, 0.35)
-                selectByMouse: true
-                clip: true
-                verticalAlignment: TextInput.AlignVCenter
-                Text {
-                    anchors.fill: parent
-                    verticalAlignment: Text.AlignVCenter
-                    text: inputBox.placeholder
-                    color: Theme.txtDim
-                    font.pixelSize: 12
-                    elide: Text.ElideRight
-                    visible: !inputField.text && !inputField.activeFocus
-                }
-            }
-            Label {
-                visible: inputField.text.length > 0
-                text: "✕"; color: Theme.txtDim; font.pixelSize: 10
-                MouseArea { anchors.fill: parent; anchors.margins: -4; cursorShape: Qt.PointingHandCursor; onClicked: inputField.text = "" }
-            }
-        }
+    component FilterChip: Chip {
+        property string key: ""
+        selected: editorBackend.statusFilter === key
+        onClicked: { page.commitPending(); editorBackend.setStatusFilter(key) }
     }
 
     PageHeader {
         id: editorHeader
         anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
-        maxContentWidth: 100000 // çalışma sayfası: tam genişlik
+        maxContentWidth: 100000 // a list to work in: the whole width
         glyph: Icons.squarePen
-        title: page.t("editor_title", "Translation Editor")
-        subtitle: editorBackend.gameName ? editorBackend.gameName : page.t("editor_subtitle", "Edit the translations in the game's tl folder line by line")
+        title: page.t("editor_title", "Texts")
+        subtitle: editorBackend.gameName ? editorBackend.gameName : page.t("editor_subtitle", "Read and correct the translation of a game line by line")
         actions: [
-            ThemedCombo {
+            RlCombo {
                 id: langCombo
                 objectName: "editorLanguageCombo"
                 Layout.preferredWidth: 170
                 model: editorBackend.languages
+                label: function(folder) { return appBackend.languageLabel(folder) }
                 enabled: !editorBackend.busy && count > 0
                 currentIndex: Math.max(0, editorBackend.languages.indexOf(editorBackend.language))
                 onActivated: page.openLanguage(currentText)
             },
-            ActionButton {
-                emphasized: false
+            QuietButton {
                 glyph: Icons.refreshCw
                 text: page.t("editor_reload", "Reload")
                 enabled: !editorBackend.busy
                 onClicked: { page.commitPending(); page.start(); if (editorBackend.loaded) editorBackend.reload() }
             },
-            ActionButton {
-                tint: Theme.success
-                glyph: Icons.save
+            PrimaryButton {
                 text: page.t("editor_save", "Save") + (editorBackend.stats.modified ? " (" + editorBackend.stats.modified + ")" : "")
                 enabled: editorBackend.loaded && !editorBackend.busy && !editorBackend.locked
                 onClicked: { page.commitPending(); editorBackend.save() }
@@ -319,24 +214,16 @@ Item {
                 color: Theme.warn; font.pixelSize: 12
             }
         }
-        // Empty state, styled like the glossary's
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.topMargin: 6
-            Layout.preferredHeight: 180
+        ColumnLayout {
+            Layout.fillWidth: true; Layout.topMargin: 70
             visible: !editorBackend.busy && editorBackend.languages.length === 0
-            radius: 14; color: Theme.card; border.color: Theme.cardBorder; border.width: 1
-            ColumnLayout {
-                anchors.centerIn: parent
-                width: parent.width - 48
-                spacing: 10
-                Icon { glyph: Icons.squarePen; size: 36; color: Theme.txtDim; Layout.alignment: Qt.AlignHCenter }
-                Label {
-                    Layout.fillWidth: true
-                    horizontalAlignment: Text.AlignHCenter
-                    text: page.t("editor_no_languages", "No tl folder found for the selected game. Select a game and run a translation first.")
-                    color: Theme.txt2; font.pixelSize: 13; font.bold: true; wrapMode: Text.WordWrap
-                }
+            spacing: 12
+            Icon { glyph: Icons.squarePen; size: 36; color: Theme.txtDim; Layout.alignment: Qt.AlignHCenter }
+            Label {
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                text: page.t("editor_no_languages", "This game has no translation yet. Select a game and run a translation first.")
+                color: Theme.txt2; font.pixelSize: 14; wrapMode: Text.WordWrap
             }
         }
         BusyIndicator {
@@ -352,60 +239,29 @@ Item {
         }
 
         // ── Stats and filters ────────────────────────────────────────
-        RowLayout {
+        Flow {
             Layout.fillWidth: true
             visible: editorBackend.loaded
             spacing: 8
-            Chip {
-                tint: Theme.txt2
-                label: page.t("editor_status_all", "All") + "  " + (editorBackend.stats.total || 0)
-                active: editorBackend.statusFilter === "all"
-                onClicked: { page.commitPending(); editorBackend.setStatusFilter("all") }
+            FilterChip { key: "all"; text: page.t("editor_status_all", "All"); count: editorBackend.stats.total || 0 }
+            FilterChip { key: "untranslated"; dot: Theme.txtDim; text: page.t("editor_status_untranslated", "Untranslated"); count: (editorBackend.stats.empty || 0) + (editorBackend.stats.source_copy || 0) }
+            FilterChip { key: "translated"; dot: Theme.success; text: page.t("editor_status_translated", "Translated"); count: Math.max(0, (editorBackend.stats.total || 0) - (editorBackend.stats.empty || 0) - (editorBackend.stats.source_copy || 0)) }
+            FilterChip { key: "modified"; dot: Theme.accent; text: page.t("editor_status_modified", "Unsaved"); count: editorBackend.stats.modified || 0 }
+            FilterChip { key: "warnings"; dot: Theme.warn; text: page.t("editor_status_warnings", "Warnings"); count: editorBackend.stats.warnings || 0 }
+            FilterChip {
+                key: "rejected"; dot: Theme.error; text: page.t("editor_status_rejected", "Rejected"); count: editorBackend.stats.rejected || 0
+                visible: count > 0
             }
-            Chip {
-                tint: Theme.txtDim
-                label: page.t("editor_status_untranslated", "Untranslated") + "  " + ((editorBackend.stats.empty || 0) + (editorBackend.stats.source_copy || 0))
-                active: editorBackend.statusFilter === "untranslated"
-                onClicked: { page.commitPending(); editorBackend.setStatusFilter("untranslated") }
-            }
-            Chip {
-                tint: Theme.success
-                label: page.t("editor_status_translated", "Translated") + "  " + Math.max(0, (editorBackend.stats.total || 0) - (editorBackend.stats.empty || 0) - (editorBackend.stats.source_copy || 0))
-                active: editorBackend.statusFilter === "translated"
-                onClicked: { page.commitPending(); editorBackend.setStatusFilter("translated") }
-            }
-            Chip {
-                tint: Theme.accent
-                label: page.t("editor_status_modified", "Unsaved") + "  " + (editorBackend.stats.modified || 0)
-                active: editorBackend.statusFilter === "modified"
-                onClicked: { page.commitPending(); editorBackend.setStatusFilter("modified") }
-            }
-            Chip {
-                tint: Theme.warn
-                label: page.t("editor_status_warnings", "Warnings") + "  " + (editorBackend.stats.warnings || 0)
-                active: editorBackend.statusFilter === "warnings"
-                onClicked: { page.commitPending(); editorBackend.setStatusFilter("warnings") }
-            }
-            Chip {
-                visible: (editorBackend.stats.rejected || 0) > 0
-                tint: Theme.error
-                label: page.t("editor_status_rejected", "Rejected") + "  " + (editorBackend.stats.rejected || 0)
-                active: editorBackend.statusFilter === "rejected"
-                onClicked: { page.commitPending(); editorBackend.setStatusFilter("rejected") }
-            }
-            Item { Layout.fillWidth: true }
         }
 
         RowLayout {
             Layout.fillWidth: true
             visible: editorBackend.loaded
             spacing: 8
-            ThemedInput {
+            RlSearch {
                 id: searchField
                 Layout.fillWidth: true
-                Layout.preferredHeight: 36
-                icon: Icons.search
-                placeholder: page.t("editor_search_placeholder", "Search original, translation or speaker")
+                hint: page.t("editor_search_placeholder", "Search original, translation or speaker")
                 onTextChanged: searchTimer.restart()
                 Timer {
                     id: searchTimer
@@ -413,9 +269,9 @@ Item {
                     onTriggered: { page.commitPending(); editorBackend.setSearch(searchField.text) }
                 }
             }
-            ThemedCombo {
+            RlCombo {
                 id: fileCombo
-                Layout.preferredWidth: 200
+                Layout.preferredWidth: page.wide ? 220 : 160
                 model: [page.t("editor_all_files", "All files")].concat(editorBackend.files)
                 currentIndex: editorBackend.fileFilter === "all" ? 0 : Math.max(0, editorBackend.files.indexOf(editorBackend.fileFilter) + 1)
                 onActivated: function(index) {
@@ -423,393 +279,366 @@ Item {
                     editorBackend.setFileFilter(index === 0 ? "all" : editorBackend.files[index - 1])
                 }
             }
-            ThemedCombo {
+            RlCombo {
                 id: kindCombo
-                Layout.preferredWidth: 150
+                Layout.preferredWidth: page.wide ? 180 : 130
                 readonly property var keys: ["all", "dialogue", "string"]
                 model: [page.t("editor_kind_all", "All types"), page.t("editor_kind_dialogue", "Dialogue"), page.t("editor_kind_string", "Interface text")]
                 currentIndex: Math.max(0, keys.indexOf(editorBackend.kindFilter))
                 onActivated: function(index) { page.commitPending(); editorBackend.setKindFilter(keys[index]) }
             }
-            ActionButton {
-                emphasized: false
-                Layout.preferredHeight: 36
+            QuietButton {
                 glyph: Icons.replace
                 text: page.t("editor_replace", "Replace")
                 enabled: !editorBackend.locked && !editorBackend.batchRunning
-                onClicked: { page.commitPending(); replacePopup.open() }
+                onClicked: { page.commitPending(); replaceDialog.open() }
             }
         }
 
-        // ── Line list ────────────────────────────────────────────────
-        Rectangle {
+        GridLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.minimumHeight: 160
             visible: editorBackend.loaded
-            radius: 10
-            color: Theme.card
-            border.color: Theme.cardBorder
-
-            ListView {
-                id: rowList
-                anchors.fill: parent
-                anchors.margins: 4
-                clip: true
-                model: editorBackend.rows
-                ScrollBar.vertical: RlScrollBar {}
-                delegate: Rectangle {
-                    width: rowList.width - 12  // room for the scroll bar
-                    height: 50
-                    radius: 6
-                    readonly property bool current: editorBackend.selected.id === modelData.id
-                    color: current ? Theme.cardHover : (rowMouse.containsMouse ? Theme.cardHover : "transparent")
-                    MouseArea {
-                        id: rowMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: function(mouse) {
-                            if (mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) {
-                                page.pickRow(modelData.id, mouse.modifiers)
-                                return
-                            }
-                            var target = index
-                            page.commitPending()
-                            editorBackend.select(modelData.id)
-                            rowList.positionViewAtIndex(target, ListView.Contain)
-                        }
-                    }
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 10; anchors.rightMargin: 10
-                        spacing: 10
-                        PickBox {
-                            checked: editorBackend.pickedOnPage.indexOf(modelData.id) >= 0
-                            MouseArea {
-                                anchors.fill: parent; anchors.margins: -8
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: function(mouse) { page.pickRow(modelData.id, mouse.modifiers) }
-                            }
-                        }
-                        Rectangle { width: 8; height: 8; radius: 4; color: page.statusColor(modelData) }
-                        Label {
-                            Layout.preferredWidth: 90
-                            text: modelData.speaker || (modelData.kind === "string" ? "UI" : "—")
-                            color: Theme.txt2; font.pixelSize: 12; font.bold: true; elide: Text.ElideRight
-                        }
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 2
-                            Label {
-                                Layout.fillWidth: true
-                                text: modelData.original
-                                color: Theme.txt2; font.pixelSize: 12; elide: Text.ElideRight; textFormat: Text.PlainText
-                            }
-                            Label {
-                                Layout.fillWidth: true
-                                text: modelData.translated || "—"
-                                color: modelData.status === "translated" ? Theme.txt : Theme.txtDim
-                                font.pixelSize: 13; elide: Text.ElideRight; textFormat: Text.PlainText
-                            }
-                        }
-                        Label {
-                            text: modelData.file + ":" + modelData.line
-                            color: Theme.txtDim; font.pixelSize: 11
-                        }
-                    }
-                }
-                Label {
-                    anchors.centerIn: parent
-                    visible: rowList.count === 0
-                    text: page.t("editor_empty", "No lines match the filters.")
-                    color: Theme.txtDim
-                }
-            }
-        }
-
-        // ── Paging ───────────────────────────────────────────────────
-        RowLayout {
-            Layout.fillWidth: true
-            visible: editorBackend.loaded
-            spacing: 8
-            PickBox {
-                checked: rowList.count > 0 && editorBackend.pickedOnPage.length === rowList.count
-                Layout.leftMargin: 14
-                Layout.rightMargin: 4
-                MouseArea {
-                    id: pageCheckMouse
-                    anchors.fill: parent; anchors.margins: -8
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: editorBackend.togglePickPage()
-                }
-                ToolTip.visible: pageCheckMouse.containsMouse
-                ToolTip.text: page.t("editor_pick_page", "Check every line on this page")
-            }
-            ActionButton {
-                emphasized: false
-                text: page.t("editor_pick_all", "Select all") + " (" + editorBackend.totalCount + ")"
-                enabled: editorBackend.totalCount > 0
-                onClicked: editorBackend.pickAll()
-            }
-            ActionButton {
-                emphasized: false
-                visible: editorBackend.pickedCount > 0 && !editorBackend.batchRunning
-                text: page.t("editor_pick_clear", "Clear")
-                onClicked: editorBackend.clearPicks()
-            }
-            ActionButton {
-                objectName: "editorTranslatePicked"
-                tint: Theme.purple
-                glyph: Icons.sparkles
-                visible: !editorBackend.batchRunning
-                text: page.t("editor_translate_picked", "Translate selected") + " (" + editorBackend.pickedCount + ")"
-                enabled: editorBackend.pickedCount > 0 && !editorBackend.locked && !editorBackend.busy
-                onClicked: { page.commitPending(); editorBackend.translatePicked() }
-            }
-            BusyIndicator {
-                visible: editorBackend.batchRunning; running: visible
-                Layout.preferredWidth: 28; Layout.preferredHeight: 28
-            }
-            Label {
-                visible: editorBackend.batchRunning
-                text: editorBackend.batchDone + " / " + editorBackend.batchTotal
-                color: Theme.txt2; font.pixelSize: 12
-            }
-            ActionButton {
-                emphasized: false
-                visible: editorBackend.batchRunning
-                text: page.t("editor_batch_stop", "Stop")
-                onClicked: editorBackend.stopBatch()
-            }
-            Item { Layout.fillWidth: true }
-            ActionButton {
-                emphasized: false
-                text: "◀"; implicitWidth: 40
-                enabled: editorBackend.page > 1
-                onClicked: { page.commitPending(); editorBackend.setPage(editorBackend.page - 1) }
-            }
-            Label {
-                text: editorBackend.page + " / " + editorBackend.pageCount
-                color: Theme.txt2; font.pixelSize: 12
-            }
-            ActionButton {
-                emphasized: false
-                text: "▶"; implicitWidth: 40
-                enabled: editorBackend.page < editorBackend.pageCount
-                onClicked: { page.commitPending(); editorBackend.setPage(editorBackend.page + 1) }
-            }
-        }
-
-        // ── Detail ───────────────────────────────────────────────────
-        Rectangle {
-            Layout.fillWidth: true
-            // 290 when there is room; on short windows it gives way down to 200
-            // instead of pushing its buttons out of the page.
-            Layout.fillHeight: true
-            Layout.preferredHeight: 290
-            Layout.maximumHeight: 290
-            Layout.minimumHeight: 200
-            visible: editorBackend.loaded && editorBackend.selected.id !== undefined
-            radius: 10
-            color: Theme.card
-            border.color: page.liveProblem ? Theme.warn : Theme.cardBorder
+            columns: page.wide ? 2 : 1
+            columnSpacing: 16; rowSpacing: 10
 
             ColumnLayout {
-                anchors.fill: parent
-                anchors.margins: 12
-                spacing: 8
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: page.wide ? 1.4 : -1
+                spacing: 10
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 10
-                    Label {
-                        text: editorBackend.selected.speaker || (editorBackend.selected.kind === "string" ? page.t("editor_kind_string", "Interface text") : page.t("editor_narrator", "Narrator"))
-                        color: Theme.accent; font.bold: true; font.pixelSize: 13
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        text: (editorBackend.selected.file || "") + ":" + (editorBackend.selected.line || "")
-                              + (editorBackend.selected.sourceRef ? "   ←  " + editorBackend.selected.sourceRef : "")
-                        color: Theme.txtDim; font.pixelSize: 11; elide: Text.ElideRight
-                    }
-                }
-                Label {
-                    Layout.fillWidth: true
-                    visible: !!page.liveProblem
-                    text: "⚠ " + page.liveProblem + " " + page.t("editor_problem_hint", "The next translation run would replace this line.")
-                    color: Theme.warn; font.pixelSize: 12; wrapMode: Text.WordWrap
-                }
-                Label {
-                    Layout.fillWidth: true
-                    visible: !!editorBackend.selected.rejectedText
-                    text: "⚠ " + page.t("editor_rejected_note", "The last run rejected the engine's translation of this line and kept the original:") + " " + editorBackend.selected.rejectedText
-                    color: Theme.warn; font.pixelSize: 12; wrapMode: Text.WordWrap
-                }
-                Label {
-                    Layout.fillWidth: true
-                    visible: !!editorBackend.selected.id && !editorBackend.selected.rejectedText
-                             && ["empty", "source_copy"].indexOf(editorBackend.selected.status) >= 0
-                    text: editorBackend.selected.status === "empty"
-                          ? page.t("editor_missing_empty", "This line has no saved translation.")
-                          : page.t("editor_missing_source", "The saved text matches the original.")
-                    color: Theme.warn; font.pixelSize: 12; wrapMode: Text.WordWrap
-                }
-                Label {
-                    Layout.fillWidth: true
-                    visible: !!editorBackend.selected.prevText
-                    text: "↑ " + (editorBackend.selected.prevSpeaker ? editorBackend.selected.prevSpeaker + ": " : "") + (editorBackend.selected.prevText || "")
-                    color: Theme.txtDim; font.pixelSize: 11; elide: Text.ElideRight; textFormat: Text.PlainText
-                }
-                RowLayout {
+                // ── Line list ────────────────────────────────────────────────
+                Rectangle {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    spacing: 10
-                    // A TextArea only scrolls inside a ScrollView/Flickable; without
-                    // one the lines below the box are unreachable.
-                    ScrollView {
-                        Layout.fillWidth: true; Layout.fillHeight: true
-                        Layout.preferredWidth: 1
+                    Layout.minimumHeight: page.low ? 108 : 160
+                    radius: 8
+                    color: Theme.card
+                    border.color: Theme.cardBorder
+
+                    ListView {
+                        id: rowList
+                        anchors.fill: parent
+                        anchors.margins: 4
                         clip: true
-                        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                        TextArea {
-                            readOnly: true
-                            selectByMouse: true
-                            wrapMode: TextEdit.Wrap
-                            textFormat: TextEdit.PlainText
-                            topInset: 0; bottomInset: 0; padding: 10; topPadding: 10
-                            text: editorBackend.selected.original || ""
-                            color: Theme.txt2
-                            background: Rectangle { radius: 8; color: Theme.input; border.color: Theme.cardBorder }
+                        model: editorBackend.rows
+                        ScrollBar.vertical: RlScrollBar {}
+                        delegate: Rectangle {
+                            transform: Translate { x: appBackend.rightToLeft ? 12 : 0 }  // the bar is on the left then
+                            width: rowList.width - 12  // room for the scroll bar
+                            height: 50
+                            radius: 6
+                            readonly property bool current: editorBackend.selected.id === modelData.id
+                            color: current ? Theme.selected : (rowMouse.containsMouse ? Theme.cardHover : "transparent")
+                            MouseArea {
+                                id: rowMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: function(mouse) {
+                                    if (mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) {
+                                        page.pickRow(modelData.id, mouse.modifiers)
+                                        return
+                                    }
+                                    var target = index
+                                    page.commitPending()
+                                    editorBackend.select(modelData.id)
+                                    rowList.positionViewAtIndex(target, ListView.Contain)
+                                }
+                            }
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 10; anchors.rightMargin: 10
+                                spacing: 10
+                                PickBox {
+                                    checked: editorBackend.pickedOnPage.indexOf(modelData.id) >= 0
+                                    MouseArea {
+                                        anchors.fill: parent; anchors.margins: -8
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: function(mouse) { page.pickRow(modelData.id, mouse.modifiers) }
+                                    }
+                                }
+                                Rectangle { width: 8; height: 8; radius: 4; color: page.statusColor(modelData) }
+                                Label {
+                                    Layout.preferredWidth: page.wide ? 90 : 76
+                                    text: modelData.speaker || (modelData.kind === "string" ? "UI" : "—")
+                                    color: Theme.txt2; font.pixelSize: 12; elide: Text.ElideRight
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: modelData.original; horizontalAlignment: Text.AlignLeft
+                                        color: Theme.txt2; font.pixelSize: 12; elide: Text.ElideRight; textFormat: Text.PlainText
+                                    }
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: modelData.translated || "—"
+                                        color: modelData.status === "translated" ? Theme.txt : Theme.txtDim
+                                        horizontalAlignment: Text.AlignLeft
+                                        font.pixelSize: 14; elide: Text.ElideRight; textFormat: Text.PlainText
+                                    }
+                                }
+                                Label {
+                                    text: modelData.file + ":" + modelData.line
+                                    color: Theme.txtDim; font.pixelSize: 12
+                                    visible: rowList.width > 460
+                                }
+                            }
+                        }
+                        Label {
+                            anchors.centerIn: parent
+                            visible: rowList.count === 0
+                            text: page.t("editor_empty", "No lines match the filters.")
+                            color: Theme.txtDim
                         }
                     }
-                    ScrollView {
-                        Layout.fillWidth: true; Layout.fillHeight: true
-                        Layout.preferredWidth: 1
-                        clip: true
-                        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                        TextArea {
-                            id: transArea
-                            objectName: "editorTranslationArea"
-                            readOnly: editorBackend.locked || editorBackend.batchRunning
-                            selectByMouse: true
-                            wrapMode: TextEdit.Wrap
-                            textFormat: TextEdit.PlainText
-                            topInset: 0; bottomInset: 0; padding: 10; topPadding: 10
-                            color: Theme.txt
-                            background: Rectangle { radius: 8; color: Theme.input; border.color: transArea.activeFocus ? Theme.txtDim : Theme.borderControl }
-                            onTextChanged: liveCheckTimer.restart()
-                            Keys.onPressed: function(event) {
-                                if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ControlModifier)) {
-                                    page.selectNext()
-                                    event.accepted = true
+                }
+
+                // ── Paging ───────────────────────────────────────────────────
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    PickBox {
+                        checked: rowList.count > 0 && editorBackend.pickedOnPage.length === rowList.count
+                        Layout.leftMargin: 14
+                        Layout.rightMargin: 4
+                        MouseArea {
+                            id: pageCheckMouse
+                            anchors.fill: parent; anchors.margins: -8
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: editorBackend.togglePickPage()
+                        }
+                        ToolTip.visible: pageCheckMouse.containsMouse
+                        ToolTip.text: page.t("editor_pick_page", "Check every line on this page")
+                    }
+                    QuietButton {
+                        text: page.t("editor_pick_all", "Select all") + " (" + editorBackend.totalCount + ")"
+                        enabled: editorBackend.totalCount > 0
+                        onClicked: editorBackend.pickAll()
+                    }
+                    QuietButton {
+                        visible: editorBackend.pickedCount > 0 && !editorBackend.batchRunning
+                        text: page.t("editor_pick_clear", "Clear")
+                        onClicked: editorBackend.clearPicks()
+                    }
+                    QuietButton {
+                        objectName: "editorTranslatePicked"
+                        glyph: Icons.sparkles
+                        visible: !editorBackend.batchRunning
+                        text: page.t("editor_translate_picked", "Translate selected") + " (" + editorBackend.pickedCount + ")"
+                        enabled: editorBackend.pickedCount > 0 && !editorBackend.locked && !editorBackend.busy
+                        onClicked: { page.commitPending(); editorBackend.translatePicked() }
+                    }
+                    BusyIndicator {
+                        visible: editorBackend.batchRunning; running: visible
+                        Layout.preferredWidth: 28; Layout.preferredHeight: 28
+                    }
+                    Label {
+                        visible: editorBackend.batchRunning
+                        text: editorBackend.batchDone + " / " + editorBackend.batchTotal
+                        color: Theme.txt2; font.pixelSize: 12
+                    }
+                    QuietButton {
+                        visible: editorBackend.batchRunning
+                        text: page.t("editor_batch_stop", "Stop")
+                        onClicked: editorBackend.stopBatch()
+                    }
+                    Item { Layout.fillWidth: true }
+                    PageButton {
+                        pointing: appBackend.rightToLeft ? "right" : "left"; Accessible.name: page.t("page_previous", "Previous page")
+                        enabled: editorBackend.page > 1
+                        onClicked: { page.commitPending(); editorBackend.setPage(editorBackend.page - 1) }
+                    }
+                    Label {
+                        text: editorBackend.page + " / " + editorBackend.pageCount
+                        color: Theme.txt2; font.pixelSize: 12
+                    }
+                    PageButton {
+                        pointing: appBackend.rightToLeft ? "left" : "right"; Accessible.name: page.t("page_next", "Next page")
+                        enabled: editorBackend.page < editorBackend.pageCount
+                        onClicked: { page.commitPending(); editorBackend.setPage(editorBackend.page + 1) }
+                    }
+                }
+            }
+
+            // ── Detail ───────────────────────────────────────────────────
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                // Beside the list it has the whole height; under it 270 when there is
+                // room, and on short windows it gives way down to 190 instead of
+                // pushing its buttons out of the page.
+                Layout.preferredWidth: page.wide ? 1 : -1
+                Layout.preferredHeight: page.wide ? -1 : 270
+                Layout.maximumHeight: page.wide ? Number.POSITIVE_INFINITY : 270
+                Layout.minimumHeight: 190
+                visible: editorBackend.selected.id !== undefined
+                radius: 8
+                color: Theme.card
+                border.color: page.liveProblem ? Theme.warn : Theme.cardBorder
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: page.wide ? 16 : 12
+                    spacing: 8
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+                        Label {
+                            text: editorBackend.selected.speaker || (editorBackend.selected.kind === "string" ? page.t("editor_kind_string", "Interface text") : editorBackend.selected.kind === "text" ? "" : page.t("editor_narrator", "Narrator"))
+                            color: Theme.txt; font.weight: Font.DemiBold; font.pixelSize: 14
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: (editorBackend.selected.file || "") + ":" + (editorBackend.selected.line || "")
+                                  + (editorBackend.selected.sourceRef ? "  (" + editorBackend.selected.sourceRef + ")" : "")
+                            color: Theme.txtDim; font.pixelSize: 12; elide: Text.ElideMiddle
+                        }
+                    }
+                    Advice {
+                        visible: !!page.liveProblem
+                        text: page.liveProblem + " " + page.t("editor_problem_hint", "The next translation run would replace this line.")
+                    }
+                    Advice {
+                        visible: !!editorBackend.selected.rejectedText
+                        text: page.t("editor_rejected_note", "The last run rejected the service's translation of this line and kept the original:") + " " + (editorBackend.selected.rejectedText || "")
+                    }
+                    Advice {
+                        visible: !!editorBackend.selected.id && !editorBackend.selected.rejectedText
+                                 && ["empty", "source_copy"].indexOf(editorBackend.selected.status) >= 0
+                        text: editorBackend.selected.status === "empty"
+                              ? page.t("editor_missing_empty", "This line has no saved translation.")
+                              : page.t("editor_missing_source", "The saved text matches the original.")
+                    }
+                    Neighbour { pointing: "up"; speaker: editorBackend.selected.prevSpeaker || ""; line: editorBackend.selected.prevText || "" }
+                    GridLayout {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        columns: page.wide ? 1 : 2
+                        columnSpacing: 10; rowSpacing: 10
+                        // A TextArea only scrolls inside a ScrollView/Flickable; without
+                        // one the lines below the box are unreachable.
+                        ScrollView {
+                            Layout.fillWidth: true; Layout.fillHeight: true
+                            Layout.preferredWidth: 1; Layout.preferredHeight: 1
+                            clip: true
+                            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                            TextArea {
+                                readOnly: true
+                                selectByMouse: true
+                                wrapMode: TextEdit.Wrap
+                                textFormat: TextEdit.PlainText
+                                topInset: 0; bottomInset: 0; padding: 10; topPadding: 10
+                                text: editorBackend.selected.original || ""
+                                color: Theme.txt2; font.pixelSize: 14
+                                background: Rectangle { radius: 8; color: Theme.inputDeep; border.color: Theme.cardBorder }
+                            }
+                        }
+                        ScrollView {
+                            Layout.fillWidth: true; Layout.fillHeight: true
+                            Layout.preferredWidth: 1; Layout.preferredHeight: 1
+                            clip: true
+                            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                            TextArea {
+                                id: transArea
+                                objectName: "editorTranslationArea"
+                                readOnly: editorBackend.locked || editorBackend.batchRunning
+                                selectByMouse: true
+                                wrapMode: TextEdit.Wrap
+                                textFormat: TextEdit.PlainText
+                                topInset: 0; bottomInset: 0; padding: 10; topPadding: 10
+                                color: Theme.txt; font.pixelSize: 14
+                                background: Rectangle { radius: 8; color: Theme.input; border.color: transArea.activeFocus ? Theme.accent : Theme.borderControl }
+                                onTextChanged: liveCheckTimer.restart()
+                                Keys.onPressed: function(event) {
+                                    if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ControlModifier)) {
+                                        page.selectNext()
+                                        event.accepted = true
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                Label {
-                    Layout.fillWidth: true
-                    visible: !!editorBackend.selected.nextText
-                    text: "↓ " + (editorBackend.selected.nextSpeaker ? editorBackend.selected.nextSpeaker + ": " : "") + (editorBackend.selected.nextText || "")
-                    color: Theme.txtDim; font.pixelSize: 11; elide: Text.ElideRight; textFormat: Text.PlainText
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 6
-                    Repeater {
-                        model: editorBackend.selected.tokens || []
-                        delegate: Chip {
-                            tint: Theme.purple
-                            label: modelData
-                            onClicked: if (!editorBackend.locked && !editorBackend.batchRunning) { transArea.insert(transArea.cursorPosition, modelData); transArea.forceActiveFocus() }
+                    Neighbour { pointing: "down"; speaker: editorBackend.selected.nextSpeaker || ""; line: editorBackend.selected.nextText || "" }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        // Codes of the original: a click puts one into the translation
+                        ListView {
+                            id: tokenList
+                            Layout.fillWidth: true; implicitHeight: 26
+                            visible: count > 0
+                            orientation: ListView.Horizontal; clip: true
+                            spacing: 6
+                            model: editorBackend.selected.tokens || []
+                            delegate: Chip {
+                                required property string modelData
+                                implicitHeight: 26
+                                text: modelData
+                                onClicked: if (!editorBackend.locked && !editorBackend.batchRunning) { transArea.insert(transArea.cursorPosition, modelData); transArea.forceActiveFocus() }
+                            }
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            visible: !tokenList.visible
+                            text: page.t("editor_next_hint", "Ctrl+Enter: next line")
+                            color: Theme.txtDim; font.pixelSize: 12; wrapMode: Text.WordWrap
+                        }
+                        QuietButton {
+                            glyph: Icons.undo2
+                            text: page.t("editor_revert", "Revert")
+                            enabled: !editorBackend.locked && !editorBackend.batchRunning && !!editorBackend.selected.modified
+                            onClicked: editorBackend.revertSelected()
+                        }
+                        QuietButton {
+                            glyph: Icons.sparkles
+                            text: page.t("editor_retry_selected", "Translate this line again")
+                            enabled: !editorBackend.locked && !editorBackend.busy
+                            onClicked: { page.commitPending(); editorBackend.suggest() }
                         }
                     }
-                    Item { Layout.fillWidth: true }
-                    ActionButton {
-                        emphasized: false
-                        glyph: Icons.undo2
-                        text: page.t("editor_revert", "Revert")
-                        enabled: !editorBackend.locked && !editorBackend.batchRunning && !!editorBackend.selected.modified
-                        onClicked: editorBackend.revertSelected()
-                    }
-                    ActionButton {
-                        tint: Theme.purple
-                        glyph: Icons.sparkles
-                        text: page.t("editor_retry_selected", "Retranslate line")
-                        enabled: !editorBackend.locked && !editorBackend.busy
-                        onClicked: { page.commitPending(); editorBackend.suggest() }
-                    }
-                    Label {
-                        text: page.t("editor_next_hint", "Ctrl+Enter: next line")
-                        color: Theme.txtDim; font.pixelSize: 11
-                    }
                 }
             }
         }
     }
 
-    // ── Replace popup ────────────────────────────────────────────────
-    Popup {
-        id: replacePopup
-        anchors.centerIn: parent
-        width: 420
-        modal: true
-        padding: 16
-        background: Rectangle { radius: 12; color: Theme.card; border.color: Theme.cardBorder }
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 10
-            Label { text: page.t("editor_replace", "Replace"); color: Theme.txt; font.bold: true; font.pixelSize: 16 }
-            Label {
-                Layout.fillWidth: true
-                text: page.t("editor_replace_hint", "Only translations shown by the current filters change. Tags and [variables] are never touched.")
-                color: Theme.txt2; font.pixelSize: 12; wrapMode: Text.WordWrap
-            }
-            ThemedInput { id: findField; Layout.fillWidth: true; placeholder: page.t("editor_find", "Find") }
-            ThemedInput { id: replaceField; Layout.fillWidth: true; placeholder: page.t("editor_replace_with", "Replace with") }
-            CheckBox { id: caseBox; text: page.t("editor_match_case", "Match case") }
-            RowLayout {
-                Layout.fillWidth: true
-                Item { Layout.fillWidth: true }
-                ActionButton { emphasized: false; text: page.t("editor_cancel", "Cancel"); onClicked: replacePopup.close() }
-                ActionButton {
-                    text: page.t("editor_replace_apply", "Replace all")
-                    enabled: findField.text.length > 0
-                    onClicked: {
-                        editorBackend.replaceAll(findField.text, replaceField.text, caseBox.checked)
-                        replacePopup.close()
-                    }
-                }
-            }
-        }
-    }
-
-    // ── Unsaved changes when switching language ──────────────────────
-    Dialog {
-        id: unsavedDialog
-        anchors.centerIn: parent
-        width: Math.min(420, page.width - 48)
-        modal: true
-        title: page.t("editor_unsaved_title", "Unsaved changes")
-        Label {
-            text: page.t("editor_unsaved_switch", "Your unsaved edits will be lost if you open another language.")
-            color: Theme.txt; wrapMode: Text.WordWrap
-        }
-        footer: DialogButtonBox {
-            Button {
-                text: page.t("editor_discard", "Discard")
-                DialogButtonBox.buttonRole: DialogButtonBox.DestructiveRole
-                onClicked: { unsavedDialog.close(); editorBackend.loadLanguage(page.pendingLanguage) }
-            }
-            Button {
-                text: page.t("editor_cancel", "Cancel")
-                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+    RlDialog {
+        id: replaceDialog
+        heading: page.t("editor_replace", "Replace")
+        note: page.t("editor_replace_hint", "Only translations shown by the current filters change. Tags and [variables] are never touched.")
+        RlField { id: findField; Layout.fillWidth: true; hint: page.t("editor_find", "Find") }
+        RlField { id: replaceField; Layout.fillWidth: true; hint: page.t("editor_replace_with", "Replace with") }
+        CheckBox { id: caseBox; text: page.t("editor_match_case", "Match case"); font.pixelSize: 14; Material.accent: Theme.accent }
+        buttons: [
+            PrimaryButton {
+                text: page.t("editor_replace_apply", "Replace all")
+                enabled: findField.text.length > 0
                 onClicked: {
-                    unsavedDialog.close()
-                    langCombo.currentIndex = Math.max(0, editorBackend.languages.indexOf(editorBackend.language))
+                    editorBackend.replaceAll(findField.text, replaceField.text, caseBox.checked)
+                    replaceDialog.close()
                 }
-            }
-        }
+            },
+            QuietButton { text: page.t("editor_cancel", "Cancel"); onClicked: replaceDialog.close() }
+        ]
+    }
+
+    // Unsaved changes when another language is picked
+    RlDialog {
+        id: unsavedDialog
+        heading: page.t("editor_unsaved_title", "Unsaved changes")
+        note: page.t("editor_unsaved_switch", "Your unsaved edits will be lost if you open another language.")
+        onRejected: langCombo.currentIndex = Math.max(0, editorBackend.languages.indexOf(editorBackend.language))
+        buttons: [
+            QuietButton {
+                danger: true
+                text: page.t("editor_discard", "Discard")
+                onClicked: { unsavedDialog.close(); editorBackend.loadLanguage(page.pendingLanguage) }
+            },
+            QuietButton { text: page.t("editor_cancel", "Cancel"); onClicked: unsavedDialog.reject() }
+        ]
     }
 }

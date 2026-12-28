@@ -4,8 +4,8 @@
 import json
 from pathlib import Path
 
-from src.core.pipeline.saving import generate_strings_json, manage_runtime_hook
-from src.core.tl_parser import TranslationEntry, TranslationFile
+from src.games.renpy.write.saving import generate_strings_json, manage_runtime_hook
+from src.games.renpy.extract.tl_parser import TranslationEntry, TranslationFile
 from src.utils.config import ConfigManager, TranslationSettings
 
 
@@ -83,7 +83,7 @@ def test_manage_runtime_hook_installs_in_hybrid_and_removes_in_native(tmp_path: 
 
 def test_runtime_hook_bullet_prefix_lookup():
     import textwrap
-    from src.core.runtime_hook_template import render_runtime_hook
+    from src.games.renpy.write.runtime_hook_template import render_runtime_hook
 
     rendered = render_runtime_hook("turkish")
     assert 'for _bp in ("- ", "• ", "* ", "> ", "– ", "— "):' in rendered
@@ -119,7 +119,7 @@ def test_runtime_hook_unwraps_nested_strings_json(tmp_path: Path):
     import json as _json
     import io as _io
     import textwrap
-    from src.core.runtime_hook_template import render_runtime_hook
+    from src.games.renpy.write.runtime_hook_template import render_runtime_hook
 
     rendered = render_runtime_hook("turkish")
     sj = tmp_path / "strings.json"

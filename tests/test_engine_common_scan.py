@@ -6,8 +6,8 @@ from pathlib import Path
 from PyQt6.QtGui import QGuiApplication
 
 from src.backend.app_backend import AppBackend
-from src.core.pipeline.orchestrator import TranslationPipeline
-from src.core.translators.manager import TranslationManager
+from renpy_helpers import RenPyRun
+from src.translation.manager import TranslationManager
 from src.utils.config import ConfigManager, TranslationSettings
 
 
@@ -50,15 +50,14 @@ def test_app_backend_scan_engine_common_property_round_trips(tmp_path: Path, mon
     monkeypatch.setattr(AppBackend, "_init_system_tray", lambda self: None)
     QGuiApplication.instance() or QGuiApplication([])
     backend = AppBackend()
-    backend.config.config_path = str(tmp_path / "config.json")
-    backend.scanEngineCommon = False
+    backend.config.config_file = tmp_path / "config.json"
+    options = backend.game
+    options.setOption("renpy", "scan_engine_common", False)
 
     signals = []
-    backend.scanEngineCommonChanged.connect(lambda: signals.append(backend.scanEngineCommon))
+    options.valuesChanged.connect(lambda: signals.append(options.values["renpy"]["scan_engine_common"]))
 
-    assert backend.scanEngineCommon is False
-    backend.scanEngineCommon = True
-    assert backend.scanEngineCommon is True
+    options.setOption("renpy", "scan_engine_common", True)
     assert backend.config.translation_settings.scan_engine_common is True
     assert signals == [True]
 
@@ -81,9 +80,9 @@ def test_renpy_common_reduced_by_default_and_strictly_filtered_when_enabled(tmp_
     cfg_off.translation_settings.enable_rpyc_reader = False
     cfg_off.translation_settings.enable_deep_scan = False
 
-    pipe_off = TranslationPipeline(cfg_off, TranslationManager(cfg_off))
+    pipe_off = RenPyRun(cfg_off, TranslationManager(cfg_off))
     pipe_off.configure(str(proj_off), "turkish", "en")
-    assert pipe_off._run_translate_command(str(proj_off)) is True
+    assert pipe_off.session._run_translate_command(str(proj_off)) is True
     tl_text_off = _read_tl_text(proj_off)
     assert "Hello player." in tl_text_off
     assert "Are you sure you want to delete this save?" in tl_text_off
@@ -98,9 +97,9 @@ def test_renpy_common_reduced_by_default_and_strictly_filtered_when_enabled(tmp_
     cfg_on.translation_settings.enable_rpyc_reader = False
     cfg_on.translation_settings.enable_deep_scan = False
 
-    pipe_on = TranslationPipeline(cfg_on, TranslationManager(cfg_on))
+    pipe_on = RenPyRun(cfg_on, TranslationManager(cfg_on))
     pipe_on.configure(str(proj_on), "turkish", "en")
-    assert pipe_on._run_translate_command(str(proj_on)) is True
+    assert pipe_on.session._run_translate_command(str(proj_on)) is True
     tl_text_on = _read_tl_text(proj_on)
     assert "Hello player." in tl_text_on
     assert "Are you sure you want to quit?" in tl_text_on

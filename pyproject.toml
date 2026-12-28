@@ -18,5 +18,3 @@ select = ["E9", "F", "PLE", "B006", "B023", "B033"]
 [tool.ruff.lint.per-file-ignores]
 # Re-export modules: the "unused" imports are their public surface.
 "__init__.py" = ["F401"]
-"src/core/translator.py" = ["F401"]
-"src/core/translation_pipeline.py" = ["F401"]

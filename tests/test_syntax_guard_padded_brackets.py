@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Padded brackets the source already had ("[ count ]") must survive restore."""
-from src.core.pipeline.translating import classify_translation_corruption
-from src.core.syntax_guard import protect_renpy_syntax, restore_renpy_syntax
+from src.games.renpy.text_checks import classify_translation_corruption
+from src.games.renpy.syntax_guard import protect_renpy_syntax, restore_renpy_syntax
 
 
 def _round_trip(text: str, prefix: str = "") -> str:

@@ -3,11 +3,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.core.constants import (
+from src.translation.constants import (
     RATE_LIMIT_CIRCUIT_BREAKER_THRESHOLD,
     RATE_LIMIT_LONG_COOLDOWN,
 )
-from src.core.translator import GoogleTranslator
+from src.translation import GoogleTranslator
 
 
 def _make_translator() -> GoogleTranslator:
@@ -70,7 +70,7 @@ def test_apply_global_cooldown_increments_and_schedules():
 def test_circuit_breaker_warning_emitted_once_per_episode(caplog):
     translator = _make_translator()
 
-    with caplog.at_level(logging.WARNING, logger="src.core.translator"):
+    with caplog.at_level(logging.WARNING, logger="src.translation"):
         for _ in range(RATE_LIMIT_CIRCUIT_BREAKER_THRESHOLD + 2):
             translator._apply_global_cooldown()
 

@@ -23,7 +23,6 @@ class DeveloperBackend(QObject):
         super().__init__(parent)
         self.logger = logging.getLogger(__name__)
         self.app = app_backend
-        self._game_dir: str = ""
         self._language: str = ""
         self._languages: List[str] = []
         self._category: str = "all"
@@ -94,21 +93,18 @@ class DeveloperBackend(QObject):
 
     @pyqtSlot()
     def refresh(self) -> None:
-        """Reload diagnostics from tl/.diagnostics/<lang>/ for the current project."""
-        from src.core.pipeline.saving import get_diagnostics_dir, list_tl_languages
-
-        game_dir = self.app._tool_game_dir() or ""
-        self._game_dir = game_dir
-        self._languages = list_tl_languages(game_dir) if game_dir else []
+        """Reload the last run's reports for the selected game."""
+        source = self.app.game.editor_source()
+        self._languages = source.languages() if source else []
         self._language = self._resolve_language(self._languages)
 
-        if not game_dir or not self._language:
+        diag_dir = source.diagnostics_dir(self._language) if self._language else ""
+        if not diag_dir:
             self._clear_state()
             self.stateChanged.emit()
             return
 
-        lang_dir = os.path.join(game_dir, "tl", self._language)
-        diag_dir = get_diagnostics_dir(lang_dir, self._language)
+        game_dir, lang_dir = source.root, source.output_dir(self._language)
         diag_file = os.path.join(diag_dir, f"diagnostic_{self._language}.json")
         guard_file = os.path.join(diag_dir, "translation_blocked_or_fallback.json")
 
@@ -117,18 +113,16 @@ class DeveloperBackend(QObject):
         guard_data = read_json_safely(guard_file) if os.path.isfile(guard_file) else None
 
         self._build_items(diag_data, guard_data, game_dir, lang_dir)
-        self._append_runtime_items(Path(diag_dir) / "runtime_missed_strings.jsonl")
+        self._append_runtime_items(source)
         self._apply_filter()
         self.stateChanged.emit()
 
-    def _append_runtime_items(self, path: Path) -> None:
-        from src.core.runtime_coverage import load_runtime_miss_log
-
+    def _append_runtime_items(self, source: Any) -> None:
         seen: set[str] = set()
         try:
-            entries = load_runtime_miss_log(path)
+            entries = source.missed_texts(self._language)
         except (OSError, UnicodeError):
-            self.logger.warning("Could not read runtime misses from %s", path, exc_info=True)
+            self.logger.warning("Could not read runtime misses of %s", source.root, exc_info=True)
             return
         for entry in entries:
             text = str(entry.get("text") or entry.get("stripped") or "").strip()

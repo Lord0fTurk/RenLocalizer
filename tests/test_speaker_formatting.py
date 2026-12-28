@@ -1,4 +1,4 @@
-from src.core.output_formatter import format_renpy_speaker, RenPyOutputFormatter
+from src.games.renpy.extract.output_formatter import format_renpy_speaker, RenPyOutputFormatter
 
 
 def test_format_renpy_speaker_valid_identifiers():

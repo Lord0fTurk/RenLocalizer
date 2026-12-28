@@ -10,7 +10,7 @@ import os
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from src.core.syntax_guard import (
+from src.games.renpy.syntax_guard import (
     split_angle_pipe_groups,
     rejoin_angle_pipe_groups,
     split_delimited_text,

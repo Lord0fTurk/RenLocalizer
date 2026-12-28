@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from src.core.translator import GoogleTranslator
+from src.translation import GoogleTranslator
 
 
 def test_google_web_endpoints_force_disable_html_protection():

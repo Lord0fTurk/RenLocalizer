@@ -2,7 +2,7 @@
 """Dashboard project card: what inspect_project() reads from a game folder."""
 from pathlib import Path
 
-from src.core.project_info import find_launcher, inspect_project, renpy_version
+from src.games.renpy.project_info import find_launcher, inspect_project, renpy_version
 
 
 def _game(tmp_path: Path, name: str = "MyGame", *, scripts=("script.rpy", "script.rpyc"), rpa=(),

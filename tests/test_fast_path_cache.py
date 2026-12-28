@@ -9,15 +9,16 @@ from pathlib import Path
 from unittest.mock import MagicMock, AsyncMock, patch
 
 
-from src.core.translator import (
+from src.translation import (
     TranslationEngine,
     TranslationManager,
     TranslationRequest,
     TranslationResult,
 )
-from src.core.pipeline.orchestrator import TranslationPipeline
-from src.core.tl_parser import TranslationEntry
+from renpy_helpers import RenPyRun
+from src.games.renpy.extract.tl_parser import TranslationEntry
 from src.utils.config import ConfigManager, TranslationSettings
+from src.games.renpy.guard import RENPY_GUARD
 
 
 def test_observable_cache_dict_tracks_dirty_and_indices():
@@ -153,11 +154,8 @@ def test_fast_path_pipeline_resolves_all_cached(tmp_path: Path):
     )
     mgr._is_dirty = False
 
-    pipeline = TranslationPipeline(config=cfg, translation_manager=mgr)
-    pipeline.project_path = str(tmp_path)
-    pipeline.target_language = "turkish"
-    pipeline.source_language = "en"
-    pipeline.engine = TranslationEngine.GOOGLE
+    pipeline = RenPyRun(config=cfg, translation_manager=mgr)
+    pipeline.configure(str(tmp_path), "turkish", "en", TranslationEngine.GOOGLE)
 
     entries = [
         TranslationEntry("Hello", "", "script.rpy", 10, "dialogue", translation_id="script_10_Hello"),
@@ -165,7 +163,7 @@ def test_fast_path_pipeline_resolves_all_cached(tmp_path: Path):
     ]
 
     with patch.object(mgr, "translate_batch", new_callable=AsyncMock) as mock_batch:
-        translations = pipeline._translate_entries(entries)
+        translations = pipeline.translate_entries(entries)
         # Batch translation loop should NOT be invoked at all
         mock_batch.assert_not_called()
 
@@ -196,11 +194,8 @@ def test_fast_path_pipeline_partial_cache(tmp_path: Path):
     )
     mgr._is_dirty = False
 
-    pipeline = TranslationPipeline(config=cfg, translation_manager=mgr)
-    pipeline.project_path = str(tmp_path)
-    pipeline.target_language = "turkish"
-    pipeline.source_language = "en"
-    pipeline.engine = TranslationEngine.GOOGLE
+    pipeline = RenPyRun(config=cfg, translation_manager=mgr)
+    pipeline.configure(str(tmp_path), "turkish", "en", TranslationEngine.GOOGLE)
 
     entries = [
         TranslationEntry("Cached Line", "", "script.rpy", 10, "dialogue", translation_id="id_cached"),
@@ -221,28 +216,11 @@ def test_fast_path_pipeline_partial_cache(tmp_path: Path):
     mock_translator.translate_single = AsyncMock(return_value=mock_result)
     mgr.add_translator(TranslationEngine.GOOGLE, mock_translator)
 
-    translations = pipeline._translate_entries(entries)
+    translations = pipeline.translate_entries(entries)
 
     assert translations["id_cached"] == "Onbellek Satiri"
     assert translations["id_new"] == "Yeni Satir"
     assert mgr.cache_hits >= 1
-
-
-def test_deep_scan_completed_flag_skips_phase4():
-    """Verify _deep_scan_completed_in_generating prevents redundant Phase 4 scan."""
-    cfg = MagicMock(spec=ConfigManager)
-    mgr = MagicMock()
-    pipeline = TranslationPipeline(config=cfg, translation_manager=mgr)
-    pipeline.include_deep_scan = True
-    pipeline._deep_scan_completed_in_generating = True
-
-    with patch.object(pipeline, "_run_deep_scan") as mock_deep_scan:
-        # In Phase 4, the condition is:
-        # if getattr(self, 'include_deep_scan', False) and not getattr(self, '_deep_scan_completed_in_generating', False):
-        if getattr(pipeline, 'include_deep_scan', False) and not getattr(pipeline, '_deep_scan_completed_in_generating', False):
-            pipeline._run_deep_scan([], "game", "tl", "turkish")
-
-        mock_deep_scan.assert_not_called()
 
 
 def test_all_technical_entries_are_not_reported_as_a_failed_translation(tmp_path: Path):
@@ -257,22 +235,19 @@ def test_all_technical_entries_are_not_reported_as_a_failed_translation(tmp_path
     cfg.get_log_text.side_effect = lambda key, *args, **kwargs: f"[{key}]"
 
     mgr = TranslationManager(config_manager=cfg)
-    pipeline = TranslationPipeline(config=cfg, translation_manager=mgr)
-    pipeline.project_path = str(tmp_path)
-    pipeline.target_language = "turkish"
-    pipeline.source_language = "en"
-    pipeline.engine = TranslationEngine.GOOGLE
+    pipeline = RenPyRun(config=cfg, translation_manager=mgr)
+    pipeline.configure(str(tmp_path), "turkish", "en", TranslationEngine.GOOGLE)
 
     technical = [TranslationEntry("audio/bgm.ogg", "", "options.rpy", 13, "string", translation_id="t1")]
     with patch.object(mgr, "translate_batch", new_callable=AsyncMock) as mock_batch:
-        assert pipeline._translate_entries(technical) == {}
+        assert pipeline.translate_entries(technical) == {}
         mock_batch.assert_not_called()
-    assert pipeline._sent_for_translation == 0
+    assert pipeline.outcome.counts['sent'] == 0
 
     with patch.object(mgr, "translate_batch", new_callable=AsyncMock) as mock_batch:
         mock_batch.return_value = []
-        pipeline._translate_entries([TranslationEntry("Hello there", "", "s.rpy", 1, "dialogue", translation_id="d1")])
-    assert pipeline._sent_for_translation == 1
+        pipeline.translate_entries([TranslationEntry("Hello there", "", "s.rpy", 1, "dialogue", translation_id="d1")])
+    assert pipeline.outcome.counts['sent'] == 1
 
 
 def test_bypass_cache_reaches_the_engine_and_leaves_the_cache_alone(tmp_path):
@@ -298,7 +273,7 @@ def test_bypass_cache_reaches_the_engine_and_leaves_the_cache_alone(tmp_path):
 
     manager.translators[TranslationEngine.GOOGLE] = Engine()
     request = TranslationRequest(text="Options", source_lang="en", target_lang="tr",
-                                 engine=TranslationEngine.GOOGLE)
+                                 engine=TranslationEngine.GOOGLE, guard=RENPY_GUARD)
     cache_file = tmp_path / "translation_cache.json"
 
     with manager.bypass_cache():

@@ -39,7 +39,7 @@ def test_only_the_latest_inspection_is_shown_and_remembered(backend):
     backend._project_info_gen = 5
     backend._on_project_info_ready(4, {"ok": True, "path": "C:/Games/Old", "notices": []})
     assert backend.projectInfo == {} and backend.recentProjects == []
-    backend._on_project_info_ready(5, {"ok": True, "path": "C:/Games/New", "notices": []})
+    backend._on_project_info_ready(5, {"ok": True, "path": "C:/Games/New", "notices": [], "engine_label": "Ren'Py", "engine_version": ""})
     assert backend.projectInfo["path"] == "C:/Games/New"
     assert backend.recentProjects == ["C:/Games/New"]
     backend._project_info_gen = 6

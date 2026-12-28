@@ -7,6 +7,7 @@ app, so selecting Game.app used to end in "game/ folder not found".
 import os
 from types import SimpleNamespace
 
+from src.games.renpy.folders import game_folder
 from src.utils.path_manager import get_project_id, resolve_project_root, unwrap_mac_app
 
 
@@ -71,19 +72,18 @@ def test_gui_accepts_the_app(tmp_path):
 
     assert stub._project_path == str(autorun)
     assert not stub._tl_mode
-    assert AppBackend._tool_game_dir(stub) == str(autorun / "game")
+    assert game_folder(stub._project_path) == str(autorun / "game")
     assert any(str(autorun) in msg for _, msg in logs)
     assert not any(level == "warning" for level, _ in logs)
     assert refreshed  # the dashboard project card reads the new game
 
 
 def test_pipeline_and_cli_accept_the_app(tmp_path):
-    from src.cli_main import _resolve_game_dir
-    from src.core.pipeline.orchestrator import TranslationPipeline
+    from renpy_helpers import RenPyRun
 
     app, autorun = _mac_game(tmp_path)
-    stub = SimpleNamespace(log_message=SimpleNamespace(emit=lambda *a: None), config=None)
-    TranslationPipeline.configure(stub, game_exe_path=str(app), target_language="turkish")
-    assert stub.project_path == str(autorun)
+    run = RenPyRun(SimpleNamespace(), None)
+    run.configure(str(app), "turkish")
+    assert run.session.project_path == str(autorun)
 
-    assert _resolve_game_dir(str(app)) == str(autorun / "game")
+    assert game_folder(str(app)) == str(autorun / "game")

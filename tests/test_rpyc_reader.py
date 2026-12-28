@@ -24,7 +24,7 @@ from unittest.mock import MagicMock, patch, PropertyMock
 
 import pytest
 
-from src.core.rpyc_reader import (
+from src.games.renpy.extract.rpyc_reader import (
     ASTTextExtractor,
     ExtractedText,
     FakeASTBase,
@@ -591,13 +591,13 @@ class TestRenpyUnpicklerFindClass:
 
     def test_unknown_renpy_class_returns_fakegeneric(self):
         up = RenpyUnpickler(io.BytesIO())
-        from src.core.rpyc_reader import FakeGeneric
+        from src.games.renpy.extract.rpyc_reader import FakeGeneric
         cls = up.find_class("renpy.something", "UnknownNode")
         assert cls is FakeGeneric
 
     def test_store_class_returns_fakegeneric(self):
         up = RenpyUnpickler(io.BytesIO())
-        from src.core.rpyc_reader import FakeGeneric
+        from src.games.renpy.extract.rpyc_reader import FakeGeneric
         cls = up.find_class("store.user", "MyClass")
         assert cls is FakeGeneric
 
@@ -664,7 +664,7 @@ class TestRenpyUnpicklerFindClass:
 
     def test_maps_slvbar_as_slbar(self):
         up = RenpyUnpickler(io.BytesIO())
-        from src.core.rpyc_reader import FakeSLBar
+        from src.games.renpy.extract.rpyc_reader import FakeSLBar
         cls = up.find_class("renpy.sl2.slast", "SLVbar")
         assert cls is FakeSLBar
 
@@ -675,7 +675,7 @@ class TestRenpyUnpicklerFindClass:
 
     def test_maps_parameter_info(self):
         up = RenpyUnpickler(io.BytesIO())
-        from src.core.rpyc_reader import FakeParameterInfo
+        from src.games.renpy.extract.rpyc_reader import FakeParameterInfo
         cls = up.find_class("renpy.parameter", "ParameterInfo")
         assert cls is FakeParameterInfo
 
@@ -724,7 +724,7 @@ class TestReadRpycFile:
 
         saved = RenpyUnpickler.CLASS_MAP.copy()
         try:
-            RenpyUnpickler.CLASS_MAP[("src.core.rpyc_reader", "FakeSay")] = FakeSay
+            RenpyUnpickler.CLASS_MAP[("src.games.renpy.extract.rpyc_reader", "FakeSay")] = FakeSay
             result = read_rpyc_file(f)
             assert isinstance(result, list)
         finally:
@@ -748,7 +748,7 @@ class TestReadRpycFile:
 
         saved = RenpyUnpickler.CLASS_MAP.copy()
         try:
-            RenpyUnpickler.CLASS_MAP[("src.core.rpyc_reader", "FakeSay")] = FakeSay
+            RenpyUnpickler.CLASS_MAP[("src.games.renpy.extract.rpyc_reader", "FakeSay")] = FakeSay
             result = read_rpyc_file(f)
             assert isinstance(result, list)
         finally:
@@ -766,14 +766,14 @@ class TestReadRpycFile:
 
         saved = RenpyUnpickler.CLASS_MAP.copy()
         try:
-            RenpyUnpickler.CLASS_MAP[("src.core.rpyc_reader", "FakeSay")] = FakeSay
+            RenpyUnpickler.CLASS_MAP[("src.games.renpy.extract.rpyc_reader", "FakeSay")] = FakeSay
             result = read_rpyc_file(f)
             assert isinstance(result, list)
         finally:
             RenpyUnpickler.CLASS_MAP.clear()
             RenpyUnpickler.CLASS_MAP.update(saved)
 
-    @patch("src.core.rpyc_reader.logger")
+    @patch("src.games.renpy.extract.rpyc_reader.logger")
     def test_v2_non_standard_magic_logs_warning(self, mock_logger, tmp_path: Path):
         """Non-RPC2 magic that starts with RENPY RPC should log a warning."""
         say = FakeSay()
@@ -790,7 +790,7 @@ class TestReadRpycFile:
 
         saved = RenpyUnpickler.CLASS_MAP.copy()
         try:
-            RenpyUnpickler.CLASS_MAP[("src.core.rpyc_reader", "FakeSay")] = FakeSay
+            RenpyUnpickler.CLASS_MAP[("src.games.renpy.extract.rpyc_reader", "FakeSay")] = FakeSay
             read_rpyc_file(f)
             mock_logger.warning.assert_called()
         finally:
@@ -1323,7 +1323,7 @@ class TestContextRequiresWhitelist:
 
 
 class TestExtractFromFile:
-    @patch("src.core.rpyc_reader.read_rpyc_file")
+    @patch("src.games.renpy.extract.rpyc_reader.read_rpyc_file")
     def test_returns_extracted_texts(self, mock_read, tmp_path: Path):
         say = FakeSay()
         say.what = "Hello"
@@ -1335,7 +1335,7 @@ class TestExtractFromFile:
         assert len(result) == 1
         assert result[0].text == "Hello"
 
-    @patch("src.core.rpyc_reader.read_rpyc_file")
+    @patch("src.games.renpy.extract.rpyc_reader.read_rpyc_file")
     def test_rpyc_read_error_caught(self, mock_read, tmp_path: Path):
         mock_read.side_effect = RpycReadError("Boom")
         ext = ASTTextExtractor()
@@ -1349,7 +1349,7 @@ class TestExtractFromFile:
 
 
 class TestExtractTextsFromRpyc:
-    @patch("src.core.rpyc_reader.read_rpyc_file")
+    @patch("src.games.renpy.extract.rpyc_reader.read_rpyc_file")
     def test_returns_dict_list(self, mock_read, tmp_path: Path):
         say = FakeSay()
         say.what = "Greetings"
@@ -1362,7 +1362,7 @@ class TestExtractTextsFromRpyc:
         assert result[0]["is_rpyc"] is True
         assert result[0]["text_type"] == "dialogue"
 
-    @patch("src.core.rpyc_reader.read_rpyc_file")
+    @patch("src.games.renpy.extract.rpyc_reader.read_rpyc_file")
     def test_context_path_wrapped_in_list(self, mock_read, tmp_path: Path):
         say = FakeSay()
         say.what = "Text with context"
@@ -1378,7 +1378,7 @@ class TestExtractTextsFromRpyc:
             text_type="dialogue",
             context="label:start",
         )]
-        with patch("src.core.rpyc_reader.ASTTextExtractor", return_value=ext):
+        with patch("src.games.renpy.extract.rpyc_reader.ASTTextExtractor", return_value=ext):
             result = extract_texts_from_rpyc(tmp_path / "script.rpyc")
             assert result[0]["context"] == "label:start"
             assert result[0]["context_path"] == ["label:start"]
@@ -1428,7 +1428,7 @@ class TestExtractTextsFromRpycDirectory:
         for texts in result.values():
             assert texts == []
 
-    @patch("src.core.rpyc_reader.extract_texts_from_rpyc")
+    @patch("src.games.renpy.extract.rpyc_reader.extract_texts_from_rpyc")
     def test_rpyc_files_extracted(self, mock_extract, tmp_path: Path):
         d = tmp_path / "game"
         d.mkdir()
@@ -1440,7 +1440,7 @@ class TestExtractTextsFromRpycDirectory:
         texts_list = next(iter(result.values()))
         assert any("Game dialogue" == t["text"] for t in texts_list)
 
-    @patch("src.core.rpyc_reader.extract_texts_from_rpyc")
+    @patch("src.games.renpy.extract.rpyc_reader.extract_texts_from_rpyc")
     def test_rpymc_files_also_extracted(self, mock_extract, tmp_path: Path):
         d = tmp_path / "game"
         d.mkdir()

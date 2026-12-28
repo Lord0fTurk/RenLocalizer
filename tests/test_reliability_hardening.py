@@ -5,11 +5,26 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from src.core.parser import RenPyParser
-from src.core.tl_parser import TranslationEntry, TranslationFile
-from src.core.translation_pipeline import PipelineResult, PipelineStage, TranslationPipeline
-from src.core.translator import TranslationEngine, TranslationRequest, TranslationResult
+from src.games.renpy.extract.extraction import (
+    audit_compiled_only_scripts, audit_dynamic_ui_runtime, audit_image_only_ui,
+)
+from src.games.renpy.extract.validating import is_generated_export_file
+from src.games.renpy.text_checks import classify_translation_corruption
+from src.games.renpy.write.saving import (
+    synthesize_hotkey_visible_variants, synthesize_runtime_observed_variants,
+    synthesize_visible_fragment_variants, synthesize_visible_text_variants,
+)
+from src.pipeline.translating import (
+    emit_batch_size_cap_notice_if_needed, get_guard_reason_text, get_requested_translation_batch_size,
+    retry_unchanged_candidate, sanitize_translation_for_output,
+)
+from src.games.renpy.extract.parser import RenPyParser
+from src.games.renpy.extract.tl_parser import TranslationEntry, TranslationFile
+from renpy_helpers import RenPyRun
+from src.pipeline import PipelineResult, PipelineStage
+from src.translation import TranslationEngine, TranslationRequest, TranslationResult
 from src.utils.config import get_effective_batch_size, get_engine_batch_size_cap
+from src.games.renpy.guard import RENPY_GUARD
 
 
 class DummyTranslationManager:
@@ -57,8 +72,10 @@ def _make_config(**overrides) -> SimpleNamespace:
     )
 
 
-def _make_pipeline(translators=None, **config_overrides) -> TranslationPipeline:
-    return TranslationPipeline(_make_config(**config_overrides), DummyTranslationManager(translators))
+def _make_pipeline(translators=None, engine=TranslationEngine.GOOGLE, **config_overrides) -> RenPyRun:
+    run = RenPyRun(_make_config(**config_overrides), DummyTranslationManager(translators))
+    run.configure("game", "turkish", engine=engine)
+    return run
 
 
 def test_parser_extracts_core_ui_translatable_strings(tmp_path: Path) -> None:
@@ -109,7 +126,9 @@ label bridge_menu:
 def test_pipeline_corruption_guard_blocks_placeholder_remnants() -> None:
     pipeline = _make_pipeline()
 
-    sanitized, reason = pipeline._sanitize_translation_for_output(
+    sanitized, reason = sanitize_translation_for_output(
+        diagnostic_report=pipeline.ctx.diagnostics.report, log_emit=pipeline.ctx.log, config=pipeline.config,
+        record_guard_event_fn=pipeline.ctx.diagnostics.record, guard=RENPY_GUARD,
         original="Load",
         translated="RLRLPH8544C3 G0⟧",
         file_path="screens.rpy",
@@ -119,7 +138,7 @@ def test_pipeline_corruption_guard_blocks_placeholder_remnants() -> None:
 
     assert sanitized == "Load"
     assert reason == "placeholder_remnant"
-    assert pipeline.diagnostic_report.total_blocked_as_corrupted == 1
+    assert pipeline.ctx.diagnostics.report.total_blocked_as_corrupted == 1
 
 
 def test_engine_specific_batch_size_caps() -> None:
@@ -132,24 +151,21 @@ def test_engine_specific_batch_size_caps() -> None:
 
 def test_pipeline_effective_batch_size_caps_google_only() -> None:
     google_pipeline = _make_pipeline()
-    google_pipeline.engine = TranslationEngine.GOOGLE
     google_pipeline.config.translation_settings.max_batch_size = 5000
-    assert google_pipeline._get_requested_translation_batch_size() == 5000
-    assert google_pipeline._get_effective_translation_batch_size() == 1000
+    assert get_requested_translation_batch_size(TranslationEngine.GOOGLE, google_pipeline.config) == 5000
+    assert google_pipeline.batch_size() == 1000
 
-    libre_pipeline = _make_pipeline()
-    libre_pipeline.engine = TranslationEngine.LIBRETRANSLATE
+    libre_pipeline = _make_pipeline(engine=TranslationEngine.LIBRETRANSLATE)
     libre_pipeline.config.translation_settings.max_batch_size = 5000
-    assert libre_pipeline._get_effective_translation_batch_size() == 5000
+    assert libre_pipeline.batch_size() == 5000
 
 
 def test_pipeline_logs_batch_cap_notice_for_google() -> None:
     pipeline = _make_pipeline()
-    pipeline.engine = TranslationEngine.GOOGLE
     events: list[tuple[str, str]] = []
     pipeline.log_message.connect(lambda level, message: events.append((level, message)))
 
-    pipeline._emit_batch_size_cap_notice_if_needed(5000, 1000)
+    emit_batch_size_cap_notice_if_needed(5000, 1000, TranslationEngine.GOOGLE, pipeline.config, pipeline.ctx.log)
 
     assert events
     assert events[0][0] == "info"
@@ -162,10 +178,10 @@ def test_coverage_warning_summary_logs_without_popup() -> None:
     popups: list[tuple[str, str]] = []
     pipeline.log_message.connect(lambda level, message: logs.append((level, message)))
     pipeline.show_warning.connect(lambda title, message: popups.append((title, message)))
-    pipeline.diagnostic_report.add_coverage_warning("image_only_ui", 2)
-    pipeline._last_diagnostic_path = "diag.json"
+    pipeline.ctx.diagnostics.report.add_coverage_warning("image_only_ui", 2)
+    pipeline.session._last_diagnostic_path = "diag.json"
 
-    pipeline._emit_coverage_warning_summary()
+    pipeline.session._emit_coverage_warning_summary()
 
     assert popups == []
     assert any(level == "warning" for level, _ in logs)
@@ -204,8 +220,8 @@ def test_app_backend_completion_summary_includes_review_notes() -> None:
 def test_guard_reason_text_is_human_readable() -> None:
     pipeline = _make_pipeline()
 
-    assert pipeline._get_guard_reason_text("length_inflation") == "translated text expanded far beyond the source"
-    assert pipeline._get_guard_reason_text("placeholder_set_mismatch") == "placeholder structure changed"
+    assert get_guard_reason_text("length_inflation", pipeline.config) == "translated text expanded far beyond the source"
+    assert get_guard_reason_text("placeholder_set_mismatch", pipeline.config) == "placeholder structure changed"
 
 
 def test_guard_reason_text_uses_localized_locale_entry() -> None:
@@ -224,17 +240,13 @@ def test_guard_reason_text_uses_localized_locale_entry() -> None:
         get_log_text=lambda key, default=None, **kwargs: translations.get(key, default or key),
         get_ui_text=lambda key, default=None, **kwargs: default or key,
     )
-    pipeline = TranslationPipeline(config, DummyTranslationManager())
-
-    assert pipeline._get_guard_reason_text("length_inflation") == "ceviri metni kaynaga gore asiri uzadi"
+    assert get_guard_reason_text("length_inflation", config) == "ceviri metni kaynaga gore asiri uzadi"
 
 
 def test_hotkey_visible_variants_are_synthesized() -> None:
-    pipeline = _make_pipeline()
+    assert classify_translation_corruption("Stats/s", "İstatistikler [S]") is None
 
-    assert pipeline._classify_translation_corruption("Stats/s", "İstatistikler [S]") is None
-
-    additions = pipeline._synthesize_hotkey_visible_variants(
+    additions = synthesize_hotkey_visible_variants(
         {
             "Stats/s": "İstatistikler/s",
             "Exit/x": "Çıkış/x",
@@ -278,7 +290,7 @@ def test_generate_strings_json_skips_corrupt_entries_and_adds_hotkey_variants(tm
         ],
     )
 
-    pipeline._generate_strings_json(
+    pipeline.session._generate_strings_json(
         [tl_file],
         str(lang_dir),
         extra_translations={"id_deadbeefcafebabe": "Should Still Not Leak"},
@@ -319,7 +331,7 @@ def test_generate_strings_json_adds_plain_alias_for_angle_wrapped_strings(tmp_pa
         ],
     )
 
-    pipeline._generate_strings_json([tl_file], str(lang_dir))
+    pipeline.session._generate_strings_json([tl_file], str(lang_dir))
 
     mapping = json.loads((lang_dir / "strings.json").read_text(encoding="utf-8"))
     mapping = mapping["translations"] if isinstance(mapping, dict) and "translations" in mapping else mapping
@@ -328,9 +340,7 @@ def test_generate_strings_json_adds_plain_alias_for_angle_wrapped_strings(tmp_pa
 
 
 def test_visible_text_variants_are_synthesized() -> None:
-    pipeline = _make_pipeline()
-
-    additions = pipeline._synthesize_visible_text_variants(
+    additions = synthesize_visible_text_variants(
         {
             "I won't say goodbye...": "Vedalaşmayacağım...",
             "Wait - not yet": "Bekle - henüz değil",
@@ -361,7 +371,7 @@ def test_generate_strings_json_adds_visible_text_aliases(tmp_path: Path) -> None
         ],
     )
 
-    pipeline._generate_strings_json([tl_file], str(lang_dir))
+    pipeline.session._generate_strings_json([tl_file], str(lang_dir))
 
     mapping = json.loads((lang_dir / "strings.json").read_text(encoding="utf-8"))
     mapping = mapping["translations"] if isinstance(mapping, dict) and "translations" in mapping else mapping
@@ -371,9 +381,7 @@ def test_generate_strings_json_adds_visible_text_aliases(tmp_path: Path) -> None
 
 
 def test_visible_fragment_variants_are_synthesized() -> None:
-    pipeline = _make_pipeline()
-
-    additions = pipeline._synthesize_visible_fragment_variants(
+    additions = synthesize_visible_fragment_variants(
         {
             "The continuation of this story is being created right now. So I won't say goodbye. And if you want to know what happened next, you can find out elsewhere.": "Bu hikayenin devamı şu anda hazırlanıyor. Bu yüzden vedalaşmayacağım. Sonra ne olduğunu başka bir yerde öğrenebilirsiniz.",
         }
@@ -404,7 +412,7 @@ def test_generate_strings_json_adds_visible_fragment_aliases(tmp_path: Path) -> 
         ],
     )
 
-    pipeline._generate_strings_json([tl_file], str(lang_dir))
+    pipeline.session._generate_strings_json([tl_file], str(lang_dir))
 
     mapping = json.loads((lang_dir / "strings.json").read_text(encoding="utf-8"))
     mapping = mapping["translations"] if isinstance(mapping, dict) and "translations" in mapping else mapping
@@ -416,7 +424,6 @@ def test_generate_strings_json_adds_visible_fragment_aliases(tmp_path: Path) -> 
 
 
 def test_runtime_observed_variants_are_synthesized_from_miss_log(tmp_path: Path) -> None:
-    pipeline = _make_pipeline()
     lang_dir = tmp_path / "tl" / "turkish"
     diag_dir = lang_dir / "diagnostics"
     diag_dir.mkdir(parents=True)
@@ -438,7 +445,7 @@ def test_runtime_observed_variants_are_synthesized_from_miss_log(tmp_path: Path)
         encoding="utf-8",
     )
 
-    additions = pipeline._synthesize_runtime_observed_variants(
+    additions = synthesize_runtime_observed_variants(
         {
             "The continuation of this story is being created right now. So I won't say goodbye.": "Bu hikayenin devamı şu anda hazırlanıyor. Bu yüzden vedalaşmayacağım.",
         },
@@ -485,7 +492,7 @@ def test_generate_strings_json_adds_runtime_observed_aliases(tmp_path: Path) -> 
         ],
     )
 
-    pipeline._generate_strings_json([tl_file], str(lang_dir))
+    pipeline.session._generate_strings_json([tl_file], str(lang_dir))
 
     mapping = json.loads((lang_dir / "strings.json").read_text(encoding="utf-8"))
     mapping = mapping["translations"] if isinstance(mapping, dict) and "translations" in mapping else mapping
@@ -519,11 +526,9 @@ def test_runtime_observed_review_candidates_wait_for_aggressive_mode(tmp_path: P
         "The story continues here in a visible form.": "Hikaye burada gorunur bir bicimde devam ediyor.",
     }
 
-    balanced_pipeline = _make_pipeline(extraction_mode="balanced")
-    aggressive_pipeline = _make_pipeline(extraction_mode="aggressive")
 
-    balanced_additions = balanced_pipeline._synthesize_runtime_observed_variants(source_mapping, str(lang_dir))
-    aggressive_additions = aggressive_pipeline._synthesize_runtime_observed_variants(source_mapping, str(lang_dir))
+    balanced_additions = synthesize_runtime_observed_variants(source_mapping, str(lang_dir), is_aggressive=False)
+    aggressive_additions = synthesize_runtime_observed_variants(source_mapping, str(lang_dir), is_aggressive=True)
 
     observed_key = "And the story continues here in a visible form."
     assert observed_key not in balanced_additions
@@ -534,11 +539,9 @@ def test_aggressive_mode_relaxes_visible_fragment_thresholds() -> None:
     source = "The story continues here in a visible form. And more details arrive later."
     target = "Hikaye burada gorunur bir bicimde devam ediyor. Ve daha sonra daha fazla ayrinti geliyor."
 
-    balanced_pipeline = _make_pipeline(extraction_mode="balanced")
-    aggressive_pipeline = _make_pipeline(extraction_mode="aggressive")
 
-    balanced_additions = balanced_pipeline._synthesize_visible_fragment_variants({source: target})
-    aggressive_additions = aggressive_pipeline._synthesize_visible_fragment_variants({source: target})
+    balanced_additions = synthesize_visible_fragment_variants({source: target}, is_aggressive=False)
+    aggressive_additions = synthesize_visible_fragment_variants({source: target}, is_aggressive=True)
 
     key = "The story continues here in a visible form."
     assert key not in balanced_additions
@@ -546,10 +549,8 @@ def test_aggressive_mode_relaxes_visible_fragment_thresholds() -> None:
 
 
 def test_generated_export_file_is_detected() -> None:
-    pipeline = _make_pipeline()
-
-    assert pipeline._is_generated_export_file("game/tl/turkish/zz_rl_exported_turkish.rpy") is True
-    assert pipeline._is_generated_export_file("game/tl/turkish/screens.rpy") is False
+    assert is_generated_export_file("game/tl/turkish/zz_rl_exported_turkish.rpy") is True
+    assert is_generated_export_file("game/tl/turkish/screens.rpy") is False
 
 
 def test_image_only_ui_warning_detects_unlabeled_buttons(tmp_path: Path) -> None:
@@ -566,7 +567,7 @@ screen confirm_exit():
         encoding="utf-8",
     )
 
-    warning = pipeline._audit_image_only_ui(str(game_dir))
+    warning = audit_image_only_ui(str(game_dir), pipeline.config)
 
     assert warning is not None
     assert warning["code"] == "image_only_ui"
@@ -587,7 +588,7 @@ screen navigation():
         encoding="utf-8",
     )
 
-    warning = pipeline._audit_image_only_ui(str(game_dir))
+    warning = audit_image_only_ui(str(game_dir), pipeline.config)
 
     assert warning is None
 
@@ -598,7 +599,7 @@ def test_compiled_only_warning_detects_missing_source_scripts(tmp_path: Path) ->
     game_dir.mkdir()
     (game_dir / "chapter1.rpyc").write_bytes(b"RPYC")
 
-    warning = pipeline._audit_compiled_only_scripts(str(game_dir))
+    warning = audit_compiled_only_scripts(str(game_dir), pipeline.config)
 
     assert warning is not None
     assert warning["code"] == "compiled_only_scripts"
@@ -614,7 +615,7 @@ def test_dynamic_ui_warning_only_when_runtime_hook_disabled(tmp_path: Path) -> N
         encoding="utf-8",
     )
 
-    warning = pipeline._audit_dynamic_ui_runtime(str(game_dir))
+    warning = audit_dynamic_ui_runtime(str(game_dir), pipeline.config, pipeline.session._is_runtime_hook_enabled())
 
     assert warning is not None
     assert warning["code"] == "dynamic_ui_runtime"
@@ -623,16 +624,16 @@ def test_dynamic_ui_warning_only_when_runtime_hook_disabled(tmp_path: Path) -> N
 
 def test_runtime_hook_enablement_requires_master_and_auto_flags() -> None:
     pipeline = _make_pipeline(auto_generate_hook=True, enable_runtime_hook=True)
-    assert pipeline._is_runtime_hook_enabled() is True
+    assert pipeline.session._is_runtime_hook_enabled() is True
 
     pipeline = _make_pipeline(auto_generate_hook=False, enable_runtime_hook=True)
-    assert pipeline._is_runtime_hook_enabled() is False
+    assert pipeline.session._is_runtime_hook_enabled() is False
 
     pipeline = _make_pipeline(auto_generate_hook=True, enable_runtime_hook=False)
-    assert pipeline._is_runtime_hook_enabled() is False
+    assert pipeline.session._is_runtime_hook_enabled() is False
 
     pipeline = _make_pipeline(auto_generate_hook=False, enable_runtime_hook=False, force_runtime_translation=True)
-    assert pipeline._is_runtime_hook_enabled() is True
+    assert pipeline.session._is_runtime_hook_enabled() is True
 
 
 def test_dynamic_ui_warning_skipped_when_runtime_hook_enabled(tmp_path: Path) -> None:
@@ -644,20 +645,20 @@ def test_dynamic_ui_warning_skipped_when_runtime_hook_enabled(tmp_path: Path) ->
         encoding="utf-8",
     )
 
-    warning = pipeline._audit_dynamic_ui_runtime(str(game_dir))
+    warning = audit_dynamic_ui_runtime(str(game_dir), pipeline.config, pipeline.session._is_runtime_hook_enabled())
 
     assert warning is None
 
 
 def test_diagnostic_report_serializes_coverage_warnings() -> None:
     pipeline = _make_pipeline()
-    pipeline.diagnostic_report.add_coverage_warning(
+    pipeline.ctx.diagnostics.report.add_coverage_warning(
         "image_only_ui",
         2,
         samples=[{"file_path": "screens.rpy", "line_number": 12}],
     )
 
-    payload = pipeline.diagnostic_report.to_dict()
+    payload = pipeline.ctx.diagnostics.report.to_dict()
 
     assert payload["totals"]["coverage_warning_count"] == 1
     assert payload["coverage_warnings"][0]["code"] == "image_only_ui"
@@ -675,7 +676,7 @@ def test_core_ui_retry_recovers_unchanged_translation() -> None:
         source_lang="en",
         target_lang="tr",
         engine=TranslationEngine.GOOGLE,
-        metadata={"preprotected": True, "original_text": "Save", "placeholders": {}},
+        metadata={"preprotected": True, "original_text": "Save", "placeholders": {}}, guard=RENPY_GUARD,
     )
     entry = TranslationEntry(
         original_text="Save",
@@ -687,7 +688,7 @@ def test_core_ui_retry_recovers_unchanged_translation() -> None:
 
     loop = asyncio.new_event_loop()
     try:
-        recovered_text, recovered = pipeline._retry_unchanged_core_ui(loop, request, entry, "Save")
+        recovered_text, recovered = retry_unchanged_candidate(loop, request, entry.original_text, "Save", pipeline.translation_manager)
     finally:
         loop.close()
 
@@ -705,7 +706,7 @@ def test_core_ui_retry_uses_fallback_translator_when_primary_stays_unchanged() -
         source_lang="en",
         target_lang="tr",
         engine=TranslationEngine.DEEPL,
-        metadata={"preprotected": True, "original_text": "About", "placeholders": {}},
+        metadata={"preprotected": True, "original_text": "About", "placeholders": {}}, guard=RENPY_GUARD,
     )
     entry = TranslationEntry(
         original_text="About",
@@ -717,7 +718,7 @@ def test_core_ui_retry_uses_fallback_translator_when_primary_stays_unchanged() -
 
     loop = asyncio.new_event_loop()
     try:
-        recovered_text, recovered = pipeline._retry_unchanged_core_ui(loop, request, entry, "About")
+        recovered_text, recovered = retry_unchanged_candidate(loop, request, entry.original_text, "About", pipeline.translation_manager)
     finally:
         loop.close()
 
@@ -735,7 +736,7 @@ def test_core_ui_retry_is_not_used_for_non_core_labels() -> None:
         source_lang="en",
         target_lang="tr",
         engine=TranslationEngine.GOOGLE,
-        metadata={"preprotected": True, "original_text": "Bridge Favour", "placeholders": {}},
+        metadata={"preprotected": True, "original_text": "Bridge Favour", "placeholders": {}}, guard=RENPY_GUARD,
     )
     entry = TranslationEntry(
         original_text="Bridge Favour",
@@ -747,7 +748,7 @@ def test_core_ui_retry_is_not_used_for_non_core_labels() -> None:
 
     loop = asyncio.new_event_loop()
     try:
-        recovered_text, recovered = pipeline._retry_unchanged_core_ui(loop, request, entry, "Bridge Favour")
+        recovered_text, recovered = retry_unchanged_candidate(loop, request, entry.original_text, "Bridge Favour", pipeline.translation_manager)
     finally:
         loop.close()
 
@@ -786,7 +787,7 @@ def test_reopen_stale_tl_entries_requeues_corruption_and_core_ui_but_not_proper_
         ],
     )
 
-    counts = pipeline._reopen_stale_tl_entries([tl_file])
+    counts = pipeline.session._reopen_stale_tl_entries([tl_file])
 
     assert counts == {"reopened": 2, "corrupted": 1, "unchanged_core_ui": 1}
     assert tl_file.entries[0].translated_text == ""

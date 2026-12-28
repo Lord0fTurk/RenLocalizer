@@ -5,7 +5,7 @@ Unit tests for orjson-accelerated serialization, multicore parsing, and py3langi
 import tempfile
 from pathlib import Path
 from src.utils.encoding import save_json_safely, read_json_safely, dumps_json, loads_json
-from src.core.parser import RenPyParser
+from src.games.renpy.extract.parser import RenPyParser
 from src.utils.config import ConfigManager
 
 
@@ -160,7 +160,7 @@ def test_scans_do_not_depend_on_the_file_system_order(tmp_path, monkeypatch):
 
     Windows CI could never see this, so the listing is reversed here.
     """
-    from src.core.rpyc_reader import extract_texts_from_rpyc_directory
+    from src.games.renpy.extract.rpyc_reader import extract_texts_from_rpyc_directory
 
     sub = tmp_path / "chapters"
     sub.mkdir()
@@ -179,7 +179,7 @@ def test_scans_do_not_depend_on_the_file_system_order(tmp_path, monkeypatch):
                  parser.extract_from_directory(tmp_path)):
         assert [p.relative_to(tmp_path).as_posix() for p in scan] == expected
 
-    import src.core.rpyc_reader as reader
+    import src.games.renpy.extract.rpyc_reader as reader
     monkeypatch.setattr(reader, "extract_texts_from_rpyc", lambda path, *a, **kw: [])
     rpyc = extract_texts_from_rpyc_directory(tmp_path)
     assert [p.relative_to(tmp_path).as_posix() for p in rpyc] == [n + "c" for n in expected]

@@ -84,7 +84,7 @@ def shape_of(text: str) -> str:
 
 def collect_entries(game_dir: Path) -> List[Dict[str, Any]]:
     os.environ.setdefault('RENLOCALIZER_NO_KEYRING', '1')
-    from src.core.parser import RenPyParser
+    from src.games.renpy.extract.parser import RenPyParser
     from src.utils.config import ConfigManager
 
     config = ConfigManager()
@@ -97,7 +97,7 @@ def collect_entries(game_dir: Path) -> List[Dict[str, Any]]:
 def collect_tl_entries(tl_dir: Path, language: str) -> List[Dict[str, Any]]:
     """Entries the translate step sees: the generated `tl/<language>` files, parsed back."""
     os.environ.setdefault('RENLOCALIZER_NO_KEYRING', '1')
-    from src.core.tl_parser import TLParser
+    from src.games.renpy.extract.tl_parser import TLParser
 
     entries: List[Dict[str, Any]] = []
     for tl_file in TLParser().parse_directory(str(tl_dir), language):
@@ -108,8 +108,8 @@ def collect_tl_entries(tl_dir: Path, language: str) -> List[Dict[str, Any]]:
 
 def classify(entries: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Apply the translate-step filter to every entry and keep the reasons."""
-    from src.core.output_formatter import RenPyOutputFormatter
-    from src.core.pipeline.extraction import is_nontranslatable_identifier_entry
+    from src.games.renpy.extract.output_formatter import RenPyOutputFormatter
+    from src.games.renpy.extract.extraction import is_nontranslatable_identifier_entry
 
     formatter = RenPyOutputFormatter()
     kept: List[str] = []
@@ -154,8 +154,8 @@ def classify(entries: List[Dict[str, Any]]) -> Dict[str, Any]:
 def reject_reason(text: str) -> str:
     """Which filter rejects a reference text ("parse:..." / "fmt:..."), or "" when none does."""
     os.environ.setdefault('RENLOCALIZER_NO_KEYRING', '1')
-    from src.core.output_formatter import RenPyOutputFormatter
-    from src.core.parser import RenPyParser
+    from src.games.renpy.extract.output_formatter import RenPyOutputFormatter
+    from src.games.renpy.extract.parser import RenPyParser
     from src.utils.config import ConfigManager
 
     cache = reject_reason.__dict__

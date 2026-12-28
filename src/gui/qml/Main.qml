@@ -1,6 +1,6 @@
-// Main.qml — RenLocalizer v2.8.15 (Pro Fluent Micro-Interactions & Modern Motion UI)
-// Yeniden tasarlandı: Sol Kenar Çubuğu (Sidebar Navigation), Glass/Carbon Kartlar,
-// Mikro-animasyonlar (Micro-interactions), Akıcı Geçişler, Tam Sayfa Ayarlar ve Konsol Sekmeleri.
+// The window: the top bar, the pages, the dialogs and what the backend's signals do.
+// It opens small (most people translate one game) and keeps the size it was given;
+// pages use the room of a larger window.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
@@ -13,13 +13,14 @@ import "dialogs"
 
 ApplicationWindow {
     id: root
-    title: appBackend.uiTrigger, appBackend.getTextWithDefault("app_title", "RenLocalizer") + " (" + appBackend.version + ")"
+    title: appBackend.uiTrigger, (isTranslating && pageDashboard.runStep === 1 ? Math.round(pageDashboard.progressBar.value * 100) + "% - " : "")
+        + appBackend.getTextWithDefault("app_title", "RenLocalizer") + " (" + appBackend.version + ")"
 
-    // Responsive ve ferah başlangıç boyutları
-    width: Math.min(1320, Screen.desktopAvailableWidth * 0.86)
-    height: Math.min(860, Screen.desktopAvailableHeight * 0.86)
-    minimumWidth: 980
-    minimumHeight: 650
+    // The last size, or less on a screen that is smaller
+    width: Math.min(appBackend.windowWidth, Screen.desktopAvailableWidth || 860)
+    height: Math.min(appBackend.windowHeight, (Screen.desktopAvailableHeight || 720) - 40)
+    minimumWidth: Math.min(760, Screen.desktopAvailableWidth || 760)
+    minimumHeight: Math.min(600, (Screen.desktopAvailableHeight || 640) - 40)
     visible: false // show() Python tarafından çağrılır
 
     Material.theme: Theme.themeMode === "daylight" ? Material.Light : Material.Dark
@@ -27,6 +28,10 @@ ApplicationWindow {
     Material.primary: Theme.primary
 
     color: Theme.bg
+
+    // Persian: every row, anchor and control runs the other way round
+    LayoutMirroring.enabled: appBackend.rightToLeft
+    LayoutMirroring.childrenInherit: true
 
 
 
@@ -62,15 +67,19 @@ ApplicationWindow {
     }
 
     // ── Başlangıç ─────────────────────────────────────────────────────────
+    function syncLanguageFields() {
+        pageDashboard.targetLangCombo.sync()
+        pageDashboard.sourceLangCombo.sync()
+    }
+
     Component.onCompleted: {
+        if (appBackend.legacy.ask) importOldAppsDialog.open()
         var last = appBackend.getLastProjectPath()
         if (last && last.length > 0)
             pageDashboard.projectPathField.text = last
         appBackend.refreshProjectInfo()
 
-        if (pageDashboard.targetLangCombo && pageDashboard.targetLangCombo.syncTargetLanguage) pageDashboard.targetLangCombo.syncTargetLanguage()
-        if (pageDashboard.sourceLangCombo && pageDashboard.sourceLangCombo.syncSourceLanguage) pageDashboard.sourceLangCombo.syncSourceLanguage()
-        if (pageSettings.uiLanguageCombo && pageSettings.uiLanguageCombo.syncUILanguage) pageSettings.uiLanguageCombo.syncUILanguage()
+        syncLanguageFields()
 
         Theme.themeMode = appBackend.getCurrentThemeMode()
         Theme.accentPreset = appBackend.getCurrentAccentPreset()
@@ -92,21 +101,13 @@ ApplicationWindow {
 
         function onLogMessage(level, message) {
             appendLog(level, message)
-            if (message.indexOf("❌") >= 0 && (message.indexOf("select a game") >= 0 || message.indexOf("not found") >= 0 || message.indexOf("game folder") >= 0 || message.indexOf("oyun") >= 0))
-                pageDashboard.projectPathField.triggerShake()
-            // Show toast for toolbox operations and key events
-            if (message.indexOf("✅") === 0 && (message.indexOf("Font") >= 0 || message.indexOf("Lint") >= 0 || message.indexOf("terms") >= 0 || message.indexOf("imported") >= 0 || message.indexOf("exported") >= 0 || message.indexOf("filled") >= 0 || message.indexOf("translated") >= 0))
-                showToast(message.replace("✅ ", ""), "success")
-            else if (message.indexOf("⚠️") === 0 && (message.indexOf("failed") >= 0 || message.indexOf("not found") >= 0))
-                showToast(message.replace("⚠️ ", ""), "warning")
-            else if (message.indexOf("🔤") === 0 || message.indexOf("🩺") === 0 || message.indexOf("📚") === 0)
-                showToast(message, "info")
         }
 
         function onProgressChanged(current, total, text) {
-            // Only the translating stage reports lines. It owns the 40%..90% slice
-            // (parsing ends at 40, saving starts at 90), so the bar never runs back.
-            if (total > 0) pageDashboard.progressBar.value = 0.40 + 0.50 * Math.min(1, current / total)
+            // Only the translating stage reports lines, and the bar shows exactly their
+            // share: 20 of 275 lines is 7%. The stages before it end at 2% and saving
+            // starts at 99%, so the bar never runs back.
+            if (total > 0) pageDashboard.progressBar.value = Math.max(0.02, Math.min(0.99, current / total))
             pageDashboard.progressLabel.done = current
             pageDashboard.progressLabel.total = total
             pageDashboard.progressLabel.timeLeft = timeLeftText(current, total)
@@ -116,9 +117,9 @@ ApplicationWindow {
             currentStage = stage
             stageCustomName = cleanStageText(displayName)
             var stageProgress = {
-                "idle": 0, "validating": 5, "unren": 15,
-                "generating": 30, "parsing": 40,
-                "saving": 90, "completed": 100, "error": 0
+                "idle": 0, "validating": 0, "unren": 1,
+                "generating": 1, "parsing": 2,
+                "saving": 99, "completed": 100, "error": 0
             }
             if (stage !== "translating" && stageProgress[stage] !== undefined)
                 pageDashboard.progressBar.value = stageProgress[stage] / 100
@@ -140,10 +141,16 @@ ApplicationWindow {
 
         function onTranslationFinished(success, message) {
             isTranslating = false
-            if (success) {
+            var outcome = appBackend.completionStats.outcome
+            // The result page says it already; the note would lie over its first buttons
+            var told = navIndex === 0 && pageDashboard.view === "done"
+            if (outcome === "stopped" || (success && outcome === "partial")) {
+                currentStage = outcome
+                if (!told) showToast(getStageDisplayText(outcome), outcome === "stopped" ? "info" : "warning")
+            } else if (success) {
                 currentStage = "completed"
                 pageDashboard.progressBar.value = 1.0
-                showToast(appBackend.getTextWithDefault("translation_completed", "Çeviri tamamlandı!"), "success")
+                if (!told) showToast(appBackend.getTextWithDefault("translation_completed", "Çeviri tamamlandı!"), "success")
             } else {
                 currentStage = "error"
                 if (!warningDialog.visible) // a failed run already explains itself in the box
@@ -156,8 +163,9 @@ ApplicationWindow {
             translatedLines = translated
             successRate = total > 0 ? (translated / total) * 100 : 0
             statsVisible = true
+            if (total === 0) return // a run that failed early has nothing to count
             appendLog("success",
-                "📊 " + appBackend.getTextWithDefault("original_text", "Toplam") + ": " + total +
+                appBackend.getTextWithDefault("original_text", "Toplam") + ": " + total +
                 " | " + appBackend.getTextWithDefault("completed", "Çevrildi") + ": " + translated +
                 " | " + appBackend.getTextWithDefault("untranslated", "Remaining") + ": " + untranslated +
                 " | " + appBackend.getTextWithDefault("ratio", "Ratio") + ": " + successRate.toFixed(1) + "%"
@@ -166,10 +174,8 @@ ApplicationWindow {
 
         function onCompletionSummary(title, message, outPath, diagPath, reviewCount) {
             outputPath = outPath
-            completionDialog.summaryText = message
-            completionDialog.outputPath = outPath
-            completionDialog.diagPath = diagPath
-            completionDialog.open()
+            pageDashboard.result.summaryText = message
+            pageDashboard.result.outputPath = outPath
         }
 
         function onWarningMessage(title, message) {
@@ -204,7 +210,7 @@ ApplicationWindow {
 
     function appendLog(level, message) {
         var ts = new Date().toLocaleTimeString(Qt.locale(), "HH:mm:ss")
-        logModel.append({ "level": level, "message": message, "ts": ts })
+        logModel.append({ "level": level, "message": stripLeadingEmoji(message), "ts": ts })
         pageDashboard.logListView.positionViewAtEnd()
         pageLogs.logConsoleListView.positionViewAtEnd()
     }
@@ -225,32 +231,27 @@ ApplicationWindow {
         if (!editorCloseConfirmed && editorBackend.hasUnsavedChanges) {
             close.accepted = false
             editorCloseDialog.open()
+            return
         }
+        // The size of a maximized window is the screen's, not the user's
+        if (root.visibility === Window.Windowed) appBackend.saveWindowSize(root.width, root.height)
     }
 
-    Dialog {
+    RlDialog {
         id: editorCloseDialog
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        width: Math.min(420, root.width - 48)
-        modal: true
-        title: appBackend.uiTrigger, appBackend.getTextWithDefault("editor_unsaved_title", "Unsaved changes")
-        Label {
-            text: appBackend.uiTrigger, appBackend.getTextWithDefault("editor_unsaved_close", "The editor has unsaved edits. Quit without saving?")
-            color: Theme.txt; wrapMode: Text.WordWrap
-        }
-        footer: DialogButtonBox {
-            Button {
-                text: appBackend.uiTrigger, appBackend.getTextWithDefault("editor_go_to_editor", "Go to editor")
-                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+        heading: appBackend.uiTrigger, appBackend.getTextWithDefault("editor_unsaved_title", "Unsaved changes")
+        note: appBackend.uiTrigger, appBackend.getTextWithDefault("editor_unsaved_close", "The Texts page has changes that are not saved. They are lost if you close now.")
+        buttons: [
+            PrimaryButton {
+                text: appBackend.uiTrigger, appBackend.getTextWithDefault("editor_go_to_editor", "Go to the texts")
                 onClicked: { editorCloseDialog.close(); navIndex = 5 }
-            }
-            Button {
-                text: appBackend.uiTrigger, appBackend.getTextWithDefault("editor_quit_discard", "Quit without saving")
-                DialogButtonBox.buttonRole: DialogButtonBox.DestructiveRole
+            },
+            QuietButton {
+                danger: true
+                text: appBackend.uiTrigger, appBackend.getTextWithDefault("editor_quit_discard", "Close without saving")
                 onClicked: { editorCloseConfirmed = true; editorCloseDialog.close(); root.close() }
             }
-        }
+        ]
     }
 
     // "about 4 min left", measured on this run only. Silent for the first
@@ -282,21 +283,16 @@ ApplicationWindow {
 
     function logPrefix(level) {
         var trigger = appBackend.uiTrigger
-        if (level === "error")   return "[" + appBackend.getTextWithDefault("log_tag_error", "HATA").replace("[","").replace("]","") + "] "
-        if (level === "warning") return "[" + appBackend.getTextWithDefault("log_tag_warn", "UYARI").replace("[","").replace("]","") + "] "
-        if (level === "success") return "[" + appBackend.getTextWithDefault("log_tag_ok", "TAMAM").replace("[","").replace("]","") + "] "
-        return "[" + appBackend.getTextWithDefault("log_tag_info", "BİLGİ").replace("[","").replace("]","") + "] "
+        if (level === "error")   return appBackend.getTextWithDefault("log_tag_error", "Error")
+        if (level === "warning") return appBackend.getTextWithDefault("log_tag_warn", "Warning")
+        if (level === "success") return appBackend.getTextWithDefault("log_tag_ok", "Done")
+        return appBackend.getTextWithDefault("log_tag_info", "Info")
     }
 
-    // Metnin başındaki emojiyi atar: arayüz ikonları Icons ile çizilir, ama log
-    // metinleriyle paylaşılan anahtarlar (stage_*, update_available_title) emojiyi taşır.
+    // Messages of outside programs (llama.cpp, a game's own tools) may start with an emoji.
     function stripLeadingEmoji(str) {
         if (!str) return ""
         return str.replace(/^\s*(?:[\uD800-\uDBFF][\uDC00-\uDFFF]|[\u2190-\u2BFF])\uFE0F?\s*/, "")
-    }
-
-    function cleanModalTitle(str) {
-        return stripLeadingEmoji(str).trim()
     }
 
     function cleanStageText(str) {
@@ -313,12 +309,14 @@ ApplicationWindow {
     }
 
     // Tamamlanma penceresinden: hedef dilin çevirisini editörde aç
-    function openEditorForTarget() {
+    // status: which lines to show ("all", "rejected", ...)
+    function openEditorForTarget(status) {
         navIndex = 5
         editorBackend.refreshLanguages()
         var lang = appBackend.getTargetLanguage()
         if (lang)
             pageEditor.openLanguage(lang)
+        editorBackend.showStatus(status)
     }
 
     function getStageDisplayText(stage) {
@@ -340,9 +338,13 @@ ApplicationWindow {
         if (stage === "saving")
             return cleanStageText(appBackend.getTextWithDefault("stage_saving", "Saving..."))
         if (stage === "completed")
-            return cleanModalTitle(appBackend.getTextWithDefault("stage_completed", "Completed!")).replace("!", "") + " ✓"
+            return appBackend.getTextWithDefault("stage_completed", "Done")
+        if (stage === "stopped")
+            return appBackend.getTextWithDefault("stage_stopped", "Stopped")
+        if (stage === "partial")
+            return appBackend.getTextWithDefault("stage_partial", "Some lines are left")
         if (stage === "error")
-            return cleanModalTitle(appBackend.getTextWithDefault("stage_error", "Error!"))
+            return appBackend.getTextWithDefault("stage_error", "Error")
         return cleanStageText(stageCustomName.length > 0 ? stageCustomName : stage)
     }
 
@@ -350,19 +352,12 @@ ApplicationWindow {
     FileDialog {
         id: fileDialog
         title: appBackend.uiTrigger, appBackend.getTextWithDefault("select_game_exe_title", "Oyun EXE Dosyasını Seç")
-        nameFilters: Qt.platform.os === "windows"
-            ? [appBackend.getTextWithDefault("renpy_games_filter", "Ren'Py Games") + " (*.exe)",
-               appBackend.getTextWithDefault("all_files_filter", "All files") + " (*)"]
-            : (Qt.platform.os === "osx" || Qt.platform.os === "macos")
-            // Ren'Py's mac package is Game.app (game files in Contents/Resources/autorun)
-            ? [appBackend.getTextWithDefault("renpy_games_filter", "Ren'Py Games") + " (*.app *.sh)",
-               appBackend.getTextWithDefault("all_files_filter", "All files") + " (*)"]
-            : [appBackend.getTextWithDefault("shell_scripts_filter", "Shell scripts") + " (*.sh)",
-               appBackend.getTextWithDefault("all_files_filter", "All files") + " (*)"]
+        // A Mac game is a package (Game.app); a web build of RPG Maker opens with its .html.
+        nameFilters: [appBackend.getTextWithDefault("games_filter", "Games") + " (*.exe *.pck *.x86_64 *.app *.sh *.html)",
+                      appBackend.getTextWithDefault("all_files_filter", "All files") + " (*)"]
         onAccepted: {
             var raw = selectedFile.toString()
-            appBackend.setProjectPath(raw)
-            pageDashboard.projectPathField.text = appBackend.urlToPath(raw)
+            pageDashboard.openGame(appBackend.urlToPath(raw))
         }
     }
 
@@ -386,74 +381,39 @@ ApplicationWindow {
         title: appBackend.uiTrigger, appBackend.getTextWithDefault("select_game_folder_title", "Oyun Klasörünü Seç")
         onAccepted: {
             var raw = selectedFolder.toString()
-            appBackend.setProjectPath(raw)
-            pageDashboard.projectPathField.text = appBackend.urlToPath(raw)
+            pageDashboard.openGame(appBackend.urlToPath(raw))
         }
     }
 
-    // ═══════════════════════════════════════════════════════════════════════
-    // ANA LAYOUT (Sol Sidebar Navigation + Sağ İçerik Paneli)
-    // ═══════════════════════════════════════════════════════════════════════
-    RowLayout {
+    // ── Top bar and pages (the numbers are navIndex) ──────────────────────
+    ColumnLayout {
         anchors.fill: parent
         spacing: 0
 
-        // ── 1. SOL KENAR ÇUBUĞU (SIDEBAR NAVIGATION - 230px) ──────────────
-        Sidebar { id: sidebarPane }
+        TopBar { id: topBar; Layout.fillWidth: true }
 
-        // ── 2. SAĞ SAYFA İÇERİK ALANI (CARD-BASED GLASS DASHBOARD) ────────
         StackLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
             currentIndex: navIndex
 
-            // ═════════════════════════════════════════════════════════════
-            // SEKME 0: DASHBOARD (Örnek Görseldeki Pro Kart Düzeni)
-            // ═════════════════════════════════════════════════════════════
-            DashboardPage { id: pageDashboard }
-
-            // ═════════════════════════════════════════════════════════════
-            // SEKME 1: SETTINGS (TAM SAYFA GELİŞMİŞ AYARLAR)
-            // ═════════════════════════════════════════════════════════════
-            SettingsPage { id: pageSettings }
-
-            // ═════════════════════════════════════════════════════════════
-            // SEKME 2: LOG CONSOLE & STUDIO TERMINAL
-            // ═════════════════════════════════════════════════════════════
-            LogPage { id: pageLogs }
-
-        // ═════════════════════════════════════════════════════════════
-        // SEKME 3: TOOLBOX (GELİŞMİŞ REN'PY ARAÇ KUTUSU)
-        // ═════════════════════════════════════════════════════════════
-        ToolboxPage { id: pageToolbox }
-
-        // ═════════════════════════════════════════════════════════════
-        // SEKME 4: GLOSSARY — TERİM SÖZLÜĞÜ YÖNETİMİ
-        // ═════════════════════════════════════════════════════════════
-        // ═════════════════════════════════════════════════════════════
-        // SEKME 4: GLOSSARY — TERİM SÖZLÜĞÜ YÖNETİMİ
-        // ═════════════════════════════════════════════════════════════
-        GlossaryPage { id: pageGlossary }
-
-        // ═════════════════════════════════════════════════════════════
-        // SEKME 5: ÇEVİRİ EDİTÖRÜ (tl/<dil> satır satır düzenleme)
-        // ═════════════════════════════════════════════════════════════
-        EditorPage {
-            id: pageEditor
-            visible: navIndex === 5
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-        }
-
-        // ═════════════════════════════════════════════════════════════
-        // SEKME 6: GELİŞTİRİCİ İNCELEMESİ (developerMode açıkken)
-        // ═════════════════════════════════════════════════════════════
-        DeveloperPage {
-            id: pageDeveloper
-            visible: navIndex === 6
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-        }
+            DashboardPage { id: pageDashboard }     // 0
+            SettingsPage { id: pageSettings }       // 1
+            LogPage { id: pageLogs }                // 2
+            ToolboxPage { id: pageToolbox }         // 3
+            GlossaryPage { id: pageGlossary }       // 4
+            EditorPage {                            // 5
+                id: pageEditor
+                visible: navIndex === 5
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+            }
+            DeveloperPage {                         // 6, with the developer settings on
+                id: pageDeveloper
+                visible: navIndex === 6
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+            }
         }
     }
 
@@ -475,13 +435,29 @@ ApplicationWindow {
         id: warningDialog
     }
 
-    CompletionDialog { id: completionDialog }
-
     UpdateDialog { id: updateDialog }
 
     FactoryResetDialog { id: factoryResetDialog }
 
     FactoryResetDoneDialog { id: factoryResetDoneDialog }
+
+    ImportOldAppsDialog {
+        id: importOldAppsDialog
+        onTakenOver: root.syncLanguageFields()
+    }
+
+    ChooseGameDialog { id: chooseGameDialog }
+    Connections {
+        target: appBackend.game
+        function onChooseRequested() { chooseGameDialog.open() }
+    }
+
+    ConfirmToolDialog { id: confirmToolDialog }
+    Connections {
+        target: appBackend.toolbox
+        function onConfirmRequested(question) { confirmToolDialog.ask(question) }
+        function onNotify(level, message) { showToast(stripLeadingEmoji(message), level) }
+    }
 
     // ── Glossary Dialogs ─────────────────────────────────────────────────
     GlossaryAddDialog {
@@ -491,7 +467,8 @@ ApplicationWindow {
     FileDialog {
         id: importGlossaryDialog
         title: appBackend.uiTrigger, appBackend.getTextWithDefault("glossary_dlg_import", "Import Glossary")
-        nameFilters: ["Glossary Files (*.json *.csv *.xlsx)", "All Files (*)"]
+        nameFilters: [appBackend.getTextWithDefault("glossary_title", "Glossary") + " (*.json *.csv *.xlsx)",
+                      appBackend.getTextWithDefault("all_files_filter", "All files") + " (*)"]
         onAccepted: {
             var path = appBackend.urlToPath(selectedFile.toString())
             appBackend.glossary.importGlossary(path)
@@ -520,8 +497,7 @@ ApplicationWindow {
             if (!drop.hasUrls || drop.urls.length === 0)
                 return
             var raw = drop.urls[0].toString()
-            appBackend.setProjectPath(raw)
-            pageDashboard.projectPathField.text = appBackend.urlToPath(raw)
+            pageDashboard.openGame(appBackend.urlToPath(raw))
             navIndex = 0
             drop.acceptProposedAction()
         }

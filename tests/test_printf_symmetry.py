@@ -13,9 +13,9 @@ Covers:
 
 import pytest
 
-from src.core.pipeline.constants import PRINTF_SPEC_RE
-from src.core.pipeline.translating import classify_translation_corruption
-from src.core.parser import RenPyParser
+from src.pipeline.constants import PRINTF_SPEC_RE
+from src.games.renpy.text_checks import classify_translation_corruption
+from src.games.renpy.extract.parser import RenPyParser
 
 
 @pytest.fixture
@@ -138,7 +138,7 @@ class TestPrintfGuard:
 # ==================================================================
 class TestReasonText:
     def test_reason_key_mapped(self):
-        from src.core.pipeline.translating import get_guard_reason_text
+        from src.pipeline.translating import get_guard_reason_text
 
         class Cfg:
             def get_log_text(self, key, default):
@@ -152,7 +152,7 @@ class TestReasonText:
         import json
         import os
         root = os.path.join(os.path.dirname(__file__), "..", "locales")
-        for lang in ("en", "tr", "de", "es", "fr", "ru", "fa", "zh-CN", "ja", "ko"):
+        for lang in ("en", "tr", "de", "es", "fr", "ru", "fa", "zh-CN", "ja", "ko", "it", "pt-BR"):
             with open(os.path.join(root, f"{lang}.json"), encoding="utf-8") as f:
                 data = json.load(f)
             assert "guard_reason_printf_set_mismatch" in data, f"missing in {lang}"

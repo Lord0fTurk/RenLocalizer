@@ -11,16 +11,18 @@ v3.4 düzeltmeleri:
 
 import re
 from unittest.mock import MagicMock
-from src.core.syntax_guard import (
+from src.glossary.glossary_manager import GlossaryManager
+from src.games.renpy.syntax_guard import (
     protect_renpy_syntax,
     restore_renpy_syntax,
     validate_translation_integrity,
 )
-from src.core.translator import (
+from src.translation import (
     GoogleTranslator,
     TranslationEngine,
     TranslationRequest,
 )
+from src.games.renpy.guard import RENPY_GUARD
 
 
 # ===========================================================================
@@ -48,7 +50,7 @@ class TestNoDoubleProtection:
                 "preprotected": True,
                 "placeholders": pipeline_placeholders,
                 "original_text": "Hello [player], {b}war",
-            },
+            }, guard=RENPY_GUARD,
         )
         text, ph, use_html = translator._prepare_request_protection(req)
         # Preprotected data should pass through unchanged
@@ -64,7 +66,7 @@ class TestNoDoubleProtection:
             source_lang="en",
             target_lang="tr",
             engine=TranslationEngine.GOOGLE,
-            metadata={},
+            metadata={}, guard=RENPY_GUARD,
         )
         text, ph, use_html = translator._prepare_request_protection(req)
         assert "[player]" not in text  # Token ile değiştirilmiş
@@ -88,7 +90,7 @@ class TestNoDoubleProtection:
                 "preprotected": True,
                 "placeholders": placeholders,
                 "original_text": original,
-            },
+            }, guard=RENPY_GUARD,
         )
         translator = GoogleTranslator(config_manager=None)
         text, ph, use_html = translator._prepare_request_protection(req)
@@ -108,24 +110,19 @@ class TestNoDoubleProtection:
 
 
 class TestGlossaryUnicodeBracketTokens:
-    """_protect_glossary_terms artık [[g0]] yerine ⟦RLPH...⟧ üretiyor."""
+    """protect_terms artık [[g0]] yerine ⟦RLPH...⟧ üretiyor."""
 
     def _make_pipeline_with_glossary(self, glossary: dict):
         """Create a mock pipeline with given glossary."""
         pipeline = MagicMock()
         pipeline.config = MagicMock()
         pipeline.config.glossary = glossary
-        # Bind the real method
-        from src.core.translation_pipeline import TranslationPipeline
-        pipeline._protect_glossary_terms = TranslationPipeline._protect_glossary_terms.__get__(
-            pipeline, type(pipeline)
-        )
         return pipeline
 
     def test_glossary_uses_unicode_brackets(self):
         """Glossary tokenları ⟦RLPH...⟧ formatında olmalı, [[g0]] değil."""
         pipeline = self._make_pipeline_with_glossary({"Captain": "Kaptan"})
-        result, placeholders = pipeline._protect_glossary_terms("Captain Smith reporting!")
+        result, placeholders = GlossaryManager.protect_terms("Captain Smith reporting!", pipeline.config.glossary)
 
         # No [[g0]] style tokens
         assert "[[g" not in result
@@ -147,7 +144,7 @@ class TestGlossaryUnicodeBracketTokens:
         """Glossary tokenları restore_renpy_syntax ile geri dönüşebilmeli."""
         pipeline = self._make_pipeline_with_glossary({"Captain": "Kaptan", "Ship": "Gemi"})
         text = "Captain on the Ship"
-        result, glossary_ph = pipeline._protect_glossary_terms(text)
+        result, glossary_ph = GlossaryManager.protect_terms(text, pipeline.config.glossary)
 
         # Simulate: text goes to Google, tokens survive, then restore
         restored = restore_renpy_syntax(result, glossary_ph)
@@ -163,7 +160,7 @@ class TestGlossaryUnicodeBracketTokens:
         protected, syntax_ph = protect_renpy_syntax(original)
 
         # Step 2: Glossary protection on already syntax-protected text
-        final_text, glossary_ph = pipeline._protect_glossary_terms(protected)
+        final_text, glossary_ph = GlossaryManager.protect_terms(protected, pipeline.config.glossary)
         all_ph = {**syntax_ph, **glossary_ph}
 
         # Verify both token types present
@@ -178,7 +175,7 @@ class TestGlossaryUnicodeBracketTokens:
     def test_glossary_token_uppercase_for_nfkc_restore(self):
         """Glossary token iç gN → GN formatında olmalı (restore'daki .upper() uyumu)."""
         pipeline = self._make_pipeline_with_glossary({"Test": "Deneme"})
-        _, ph = pipeline._protect_glossary_terms("Test text")
+        _, ph = GlossaryManager.protect_terms("Test text", pipeline.config.glossary)
         
         for key in ph:
             # Extract inner content
@@ -208,7 +205,7 @@ class TestBatchRevertUsesOriginalText:
             source_lang="en",
             target_lang="tr",
             engine=TranslationEngine.GOOGLE,
-            metadata=metadata,
+            metadata=metadata, guard=RENPY_GUARD,
         )
         # Simulate the fixed revert logic
         _meta = req.metadata if isinstance(req.metadata, dict) else {}
@@ -223,7 +220,7 @@ class TestBatchRevertUsesOriginalText:
             source_lang="en",
             target_lang="tr",
             engine=TranslationEngine.GOOGLE,
-            metadata={},
+            metadata={}, guard=RENPY_GUARD,
         )
         _meta = req.metadata if isinstance(req.metadata, dict) else {}
         _orig = _meta.get("original_text", req.text)
@@ -255,21 +252,17 @@ class TestEndToEndProtectionCycle:
     def test_glossary_roundtrip(self):
         """Glossary + syntax tokenları birlikte tam döngü geçmeli."""
         from unittest.mock import MagicMock
-        from src.core.translation_pipeline import TranslationPipeline
 
         pipeline = MagicMock()
         pipeline.config = MagicMock()
         pipeline.config.glossary = {"sword": "kılıç", "shield": "kalkan"}
-        pipeline._protect_glossary_terms = TranslationPipeline._protect_glossary_terms.__get__(
-            pipeline, type(pipeline)
-        )
 
         original = "Take the sword and shield, [player]!"
 
         # Step 1: Syntax
         protected, syntax_ph = protect_renpy_syntax(original)
         # Step 2: Glossary
-        final_text, glossary_ph = pipeline._protect_glossary_terms(protected)
+        final_text, glossary_ph = GlossaryManager.protect_terms(protected, pipeline.config.glossary)
         all_ph = {**syntax_ph, **glossary_ph}
 
         # Simulate Google preserving all tokens
@@ -299,7 +292,7 @@ class TestLLMXMLProtectionCycle:
 
     def test_xml_protection_roundtrip(self):
         """Tests protect_renpy_syntax_xml and restore_renpy_syntax_xml."""
-        from src.core.syntax_guard import protect_renpy_syntax_xml, restore_renpy_syntax_xml
+        from src.games.renpy.syntax_guard import protect_renpy_syntax_xml, restore_renpy_syntax_xml
         
         original = "Hello [player], click {b}here{/b}!"
         protected, placeholders = protect_renpy_syntax_xml(original)
@@ -318,19 +311,14 @@ class TestLLMXMLProtectionCycle:
     def test_glossary_xml_protection_roundtrip(self):
         """Tests that glossary terms are wrapped in XML tags when xml_mode=True."""
         from unittest.mock import MagicMock
-        from src.core.translation_pipeline import TranslationPipeline
-        from src.core.syntax_guard import restore_renpy_syntax_xml
+        from src.games.renpy.syntax_guard import restore_renpy_syntax_xml
         
         pipeline = MagicMock()
         pipeline.config = MagicMock()
         pipeline.config.glossary = {"gold": "altın"}
-        # Bind real method
-        pipeline._protect_glossary_terms = TranslationPipeline._protect_glossary_terms.__get__(
-            pipeline, type(pipeline)
-        )
         
         original = "You have 100 gold."
-        protected, glossary_ph = pipeline._protect_glossary_terms(original, xml_mode=True)
+        protected, glossary_ph = GlossaryManager.protect_terms(original, pipeline.config.glossary, xml_mode=True)
         
         assert '<ph id="G0">gold</ph>' in protected
         assert glossary_ph == {"G0": "altın"}
@@ -344,7 +332,7 @@ class TestLLMXMLProtectionCycle:
 
 def test_xml_restore_accepts_the_ascii_placeholder_style():
     """AI prompts show __PH_0__ examples; an answer in that style must restore."""
-    from src.core.syntax_guard import (
+    from src.games.renpy.syntax_guard import (
         protect_renpy_syntax_xml, restore_renpy_syntax_xml, validate_translation_integrity,
     )
 

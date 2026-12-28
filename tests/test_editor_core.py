@@ -6,12 +6,14 @@ import time
 
 import pytest
 
-from src.core.editor.checks import code_tokens, find_problem
-from src.core.editor.project import (
-    load_language, save_edits, sync_strings_json, sync_translation_cache,
+from src.games.renpy.guard import RENPY_GUARD
+from src.editor.checks import code_tokens, find_problem
+from src.games.renpy.editor_files import (
+    load_language, save_edits, sync_strings_json,
 )
-from src.core.editor.store import EditorStore, fold
-from src.core.tl_parser import TLParser
+from src.editor.cache_sync import sync_translation_cache
+from src.editor.store import EditorStore, fold
+from src.games.renpy.extract.tl_parser import TLParser
 
 TL = (
     "# game/script.rpy:10\n"
@@ -82,12 +84,12 @@ def test_line_edit_refuses_a_moved_slot():
 # ── checks ─────────────────────────────────────────────────────────────
 
 def test_checks_match_the_pipeline_reopen_rule():
-    from src.core.pipeline.extraction import reopen_stale_tl_entries
-    from src.core.tl_parser import TranslationEntry, TranslationFile
+    from src.games.renpy.extract.extraction import reopen_stale_tl_entries
+    from src.games.renpy.extract.tl_parser import TranslationEntry, TranslationFile
 
     good = ("Hello, [name]!", "Merhaba, [name]!")
     bad = ("Hello, [name]!", "Merhaba!")
-    assert find_problem(*good) is None and find_problem(*bad)
+    assert find_problem(*good, RENPY_GUARD) is None and find_problem(*bad, RENPY_GUARD)
 
     f = TranslationFile("x.rpy", "turkish", [
         TranslationEntry(o, t, "x.rpy", i, "dialogue") for i, (o, t) in enumerate((good, bad))
@@ -104,7 +106,7 @@ def test_code_tokens():
 
 def test_store_filters_search_and_edit(game):
     loaded = load_language(game, "turkish")
-    store = EditorStore()
+    store = EditorStore(RENPY_GUARD)
     assert store.load(loaded.rows) == 4
     assert store.files() == ["script.rpy"]  # RenLocalizer's own export file is skipped
 
@@ -135,7 +137,7 @@ def test_turkish_search_folding():
 
 
 def test_replace_all_never_touches_tags_or_variables(game):
-    store = EditorStore()
+    store = EditorStore(RENPY_GUARD)
     store.load(load_language(game, "turkish").rows)
     hello = store.query(search="hello")[0][0]
     store.update(hello["id"], "Name name [name]")
@@ -144,7 +146,7 @@ def test_replace_all_never_touches_tags_or_variables(game):
 
 
 def test_reload_keeps_unsaved_edits(game):
-    store = EditorStore()
+    store = EditorStore(RENPY_GUARD)
     store.load(load_language(game, "turkish").rows)
     start = store.query(kind="string")[0][0]
     store.update(start["id"], "Başla")
@@ -157,7 +159,7 @@ def test_reload_keeps_unsaved_edits(game):
 
 def test_save_writes_backs_up_and_marks_saved(game, tmp_path):
     loaded = load_language(game, "turkish")
-    store = EditorStore()
+    store = EditorStore(RENPY_GUARD)
     store.load(loaded.rows)
     start = store.query(kind="string")[0][0]
     store.update(start["id"], "Başla")
@@ -181,7 +183,7 @@ def test_save_writes_backs_up_and_marks_saved(game, tmp_path):
 
 def test_save_skips_a_file_changed_on_disk(game):
     loaded = load_language(game, "turkish")
-    store = EditorStore()
+    store = EditorStore(RENPY_GUARD)
     store.load(loaded.rows)
     store.update(store.query(kind="string")[0][0]["id"], "Başla")
     path = os.path.join(game, "tl", "turkish", "script.rpy")
@@ -233,7 +235,7 @@ def test_rejected_filter_lists_lines_the_guard_refused(game):
          "original_preview": "I {i}really{/i} like it."},
         {"category": "unchanged_by_engine", "original_preview": "Start"},   # not a rejection
     ])
-    store = EditorStore()
+    store = EditorStore(RENPY_GUARD)
     store.load(load_language(game, "turkish").rows)
     rows, total = store.query(status="rejected")
     assert total == 1 and rows[0]["original"] == "I {i}really{/i} like it."
@@ -244,7 +246,7 @@ def test_rejected_filter_lists_lines_the_guard_refused(game):
 def test_rejected_clears_once_the_line_is_translated(game):
     _write_guard_report(game, [{"category": "blocked_as_corrupted", "detail": "placeholder_remnant",
                                 "original_preview": "I {i}really{/i} like it."}])
-    store = EditorStore()
+    store = EditorStore(RENPY_GUARD)
     store.load(load_language(game, "turkish").rows)
     entry_id = store.query(status="rejected")[0][0]["id"]
     store.update(entry_id, "Bunu {i}gerçekten{/i} seviyorum.")
@@ -253,17 +255,17 @@ def test_rejected_clears_once_the_line_is_translated(game):
 
 
 def test_no_report_means_no_rejected_lines(game):
-    store = EditorStore()
+    store = EditorStore(RENPY_GUARD)
     store.load(load_language(game, "turkish").rows)
     assert store.stats()["rejected"] == 0
 
 
 def test_double_bracket_is_text_not_a_variable():
-    from src.core.editor.checks import find_problem
+    from src.editor.checks import find_problem
 
     original = "He shouts {i}[[SHOUTING]{/i} at [name]."
-    assert find_problem(original, "{i}[[BAĞIRIYOR]{/i} diye [name] adlı kişiye bağırıyor.") is None
+    assert find_problem(original, "{i}[[BAĞIRIYOR]{/i} diye [name] adlı kişiye bağırıyor.", RENPY_GUARD) is None
     # The escape and real variables still have to survive.
-    assert find_problem(original, "{i}[BAĞIRIYOR]{/i} [name]") == "placeholder_set_mismatch"
-    assert find_problem(original, "{i}[[BAĞIRIYOR]{/i} [isim]") == "placeholder_set_mismatch"
-    assert find_problem("[[[name]", "[[[isim]") == "placeholder_set_mismatch"
+    assert find_problem(original, "{i}[BAĞIRIYOR]{/i} [name]", RENPY_GUARD) == "placeholder_set_mismatch"
+    assert find_problem(original, "{i}[[BAĞIRIYOR]{/i} [isim]", RENPY_GUARD) == "placeholder_set_mismatch"
+    assert find_problem("[[[name]", "[[[isim]", RENPY_GUARD) == "placeholder_set_mismatch"

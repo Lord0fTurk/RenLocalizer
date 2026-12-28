@@ -9,8 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.core.translators.base import TranslationEngine
-from src.core.translators.factory import build_translator, engine_enum
+from src.translation.base import TranslationEngine
+from src.translation.factory import build_translator, engine_enum
 from src.utils import engine_registry as reg
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -98,6 +98,7 @@ def test_cli_lists_exactly_the_registered_cli_engines():
     # The numbered terminal menu must not shift under people's fingers.
     assert [row[0] for row in cli.ENGINES] == [
         "google", "bing", "nvidia", "openai", "deepseek", "openrouter", "gemini", "local_llm", "libretranslate", "custom",
+        "deepl",
     ]
 
 
@@ -173,7 +174,7 @@ def test_unknown_engines_are_not_built():
 
 
 def test_openrouter_is_a_preset_of_the_openai_engine():
-    from src.core.ai_translator import OPENROUTER_BASE_URL, OPENROUTER_DEFAULT_MODEL
+    from src.translation.ai_translator import OPENROUTER_BASE_URL, OPENROUTER_DEFAULT_MODEL
 
     assert engine_enum("openrouter") is TranslationEngine.OPENAI
     config = make_config(openai_model="gpt-4o-mini")

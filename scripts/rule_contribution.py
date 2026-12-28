@@ -151,9 +151,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 2
 
     os.environ.setdefault('RENLOCALIZER_NO_KEYRING', '1')
-    from src.core.output_formatter import RenPyOutputFormatter
-    from src.core.parser import RenPyParser
-    from src.core.parser_rules import PARSER_RULES
+    from src.games.renpy.extract.output_formatter import RenPyOutputFormatter
+    from src.games.renpy.extract.parser import RenPyParser
+    from src.games.renpy.extract.parser_rules import PARSER_RULES
     from src.utils.config import ConfigManager
 
     entries = measure_filter.collect_entries(options.game_dir)

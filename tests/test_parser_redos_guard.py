@@ -13,7 +13,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from src.core.parser import RenPyParser
+from src.games.renpy.extract.parser import RenPyParser
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -40,7 +40,7 @@ def _parse_file_guarded(path: Path):
     child = (
         "import sys; "
         f"sys.path.insert(0, r'{REPO_ROOT}'); "
-        "from src.core.parser import RenPyParser; "
+        "from src.games.renpy.extract.parser import RenPyParser; "
         f"p = RenPyParser(None); "
         f"e = p.extract_with_deep_scan(r'{path}', False, False); "
         "print(f'ENTRIES={len(e)}')"

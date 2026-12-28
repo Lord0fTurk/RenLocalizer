@@ -1,93 +1,49 @@
-# ⚙️ Settings & Translation Engines
+# Translation services and settings
 
-RenLocalizer organizes all configuration options into clean, themed cards on the main dashboard. Here is a complete breakdown of every option, engine, and AI tuning parameter.
+## Which service?
 
----
+| You want | Use | You need |
+| :--- | :--- | :--- |
+| Free and instant | Google Translate or Bing | Nothing |
+| The best quality | DeepSeek, Gemini or OpenAI | An API key |
+| Offline and private | Local LLM | A model on your computer |
 
-## 🎨 Interface & System Settings
+| Service | Needs | Notes |
+| :--- | :--- | :--- |
+| Google Translate | Nothing | The default. Several servers, falls back to Bing if all refuse. |
+| Bing / Microsoft Edge | Nothing | Its own limits, separate from Google's. |
+| DeepL | API key | Strong for European languages. |
+| NVIDIA Riva | Free `nvapi-` key | A translation model, about 40 requests a minute. |
+| DeepSeek | API key | Good quality for little money. |
+| Google Gemini | API key | Free tier available. Content filter is adjustable. |
+| OpenRouter | API key | Hundreds of models, named `vendor/model`. |
+| OpenAI | API key | Also any OpenAI-compatible address. |
+| Local LLM | `.gguf` file, Ollama or LM Studio | Nothing leaves your computer. |
+| LibreTranslate, custom endpoint | Your own server | Self-hosted. |
 
-| Setting | Options | Description |
-|:---|:---|:---|
-| 🌐 **UI Language** | EN, TR, DE, ES, FR, RU, FA, ZH-CN, JA, KO | Changes the application language dynamically. |
-| 🎨 **Theme** | Dark, Light, Red, Turquoise, Green, Neon | Select the visual color palette that suits your style. |
-| 🔄 **Auto Update** | Check on startup | Checks GitHub Releases for new updates automatically. |
+**Use another service when this one fails** (on by default) sends lines the chosen service cannot translate to Google or Bing. Turn it off and your text goes to the chosen service only.
 
----
+## Local models
 
-## 🤖 Translation Engines Overview
+- **Built in:** choose your `.gguf` file; the program downloads llama.cpp (checked by SHA256) and runs it.
+- **Ollama:** `http://localhost:11434/v1`
+- **LM Studio:** `http://localhost:1234/v1`
 
-RenLocalizer supports 7 distinct translation backends:
+Small translation models such as Hy-MT work best one line at a time; the program has a profile for them. Models with strong content filters may refuse adult games.
 
-### 1. 🌐 Google Translate (Free & Instant — Default)
-- **API Key:** Not required (100% Free).
-- **How it works:** Uses 13 rotating Google mirror endpoints and Lingva fallback.
-- **Best for:** Fast, zero-configuration translation for any game.
+## Settings pages
 
-### 2. 🧠 OpenAI (GPT-4o / GPT-4o-mini)
-- **API Key:** Your OpenAI API Key (`sk-...`).
-- **Models:** `gpt-4o-mini` (fast and economical) or `gpt-4o` (maximum literary quality).
-- **Base URL:** Optional; leave blank or point to OpenRouter or compatible proxies.
+| Page | What is there |
+| :--- | :--- |
+| **General** | Program language (12), dark or light, accent colour, notifications, developer settings, updates, forgetting earlier translations, reset |
+| **Translation service** | Keys, models and your own instructions for the AI |
+| **Games** | Choices kept for every game of an engine |
+| **Connection** | Proxy |
 
-### 3. ⚡ DeepSeek (V3 / R1)
-- **API Key:** Your DeepSeek API Key.
-- **Model:** `deepseek-chat` or `deepseek-reasoner`.
-- **Base URL:** Auto-set to `https://api.deepseek.com/v1`.
-- **Best for:** Incredibly high translation quality at a fraction of standard API costs.
+### Developer settings
 
-### 4. 💎 Google Gemini
-- **API Key:** Your Google AI Studio API Key (`AIza...`).
-- **Model:** `gemini-2.0-flash`, `gemini-1.5-flash`, etc.
-- **Best for:** High-speed API translation with massive token context windows.
+Technical settings are hidden until you turn on **Developer settings**: speed and request sizes, AI temperature and timeouts, Ren'Py's output mode, what Unity reads, and so on. It also adds a **Developer** page with reports. A setting you had already changed stays visible.
 
-### 5. 🏠 Local LLM (Ollama / LM Studio)
-- **Server URL:** `http://localhost:11434/v1` (Ollama) or `http://localhost:1234/v1` (LM Studio).
-- **Model Name:** Any local model (e.g. `qwen2.5-coder:7b`, `llama3.1:8b`).
-- **Best for:** 100% offline, private translation.
-- 🔞 **Adult Games:** Use uncensored models (e.g. `dolphin`, `abliterated`) to prevent moral refusal on NSFW content.
+### Too many requests (429)
 
-### 6. 🎯 Tencent Hy-MT2 (Specialized Translation Profile)
-- **Mode:** Auto-detect, Force Hy-MT2, or Generic.
-- **Features:** When using Tencent Hy-MT models (e.g. `tencent/Hy-MT2-1.8B-GGUF`), activates the official model-card sampling recipe (`temp: 0.7`, `top_p: 0.6`, `top_k: 20`, `rep_pen: 1.05`) and instruction templates without system prompts.
-- **Best for:** High-speed, lightweight local translation on budget GPUs (e.g. RTX 3050 4GB).
-
-### 7. 🐳 LibreTranslate & Custom Endpoints
-- Connect to self-hosted LibreTranslate Docker containers or custom translation servers.
-
----
-
-## 🎭 AI Translation Modes & Batching
-
-When using AI engines, you can choose how texts are structured before being sent to the model:
-
-| Mode | Format | When to use |
-|:---|:---|:---|
-| 🎭 **Scene / Screenplay Mode** | Theatre script flow (`[0] Alice: Text`) | **Recommended for visual novels.** Maintains character voices, gender agreement, and narrative context. |
-| 📦 **JSON Document Mode** | Structured `{ "id": "text" }` | Guarantees strict data integrity and zero line desync. Ideal for menus and system UI strings. |
-| 📄 **XML Tag Mode** | Tag wrapping `<item id="N">text</item>` | Highly resilient for smaller or older models (e.g. 3B/7B) that struggle with JSON syntax. |
-
-### 📏 Scene Block Size (`aiSceneBatchSize`)
-- Available when **Scene Mode** is active (slider range: **5 to 50 lines**).
-- Controls how many dialogue lines are grouped into a single scene context. Default is **15–20 lines**.
-
----
-
-## ⚡ Advanced AI Tuning Parameters
-
-Fine-tune model behavior under the **⚡ Advanced AI Tuning** card:
-
-| Parameter | Default | Range | What it does |
-|:---|:---:|:---:|:---|
-| **AI Temperature** | `0.30` | 0.0 – 1.0 | Lower = more consistent and literal; Higher = more creative. |
-| **Max Tokens** | `4096` | 256 – 8192 | Maximum output tokens per request. |
-| **AI Timeout** | `60s` | 10s – 300s | Maximum wait time for a model response before retrying. |
-| **AI Batch Size** | `50` | 1 – 50 | Number of lines sent per request chunk in JSON/XML mode. |
-| **AI Concurrency** | `2` | 1 – 10 | Number of simultaneous parallel requests. |
-| **Custom System Prompt** | *(Empty)* | Text | Override default prompts with your own custom translator instructions. |
-
----
-
-## 📦 Output Modes & Memory
-
-- **Native TLID (Default):** Generates clean, native Ren'Py `translate` blocks and auto-exported `translate strings:`. Pure native speed with zero game scripts.
-- **Standard Mode:** Generates `strings.json` and injects `zzz_renlocalizer_runtime.rpy` for dynamic runtime replacement.
-- **Translation Memory (TM):** Caches every translated line in `.cache/tm/`. Unchanged lines are never re-translated, saving time, API tokens, and preventing rate limits.
+The program waits and tries again by itself. If it keeps happening, turn on developer settings and lower **Requests at the same time**, or raise **Pause between requests**, or choose another service.

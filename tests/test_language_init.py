@@ -2,11 +2,11 @@
 """Tests for safe language activation (zzz_<lang>_language.rpy generation).
 
 Locks the single-source-of-truth implementation in
-`src.core.pipeline.saving.create_language_init_file`, which forces the game
+`src.games.renpy.write.saving.create_language_init_file`, which forces the game
 into the target language regardless of how it was launched or last saved.
 """
 
-from src.core.pipeline.saving import create_language_init_file
+from src.games.renpy.write.saving import create_language_init_file
 from src.utils.config import ConfigManager
 
 

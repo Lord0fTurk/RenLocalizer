@@ -16,13 +16,14 @@ import tempfile
 from types import SimpleNamespace
 
 
-from src.core.syntax_guard import protect_renpy_syntax_xml
-from src.core.translator import (
+from src.games.renpy.syntax_guard import protect_renpy_syntax_xml
+from src.translation import (
     TranslationEngine,
     TranslationManager,
     TranslationRequest,
     TranslationResult,
 )
+from src.games.renpy.guard import RENPY_GUARD
 
 
 def _config():
@@ -46,13 +47,13 @@ def _pipeline_requests(texts, engine=TranslationEngine.OPENAI):
         requests.append(TranslationRequest(
             text=protected, source_lang="en", target_lang="tr", engine=engine,
             metadata={"preprotected": True, "original_text": source,
-                      "placeholders": placeholders, "xml_mode": True},
+                      "placeholders": placeholders, "xml_mode": True}, guard=RENPY_GUARD,
         ))
     return requests
 
 
 def _openai_translator(config, calls):
-    from src.core.ai_translator import OpenAITranslator
+    from src.translation.ai_translator import OpenAITranslator
 
     translator = OpenAITranslator(api_key="x", config_manager=config)
 
@@ -74,14 +75,14 @@ class TestCacheKeyNormalization:
             text=protected, source_lang="en", target_lang="tr",
             engine=TranslationEngine.OPENAI,
             metadata={"preprotected": True, "original_text": "Hello [name]!",
-                      "placeholders": placeholders},
+                      "placeholders": placeholders}, guard=RENPY_GUARD,
         )
         assert TranslationManager._cache_key_for(request) == (
             "openai", "en", "tr", "Hello [name]!",
         )
 
     def test_key_falls_back_to_the_request_text(self):
-        request = TranslationRequest("Plain", "en", "tr", TranslationEngine.GOOGLE)
+        request = TranslationRequest("Plain", "en", "tr", TranslationEngine.GOOGLE, guard=RENPY_GUARD)
         assert TranslationManager._cache_key_for(request)[3] == "Plain"
 
 

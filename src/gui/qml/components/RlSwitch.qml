@@ -21,7 +21,7 @@ T.Switch {
         Rectangle {
             width: 14; height: 14; radius: 7
             y: 4
-            x: control.checked ? parent.width - width - 4 : 4
+            x: control.checked !== control.mirrored ? parent.width - width - 4 : 4
             color: control.checked ? Theme.bg : Theme.txt2
             Behavior on x { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
         }

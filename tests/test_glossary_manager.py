@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Unit tests for GlossaryManager."""
 
-from src.core.glossary_manager import GlossaryManager, preserve_case
+from src.glossary.glossary_manager import GlossaryManager, preserve_case
 
 
 def test_preserve_case():
@@ -90,7 +90,7 @@ def test_turkish_stopwords_collision_prevention():
 
 def test_glossary_extractor_stopwords_filter(tmp_path):
     """Verify GlossaryExtractor filters out stopwords and short codes."""
-    from src.tools.glossary_extractor.extractor import GlossaryExtractor
+    from src.games.renpy.tools.glossary_extractor.extractor import GlossaryExtractor
     game_dir = tmp_path / "game"
     game_dir.mkdir()
     rpy_file = game_dir / "script.rpy"
@@ -111,7 +111,7 @@ def test_glossary_extractor_stopwords_filter(tmp_path):
 
 def test_protect_terms_avoids_nesting_inside_existing_placeholders():
     """Verify protect_terms does not inject inside already protected <ph> or token spans."""
-    from src.core.syntax_guard import protect_renpy_syntax_xml, restore_renpy_syntax_xml
+    from src.games.renpy.syntax_guard import protect_renpy_syntax_xml, restore_renpy_syntax_xml
     
     text = "That's right, [Seorin]. Chaemin agrees with Seorin."
     glossary = {"Seorin": "Seorin", "Chaemin": "Chaemin"}

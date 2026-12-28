@@ -25,36 +25,39 @@ from PyQt6.QtWidgets import QSystemTrayIcon
 
 from src.utils.config import ConfigManager
 from src.version import VERSION
-from src.core.translator import (
+from src.translation import (
     TranslationManager,
     TranslationEngine,
 )
-from src.core.local_llm_server import (
+from src.translation.local_llm_server import (
     LlamaServerError,
     LlamaServerManager,
     cleanup_stale_server,
 )
-from src.core.proxy_manager import ProxyManager
-from src.core.ai_translator import (
+from src.translation.proxy_manager import ProxyManager
+from src.translation.ai_translator import (
     OPENROUTER_MIN_CONCURRENCY,
     OPENROUTER_MIN_MAX_TOKENS,
     OPENROUTER_MIN_SCENE_LINES,
     effective_openai_model,
     uses_openrouter,
 )
-from src.core.translators.factory import build_translator, engine_enum
+from src.translation.factory import build_translator, engine_enum
 from src.utils.engine_registry import (
     ENGINES as ENGINE_SPECS,
     is_llm_engine,
     normalize_engine_id,
     shows_api_quality_note,
 )
-from src.core.translation_pipeline import TranslationPipeline
-from src.core.pipeline.base import PipelineStage
+from src.backend.game_backend import GameBackend
+from src.games.describe import describe_game
+from src.pipeline import GameRunner
+from src.pipeline.base import PipelineStage
 from src.backend.pipeline_worker import QtPipelineWorker
 from src.backend.proxy_backend import ProxyBackend
 from src.backend.toolbox_backend import ToolboxBackend
 from src.backend.glossary_backend import GlossaryBackend
+from src.backend.legacy_backend import LegacyBackend
 from src.backend.settings_backend import SettingsBackend
 
 # The completion dialog asks for support only after this many finished runs (never on the first ones).
@@ -152,14 +155,10 @@ class AppBackend(QObject):
     useCacheChanged = pyqtSignal()
     uiTriggerChanged = pyqtSignal()
     languageChanged = pyqtSignal(str)
-    enableRpycReaderChanged = pyqtSignal()
-    scanEngineCommonChanged = pyqtSignal()
     enableDeepScanChanged = pyqtSignal()
-    activateLanguageOnLaunchChanged = pyqtSignal()
-    deleteRpaAfterExtractChanged = pyqtSignal()
-    translateCharacterNamesChanged = pyqtSignal()
     enableDesktopNotificationsChanged = pyqtSignal()
     developerModeChanged = pyqtSignal()
+    advancedNoteChanged = pyqtSignal()
     checkForUpdatesOnStartupChanged = pyqtSignal()
     selectedEngineChanged = pyqtSignal(str)
     openaiApiKeyChanged = pyqtSignal()
@@ -170,6 +169,8 @@ class AppBackend(QObject):
     geminiModelChanged = pyqtSignal()
     geminiSafetySettingsChanged = pyqtSignal()
     nvidiaApiKeyChanged = pyqtSignal()
+    deeplApiKeyChanged = pyqtSignal()
+    allowEngineFallbackChanged = pyqtSignal()
     nvidiaModelChanged = pyqtSignal()
     localLlmUrlChanged = pyqtSignal()
     localLlmModelChanged = pyqtSignal()
@@ -197,7 +198,6 @@ class AppBackend(QObject):
     hyMt2StatusChanged = pyqtSignal()
     aiBatchFormatChanged = pyqtSignal()
     aiSceneBatchSizeChanged = pyqtSignal()
-    outputModeChanged = pyqtSignal()
     themeModeChanged = pyqtSignal(str)
     accentPresetChanged = pyqtSignal(str)
 
@@ -233,9 +233,10 @@ class AppBackend(QObject):
         self.config.translation_settings.enable_unrpyc_decompile = False
         # ── State ────────────────────────────────────────────────────────
         self._project_path: str = self.config.app_settings.last_input_directory or ""
-        # Dashboard project card (src/core/project_info.py), refreshed off the GUI thread
+        # Dashboard project card (src/games/renpy/project_info.py), refreshed off the GUI thread
         self._project_info: dict = {}
         self._project_info_gen = 0
+        self._project_info_shown = 0  # the newest scan whose result arrived
         # Unfinished run of the selected game and language (core/run_state.py)
         self._resume_info: dict = {}
         # Pre-run estimate (core/estimate.py): lines found in the scripts, counted off the GUI thread
@@ -255,7 +256,7 @@ class AppBackend(QObject):
         self._tl_source_path: str = ""
 
         # ── Pipeline ─────────────────────────────────────────────────────
-        self.pipeline: Optional[TranslationPipeline] = None
+        self.pipeline: Optional[GameRunner] = None
         self.pipeline_worker: Optional[QtPipelineWorker] = None
 
         # ── Translation Infrastructure ───────────────────────────────────
@@ -299,12 +300,8 @@ class AppBackend(QObject):
         self.settings.on("check_for_updates", lambda: self.refreshUI())
         self.settings.on("enable_desktop_notifications", lambda: self.enableDesktopNotificationsChanged.emit())
         self.settings.on("developer_mode", lambda: self.developerModeChanged.emit())
-        self.settings.on("rpyc_reader", lambda: self.enableRpycReaderChanged.emit())
-        self.settings.on("scan_engine_common", lambda: self.scanEngineCommonChanged.emit())
+        self.settings.on("developer_mode", lambda: self.advancedNoteChanged.emit())
         self.settings.on("deep_scan", lambda: self.enableDeepScanChanged.emit())
-        self.settings.on("activate_language_on_launch", lambda: self.activateLanguageOnLaunchChanged.emit())
-        self.settings.on("delete_rpa_after_extract", lambda: self.deleteRpaAfterExtractChanged.emit())
-        self.settings.on("translate_character_names", lambda: self.translateCharacterNamesChanged.emit())
         self.settings.on("selected_engine", lambda engine_str: self.selectedEngineChanged.emit(engine_str))
         self.settings.on("selected_engine", lambda _engine: self.openaiModelChanged.emit())
         self.settings.on("openai_base_url", lambda: self.openaiModelChanged.emit())
@@ -317,6 +314,8 @@ class AppBackend(QObject):
         self.settings.on("gemini_model", lambda: self.geminiModelChanged.emit())
         self.settings.on("gemini_safety_settings", lambda: self.geminiSafetySettingsChanged.emit())
         self.settings.on("nvidia_api_key", lambda: self.nvidiaApiKeyChanged.emit())
+        self.settings.on("deepl_api_key", lambda: self.deeplApiKeyChanged.emit())
+        self.settings.on("engine_fallback", lambda: self.allowEngineFallbackChanged.emit())
         self.settings.on("nvidia_model", lambda: self.nvidiaModelChanged.emit())
         self.settings.on("local_llm_url", lambda: self.localLlmUrlChanged.emit())
         self.settings.on("local_llm_model", lambda: self.localLlmModelChanged.emit())
@@ -346,7 +345,6 @@ class AppBackend(QObject):
         self.settings.on("ai_model_profile", lambda: self.hyMt2StatusChanged.emit())
         self.settings.on("ai_batch_format", lambda: self.aiBatchFormatChanged.emit())
         self.settings.on("ai_scene_batch_size", lambda: self.aiSceneBatchSizeChanged.emit())
-        self.settings.on("output_mode", lambda: self.outputModeChanged.emit())
         self.settings.on("language", lambda lang_code: self.languageChanged.emit(lang_code))
         self.settings.on("theme_mode", lambda mode: self.themeModeChanged.emit(mode))
         self.settings.on("accent_preset", lambda preset: self.accentPresetChanged.emit(preset))
@@ -354,8 +352,10 @@ class AppBackend(QObject):
         # Self-contained parts of the bridge live in their own QObjects; QML
         # reaches them as appBackend.proxy / .toolbox / .glossary.
         self._proxy_backend = ProxyBackend(self)
+        self._game_backend = GameBackend(self)
         self._toolbox_backend = ToolboxBackend(self)
         self._glossary_backend = GlossaryBackend(self)
+        self._legacy_backend = LegacyBackend(self)
         self._projectInfoReady.connect(self._on_project_info_ready)
         self._linesCounted.connect(self._on_lines_counted)
 
@@ -529,25 +529,11 @@ class AppBackend(QObject):
 
     # ── Project helper (toolbox and editor both use it) ───────────────────
 
-    def _tool_game_dir(self) -> Optional[str]:
-        """game/ folder of the selected project (path may be the exe, the
-        project root, game/ itself or a tl/ folder inside it)."""
-        path = self._project_path
-        if not path:
-            return None
-        if os.path.isfile(path):
-            path = os.path.dirname(path)
-        parts = os.path.normpath(path).split(os.sep)
-        lowered = [p.lower() for p in parts]
-        if "tl" in lowered:
-            idx = len(lowered) - 1 - lowered[::-1].index("tl")
-            path = os.sep.join(parts[:idx]) or path
-        if os.path.basename(os.path.normpath(path)).lower() == "game" and os.path.isdir(path):
-            return path
-        candidate = os.path.join(path, "game")
-        return candidate if os.path.isdir(candidate) else None
-
     # ── Sub-backends ─────────────────────────────────────────────────────
+
+    @pyqtProperty(QObject, constant=True)
+    def game(self) -> QObject:
+        return self._game_backend
 
     @pyqtProperty(QObject, constant=True)
     def proxy(self) -> QObject:
@@ -560,6 +546,10 @@ class AppBackend(QObject):
     @pyqtProperty(QObject, constant=True)
     def glossary(self) -> QObject:
         return self._glossary_backend
+
+    @pyqtProperty(QObject, constant=True)
+    def legacy(self) -> QObject:
+        return self._legacy_backend
 
     # ── pyqtProperty ─────────────────────────────────────────────────────
 
@@ -574,6 +564,11 @@ class AppBackend(QObject):
     @pyqtProperty("QVariantMap", notify=completionStatsChanged)
     def completionStats(self) -> dict:
         return getattr(self, "_completion_stats_data", {})
+
+    @pyqtProperty(bool, notify=uiTriggerChanged)
+    def rightToLeft(self) -> bool:
+        """The interface language runs from right to left."""
+        return getattr(self.config.app_settings.ui_language, "value", self.config.app_settings.ui_language) in ("fa", "ar", "he")
 
     @pyqtProperty(bool, notify=uiTriggerChanged)
     def uiTrigger(self) -> bool:
@@ -668,9 +663,8 @@ class AppBackend(QObject):
             if QSystemTrayIcon.isSystemTrayAvailable():
                 self._tray_icon = QSystemTrayIcon(self)
                 root_dir = Path(__file__).resolve().parent.parent.parent
-                icon_path = root_dir / "icon.png"
-                if not icon_path.exists():
-                    icon_path = root_dir / "icon.ico"
+                names = ("icon.ico", "icon.png") if sys.platform == "win32" else ("icon.png", "icon.ico")
+                icon_path = next((root_dir / name for name in names if (root_dir / name).exists()), root_dir / names[0])
                 if icon_path.exists():
                     self._tray_icon.setIcon(QIcon(str(icon_path)))
                 self._tray_icon.show()
@@ -704,23 +698,6 @@ class AppBackend(QObject):
         except Exception as e:
             self.logger.warning(f"[AppBackend] Failed to send desktop notification: {e}")
 
-    @pyqtProperty(bool, notify=enableRpycReaderChanged)
-    def enableRpycReader(self) -> bool:
-        return self.settings.get_enable_rpyc_reader()
-
-    @enableRpycReader.setter
-    def enableRpycReader(self, val: bool) -> None:
-        self.settings.set_enable_rpyc_reader(val)
-        self.refreshProjectInfo()  # the project card warns about .rpyc-only games
-
-    @pyqtProperty(bool, notify=scanEngineCommonChanged)
-    def scanEngineCommon(self) -> bool:
-        return self.settings.get_scan_engine_common()
-
-    @scanEngineCommon.setter
-    def scanEngineCommon(self, val: bool) -> None:
-        self.settings.set_scan_engine_common(val)
-
     @pyqtProperty(bool, notify=enableDeepScanChanged)
     def enableDeepScan(self) -> bool:
         return self.settings.get_enable_deep_scan()
@@ -728,30 +705,6 @@ class AppBackend(QObject):
     @enableDeepScan.setter
     def enableDeepScan(self, val: bool) -> None:
         self.settings.set_enable_deep_scan(val)
-
-    @pyqtProperty(bool, notify=activateLanguageOnLaunchChanged)
-    def activateLanguageOnLaunch(self) -> bool:
-        return self.settings.get_activate_language_on_launch()
-
-    @activateLanguageOnLaunch.setter
-    def activateLanguageOnLaunch(self, val: bool) -> None:
-        self.settings.set_activate_language_on_launch(val)
-
-    @pyqtProperty(bool, notify=deleteRpaAfterExtractChanged)
-    def deleteRpaAfterExtract(self) -> bool:
-        return self.settings.get_delete_rpa_after_extract()
-
-    @deleteRpaAfterExtract.setter
-    def deleteRpaAfterExtract(self, val: bool) -> None:
-        self.settings.set_delete_rpa_after_extract(val)
-
-    @pyqtProperty(bool, notify=translateCharacterNamesChanged)
-    def translateCharacterNames(self) -> bool:
-        return self.settings.get_translate_character_names()
-
-    @translateCharacterNames.setter
-    def translateCharacterNames(self, val: bool) -> None:
-        self.settings.set_translate_character_names(val)
 
     # ── AI Engine Settings Properties ────────────────────────────────────
 
@@ -925,7 +878,7 @@ class AppBackend(QObject):
     @pyqtSlot(result=str)
     def localRuntimeDownloadSize(self) -> str:
         """Human-readable size hint for the selected backend download."""
-        from src.core.local_llm_server import resolve_asset_name
+        from src.translation.local_llm_server import resolve_asset_name
 
         name = resolve_asset_name(self.settings.get_local_llm_backend())
         return name or ""
@@ -1109,6 +1062,24 @@ class AppBackend(QObject):
     def geminiModel(self, val: str) -> None:
         self.settings.set_gemini_model(val)
 
+    @pyqtProperty(str, notify=deeplApiKeyChanged)
+    def deeplApiKey(self) -> str:
+        return self.settings.get_deepl_api_key()
+
+    @deeplApiKey.setter
+    def deeplApiKey(self, val: str) -> None:
+        self.settings.set_deepl_api_key(val)
+
+    @pyqtProperty(bool, notify=allowEngineFallbackChanged)
+    def allowEngineFallback(self) -> bool:
+        return self.settings.get_allow_engine_fallback()
+
+    @allowEngineFallback.setter
+    def allowEngineFallback(self, val: bool) -> None:
+        self.settings.set_allow_engine_fallback(val)
+        # The translator was built with or without a second service.
+        self._setup_selected_engine_async(self._selected_engine)
+
     # ── NVIDIA (Riva-Translate) Properties ────────────────────────────────
 
     @pyqtProperty(str, notify=nvidiaApiKeyChanged)
@@ -1209,16 +1180,6 @@ class AppBackend(QObject):
     def aiCustomSystemPrompt(self, val: str) -> None:
         self.settings.set_ai_custom_system_prompt(val)
 
-    # ── Output Mode Property ──────────────────────────────────────────────
-
-    @pyqtProperty(str, notify=outputModeChanged)
-    def outputMode(self) -> str:
-        return self.settings.get_output_mode()
-
-    @outputMode.setter
-    def outputMode(self, val: str) -> None:
-        self.settings.set_output_mode(val)
-
     # ── Utility Slots ────────────────────────────────────────────────────
 
     @pyqtSlot(str)
@@ -1284,9 +1245,10 @@ class AppBackend(QObject):
                 project_dir = self._project_path
                 exe_path = None
 
-            from src.utils.path_manager import get_project_id
+            from src.utils.path_manager import project_folder_name
 
-            project_name = get_project_id(project_dir, exe_path)
+            project_name = project_folder_name(
+                project_dir, exe_path, self._game_backend.info.get("type") or "renpy")
 
             # 2. Local cache deletion: <project_path>/game/tl/<lang>/translation_cache.json
             if self._target_language:
@@ -1398,6 +1360,16 @@ class AppBackend(QObject):
     def getTargetLanguages(self) -> list:
         return self.settings.get_target_languages()
 
+    @pyqtSlot(str, result=str)
+    def languageLabel(self, folder: str) -> str:
+        """The name of the language a translation folder is for; an unknown folder keeps its own name."""
+        name = next((name for code, name in self.config.get_target_languages_for_ui() if code == folder), folder)
+        return name.split(" (")[0]
+
+    @pyqtProperty(str, constant=True)
+    def systemLanguage(self) -> str:
+        return self.config.default_renpy_language()
+
     @pyqtSlot(result=str)
     def getTargetLanguage(self) -> str:
         return self.settings.get_target_language()
@@ -1426,7 +1398,7 @@ class AppBackend(QObject):
 
     @pyqtSlot(str)
     def setProjectPath(self, path: str) -> None:
-        """Oyun proje yolunu ayarlar ve Ren'Py projesi olup olmadığını doğrular."""
+        """Select a game: its folder, its launcher or a folder inside it."""
         path = _normalize_path(path)
         if not path:
             return
@@ -1438,7 +1410,7 @@ class AppBackend(QObject):
             path = app_root
             self.logMessage.emit(
                 "info",
-                self._t("log_mac_app_bundle", "🍎 macOS app package detected — using {path}").format(path=path),
+                self._t("log_mac_app_bundle", "macOS app package detected — using {path}").format(path=path),
             )
 
         self._project_path = path
@@ -1446,7 +1418,7 @@ class AppBackend(QObject):
         self._tl_source_path = ""
         self.config.app_settings.last_input_directory = path
         self.config.save_config()
-        self.logMessage.emit("info", f"📁 Project path: {path}")
+        self.logMessage.emit("info", self._t("log_project_path", "Game: {path}").replace("{path}", path))
         self._refresh_resume_info()
 
         # --- TL Retranslation mode detection ---
@@ -1477,33 +1449,12 @@ class AppBackend(QObject):
                 "info",
                 self._t(
                     "log_tl_folder_detected",
-                    "🔄 TL folder detected — Retranslation mode active. Only empty translations will be filled, existing translations will be preserved.",
+                    "TL folder detected — Retranslation mode active. Only empty translations will be filled, existing translations will be preserved.",
                 ),
             )
             return
 
-        # Ren'Py projesi doğrulama
-        project_dir = os.path.dirname(path) if os.path.isfile(path) else path
-        game_dir = os.path.join(project_dir, "game")
-        if not os.path.isdir(game_dir):
-            alt = os.path.join(project_dir, "Game")
-            if os.path.isdir(alt):
-                game_dir = alt
-
-        self.refreshProjectInfo()
-        if os.path.isdir(game_dir):
-            self.logMessage.emit(
-                "info",
-                self._t("log_project_detected", "✅ Valid Ren'Py project detected."),
-            )
-        else:
-            self.logMessage.emit(
-                "warning",
-                self._t(
-                    "log_game_folder_missing",
-                    "⚠️ game/ folder not found. Please select a valid Ren'Py project directory.",
-                ),
-            )
+        self.refreshProjectInfo()  # recognises the game and reports what it found
 
     @pyqtSlot(result=str)
     def getLastProjectPath(self) -> str:
@@ -1527,7 +1478,7 @@ class AppBackend(QObject):
         return self._estimate
 
     def _refresh_estimate(self) -> None:
-        from src.core import estimate as est
+        from src.pipeline import estimate as est
         if not self._project_path or not self._project_info.get("ok"):
             new: dict = {}
         elif self._estimate_lines == 0:
@@ -1552,18 +1503,17 @@ class AppBackend(QObject):
         self._estimate_gen += 1
         gen = self._estimate_gen
         self._estimate_lines = -1
-        game_dir = self._tool_game_dir() if not self._tl_mode else None
-        if not game_dir or not os.path.isdir(game_dir):
+        module = self._game_backend.module() if not self._tl_mode else None
+        if module is None:
             self._refresh_estimate()
             return
-        rpyc = bool(self.config.translation_settings.enable_rpyc_reader)
+        path = Path(self._game_backend.run_path())
 
         def work() -> None:
             try:
-                from src.core.estimate import count_lines
-                count = count_lines(game_dir, include_rpyc=rpyc)
+                count = module.count_lines(path, self.config) or 0
             except Exception as exc:
-                self.logger.debug("Line count failed for %s: %s", game_dir, exc)
+                self.logger.debug("Line count failed for %s: %s", path, exc)
                 count = 0
             try:
                 self._linesCounted.emit(gen, count)
@@ -1581,22 +1531,10 @@ class AppBackend(QObject):
 
     @pyqtProperty(bool, notify=existingTranslationChanged)
     def hasExistingTranslation(self) -> bool:
-        """True when the selected game and target language already have `.rpy` files in `tl/<lang>`."""
-        from src.core.pipeline.backup import has_existing_tl_files
-
-        if self._tl_mode:
-            tl_dir = Path(self._tl_source_path) if self._tl_source_path else None
-        else:
-            if not self._project_path or not self._target_language:
-                return False
-            root = Path(self._project_path)
-            if root.is_file():
-                root = root.parent
-            if root.name.lower() == "game":
-                tl_dir = root / "tl" / self._target_language
-            else:
-                tl_dir = root / "game" / "tl" / self._target_language
-        return bool(tl_dir and has_existing_tl_files(tl_dir))
+        """True when the selected game and target language already have a translation."""
+        module = self._game_backend.module()
+        return module is not None and module.has_translation(
+            Path(self._game_backend.run_path()), self._target_language, self.config)
 
     @pyqtProperty(bool, notify=existingTranslationChanged)
     def targetHasAuthorTranslation(self) -> bool:
@@ -1613,7 +1551,7 @@ class AppBackend(QObject):
         return self._tl_source_path if self._tl_mode else self._project_path
 
     def _refresh_resume_info(self) -> None:
-        from src.core import run_state
+        from src.pipeline import run_state
         entry = run_state.get(self._run_state_path(), self._target_language)
         info = {"available": True, "done": int(entry["done"]), "total": int(entry["total"])} if entry else {}
         if info != self._resume_info:
@@ -1624,21 +1562,15 @@ class AppBackend(QObject):
 
     @pyqtSlot()
     def refreshProjectInfo(self) -> None:
-        """Re-read the selected game (scripts, archives, tl/ languages) in a worker thread."""
+        """Recognise and re-read the selected game in a worker thread."""
         self._project_info_gen += 1
         gen = self._project_info_gen
         self._refresh_resume_info()
-        path = self._tl_source_path if self._tl_mode else self._project_path
-        rpa_extraction = bool(self.config.app_settings.unren_auto_download)
-        rpyc_reader = bool(self.config.translation_settings.enable_rpyc_reader)
+        path = self._run_state_path()
+        override = self._game_backend.override_for(path)
 
         def work() -> None:
-            try:
-                from src.core.project_info import inspect_project
-                info = inspect_project(path, rpa_extraction=rpa_extraction, rpyc_reader=rpyc_reader)
-            except Exception as exc:
-                self.logger.warning("Project inspection failed for %s: %s", path, exc)
-                info = {"ok": False, "path": path, "notices": []}
+            info = describe_game(path, self.config, override)
             try:
                 self._projectInfoReady.emit(gen, info)
             except RuntimeError:
@@ -1649,6 +1581,10 @@ class AppBackend(QObject):
     def _on_project_info_ready(self, gen: int, info: dict) -> None:
         if gen != self._project_info_gen:
             return  # a newer selection is being read
+        self._project_info_shown = gen
+        self.show_project_info(info)
+
+    def show_project_info(self, info: dict) -> None:
         self._project_info = info
         self.projectInfoChanged.emit()
         self.existingTranslationChanged.emit()
@@ -1659,6 +1595,7 @@ class AppBackend(QObject):
             self._refresh_estimate()
         if info.get("ok") and info.get("path"):
             self._remember_recent_project(info["path"])
+        self._game_backend.shown(info)
 
     def _remember_recent_project(self, path: str) -> None:
         from src.utils.config import MAX_RECENT_PROJECTS
@@ -1683,6 +1620,36 @@ class AppBackend(QObject):
         """'Don't show again' in the completion dialog's support row."""
         self.config.app_settings.hide_support_prompt = bool(hide)
         self.config.save_config()
+
+    @pyqtSlot(result="QStringList")
+    def shownAdvanced(self) -> list:
+        """Names of the advanced settings the Settings page shows now."""
+        return self.settings.shown_advanced()
+
+    @pyqtProperty(bool, notify=advancedNoteChanged)
+    def advancedNote(self) -> bool:
+        """The note that some settings are behind the developer settings is still due."""
+        app = self.config.app_settings
+        return not (app.developer_mode or app.advanced_note_seen)
+
+    @pyqtSlot()
+    def dismissAdvancedNote(self) -> None:
+        self.config.app_settings.advanced_note_seen = True
+        self.config.save_config()
+        self.advancedNoteChanged.emit()
+
+    @pyqtProperty(int, constant=True)
+    def windowWidth(self) -> int:
+        return self.config.app_settings.window_width
+
+    @pyqtProperty(int, constant=True)
+    def windowHeight(self) -> int:
+        return self.config.app_settings.window_height
+
+    @pyqtSlot(int, int)
+    def saveWindowSize(self, width: int, height: int) -> None:
+        self.config.app_settings.window_width = width
+        self.config.app_settings.window_height = height
 
     @pyqtSlot(result=bool)
     def launchGame(self) -> bool:
@@ -1725,16 +1692,21 @@ class AppBackend(QObject):
             self.logMessage.emit(
                 "error",
                 self._t(
-                    "log_select_game", "❌ Please select a game folder or EXE first."
+                    "log_select_game", "Please select a game folder or EXE first."
                 ),
             )
             return
 
-        if self._is_translating:
+        if self._toolbox_backend.busy:  # it may be changing the same files
+            self.logMessage.emit("warning", self._t("app_busy", "Another operation is in progress..."))
+            return
+        if self._is_translating or not self._game_backend.check():
             return
 
         self._retranslate_from_scratch = bool(from_scratch)
         self._is_translating = True
+        self._completion_stats_data = {}  # an early failure must not show the last run's result
+        self.completionStatsChanged.emit()
         self.translationStarted.emit()
         self._start_pipeline_translation()
 
@@ -1770,8 +1742,8 @@ class AppBackend(QObject):
             self._refresh_active_translator()
 
             # Pipeline oluştur ve yapılandır
-            self.pipeline = TranslationPipeline(self.config, self.translation_manager)
-            target_path = self._tl_source_path if self._tl_mode else self._project_path
+            self.pipeline = GameRunner(self.config, self.translation_manager)
+            module = self._game_backend.module()
             
             # Ensure target and source languages are freshly synced from config
             effective_target = self.config.normalize_renpy_language_code(
@@ -1781,16 +1753,13 @@ class AppBackend(QObject):
             effective_source = self.config.translation_settings.source_language or "auto"
 
             self.pipeline.configure(
-                game_exe_path=target_path,
+                module, self._game_backend.run_path(),
                 target_language=self._target_language,
                 source_language=effective_source,
                 engine=self._selected_engine,
-                auto_unren=self.config.app_settings.unren_auto_download,
                 use_proxy=self.config.proxy_settings.enabled,
-                include_deep_scan=self.config.translation_settings.enable_deep_scan,
-                include_rpyc=self.config.translation_settings.enable_rpyc_reader,
-                is_tl_mode=self._tl_mode,
-                retranslate_from_scratch=bool(getattr(self, "_retranslate_from_scratch", False)),
+                from_scratch=bool(getattr(self, "_retranslate_from_scratch", False)),
+                options={**module.run_options(self.config), "tl_mode": self._tl_mode},
             )
 
             # The pipeline calls its listeners in the worker thread. Listen through
@@ -1805,7 +1774,7 @@ class AppBackend(QObject):
 
             self.logMessage.emit(
                 "info",
-                self._t("log_translation_starting", "🚀 Translation starting..."),
+                self._t("log_translation_starting", "Translation starting..."),
             )
 
             # Worker thread'de pipeline'ı çalıştır
@@ -1814,7 +1783,7 @@ class AppBackend(QObject):
 
         except Exception as exc:
             self.logger.exception("[AppBackend] startTranslation error")
-            self.logMessage.emit("error", f"❌ Translation start error: {exc}")
+            self.logMessage.emit("error", f"Translation start error: {exc}")
             self.alert_failure(str(exc))
             self._is_translating = False
             self.translationFinished.emit(False, str(exc))
@@ -1827,7 +1796,7 @@ class AppBackend(QObject):
         if ok:
             self._start_pipeline_translation(builtin_server_ready=True)
             return
-        self.logMessage.emit("error", f"❌ {error}")
+        self.logMessage.emit("error", str(error))
         self.alert_failure(error)
         self._is_translating = False
         self.translationFinished.emit(False, error)
@@ -1840,14 +1809,16 @@ class AppBackend(QObject):
             self._preparing_builtin_server = False
             self._is_translating = False
             self.logMessage.emit(
-                "warning", self._t("log_stop_requested", "⏹ Stop request sent...")
+                "warning", self._t("log_stop_requested", "Stop request sent...")
             )
+            self._completion_stats_data = {"outcome": "stopped"}
+            self.completionStatsChanged.emit()
             self.translationFinished.emit(False, "stopped")
             return
         if self.pipeline and self._is_translating:
             self.pipeline.stop()
             self.logMessage.emit(
-                "warning", self._t("log_stop_requested", "⏹ Stop request sent...")
+                "warning", self._t("log_stop_requested", "Stop request sent...")
             )
             if wait_ms > 0 and self.pipeline_worker and self.pipeline_worker.isRunning():
                 self.pipeline_worker.wait(wait_ms)
@@ -1919,12 +1890,22 @@ class AppBackend(QObject):
         same = stats.get("same_as_source", 0)
         playable_count = stats.get("playable_count", translated + same)
         playable_pct = stats.get("playable_pct", round((playable_count / total * 100.0) if total else 100.0, 1))
+        # What the window calls this run: "complete", "stopped", "partial", "failed".
+        # A run stopped before any line was translated ends in the IDLE stage.
+        user_stopped = not success and getattr(result, "stage", None) == PipelineStage.IDLE
+        outcome = stats.get("outcome", "complete") if success else ("stopped" if user_stopped else "failed")
         app = self.config.app_settings
         if success and translated:
             app.completed_runs += 1
             self.config.save_config()
         self._completion_stats_data = {
-            "show_support": bool(success and app.completed_runs >= SUPPORT_PROMPT_MIN_RUNS and not app.hide_support_prompt),
+            "outcome": outcome,
+            "stop_reason": stats.get("stop_reason", ""),
+            "left": stats.get("left", 0),
+            "kept": stats.get("kept", same),
+            "not_reached": stats.get("not_reached", 0),
+            "write_failures": stats.get("write_failures", 0),
+            "show_support": bool(outcome == "complete" and app.completed_runs >= SUPPORT_PROMPT_MIN_RUNS and not app.hide_support_prompt),
             "total": total,
             "translated": translated,
             "same_as_source": same,
@@ -1941,22 +1922,30 @@ class AppBackend(QObject):
 
         # Tamamlanma özeti
         if success:
-            title = "✅ Çeviri Tamamlandı"
+            title = "Çeviri Tamamlandı"
             diag_path = getattr(result, "error", "") or ""
             # Diagnostic path'i stats'tan almayı dene
             if stats and "diagnostic_path" in stats:
                 diag_path = stats["diagnostic_path"]
             self.completionSummary.emit(title, message, output_path, diag_path, 0)
-            self.send_desktop_notification(
-                "desktop_notify_complete_title",
-                "desktop_notify_complete_msg",
-                is_error=False,
-            )
+            if outcome == "complete":
+                self.send_desktop_notification(
+                    "desktop_notify_complete_title",
+                    "desktop_notify_complete_msg",
+                    is_error=False,
+                )
+            elif outcome == "partial" or stats.get("stop_reason"):  # not when the user pressed Stop
+                self.send_desktop_notification(
+                    "completion_title_partial",
+                    "desktop_notify_partial_msg",
+                    is_error=False,
+                )
+        elif user_stopped:
+            self.logMessage.emit("warning", message)
         else:
             error_detail = getattr(result, "error", "") or message
-            self.logMessage.emit("error", f"❌ Translation failed: {error_detail}")
-            if getattr(result, "stage", None) != PipelineStage.IDLE:  # IDLE: the user pressed Stop
-                self.alert_failure(error_detail)
+            self.logMessage.emit("error", f"Translation failed: {error_detail}")
+            self.alert_failure(error_detail)
             self.send_desktop_notification(
                 "desktop_notify_error_title",
                 "desktop_notify_error_msg",
@@ -1964,9 +1953,9 @@ class AppBackend(QObject):
             )
 
         try:
-            from src.core import run_state
+            from src.pipeline import run_state
             run_state.record_finish(self._run_state_path(), self._target_language, stats)
-            from src.core import estimate as est
+            from src.pipeline import estimate as est
             sent_to_engine = int(stats.get("sent", 0) or 0) - int(stats.get("cache_hits", 0) or 0)
             if self._run_started and not stats.get("stopped"):
                 est.record_run(self._engine_id_for(self._selected_engine), sent_to_engine,
@@ -1988,11 +1977,11 @@ class AppBackend(QObject):
 
             self.logMessage.emit(
                 "success",
-                self._t("log_settings_saved", "💾 Settings saved successfully."),
+                self._t("log_settings_saved", "Settings saved successfully."),
             )
         except Exception as exc:
             self.logger.exception("[AppBackend] saveSettings error")
-            self.logMessage.emit("error", f"❌ Settings save failed: {exc}")
+            self.logMessage.emit("error", f"Settings save failed: {exc}")
 
     def _autosave_config(self) -> None:
         try:
@@ -2033,6 +2022,7 @@ class AppBackend(QObject):
         try:
             self.settings.factory_reset()
             self._proxy_backend.reload()
+            self._game_backend.valuesChanged.emit()
 
             # Sync runtime engine state back to the default engine
             self._selected_engine = TranslationEngine.GOOGLE
@@ -2052,13 +2042,13 @@ class AppBackend(QObject):
                 "success",
                 self._t(
                     "log_factory_reset_done",
-                    "🔄 Factory reset complete. Restart the app for a clean start.",
+                    "Factory reset complete. Restart the app for a clean start.",
                 ),
             )
             return True
         except Exception as exc:
             self.logger.exception("[AppBackend] factoryReset error")
-            self.logMessage.emit("error", f"❌ Factory reset failed: {exc}")
+            self.logMessage.emit("error", f"Factory reset failed: {exc}")
             return False
 
     @pyqtSlot()
@@ -2082,7 +2072,7 @@ class AppBackend(QObject):
                 app.quit()
         except Exception as exc:
             self.logger.exception("[AppBackend] restartApplication error")
-            self.logMessage.emit("error", f"❌ Restart failed: {exc}")
+            self.logMessage.emit("error", f"Restart failed: {exc}")
 
     @pyqtProperty(bool, notify=updateMetadataChanged)
     def updateCanAutoUpdate(self) -> bool:
@@ -2118,7 +2108,7 @@ class AppBackend(QObject):
             return
 
         msg = self.config.get_ui_text("update_checking", "Checking for updates...")
-        self.logMessage.emit("info", f"🔍 {msg}")
+        self.logMessage.emit("info", msg)
         threading.Thread(
             target=self._check_updates_thread, args=(manual,), daemon=True
         ).start()
@@ -2152,7 +2142,7 @@ class AppBackend(QObject):
                 log_msg = self.config.get_ui_text(
                     "log_update_available", "Update available: {version}"
                 ).replace("{version}", result.latest_version)
-                self.logMessage.emit("success", f"🔔 {log_msg}")
+                self.logMessage.emit("success", log_msg)
                 self.updateAvailable.emit(
                     result.current_version,
                     result.latest_version,
@@ -2167,7 +2157,7 @@ class AppBackend(QObject):
                 )
                 if manual:
                     # The automatic check stays quiet when there is nothing new
-                    self.logMessage.emit("info", f"ℹ️ {msg}")
+                    self.logMessage.emit("info", msg)
                     self.updateCheckFinished.emit(False, msg)
         except RuntimeError as exc:
             # Underlying C++ object was destroyed while thread was finishing
@@ -2177,7 +2167,7 @@ class AppBackend(QObject):
                 err_msg = self.config.get_ui_text(
                     "log_update_check_failed", "Update check failed: {error}"
                 ).replace("{error}", str(exc))
-                self.logMessage.emit("error", f"❌ {err_msg}")
+                self.logMessage.emit("error", err_msg)
                 self.updateCheckFinished.emit(False, f"Update Check Failed: {exc}")
             except RuntimeError:
                 pass

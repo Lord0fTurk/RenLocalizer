@@ -2,6 +2,7 @@ name: Tests
 
 on:
   # Pushes to main run these through release.yml, which also builds.
+  # macOS is in tests-macos.yml so a busy runner queue cannot hold a release.
   pull_request:
   workflow_dispatch:
   workflow_call:
@@ -33,10 +34,6 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         python-version: ['3.11', '3.12', '3.13', '3.14']
-        include:
-          # macOS (Apple Silicon): one job on the Python the release DMG is built with
-          - os: macos-15
-            python-version: '3.12'
 
     steps:
       - name: Checkout code
@@ -92,7 +89,7 @@ jobs:
           export RENLOCALIZER_QT_SMOKE_TEST="1"
           xvfb-run -a python run.py
 
-      - name: Smoke test source Qt startup (Windows/macOS)
+      - name: Smoke test source Qt startup (Windows)
         if: runner.os != 'Linux'
         shell: bash
         run: |

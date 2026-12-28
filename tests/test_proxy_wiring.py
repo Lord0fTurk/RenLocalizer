@@ -7,8 +7,9 @@ import re
 from pathlib import Path
 from types import SimpleNamespace
 
-from src.core.proxy_manager import ProxyManager
-from src.core.translators.base import TranslationEngine, TranslationRequest
+from src.translation.proxy_manager import ProxyManager
+from src.translation.base import TranslationEngine, TranslationRequest
+from src.games.renpy.guard import RENPY_GUARD
 
 SRC = Path(__file__).resolve().parents[1] / "src"
 
@@ -82,7 +83,7 @@ def test_bing_and_libretranslate_keep_their_proxy_and_config_managers():
     # Both passed (proxy_manager, config_manager) positionally into
     # BaseTranslator(api_key, proxy_manager, config_manager): the proxy manager
     # became the API key and the config manager became the "proxy manager".
-    from src.core.translators.services import BingTranslator, LibreTranslateTranslator
+    from src.translation.services import BingTranslator, LibreTranslateTranslator
 
     pm, cfg = manager(), object()
     for translator in (
@@ -95,7 +96,7 @@ def test_bing_and_libretranslate_keep_their_proxy_and_config_managers():
 
 
 def test_proxy_url_respects_the_per_translator_switch():
-    from src.core.translators.services import BingTranslator
+    from src.translation.services import BingTranslator
 
     t = BingTranslator(proxy_manager=manager())
     t.set_proxy_enabled(False)
@@ -121,7 +122,7 @@ class _Resp:
 
 
 def test_nvidia_requests_go_through_the_proxy():
-    from src.core.translators.nvidia import NvidiaTranslator
+    from src.translation.nvidia import NvidiaTranslator
 
     seen = []
 
@@ -136,7 +137,7 @@ def test_nvidia_requests_go_through_the_proxy():
         return Session()
 
     t._get_session = get_session
-    req = TranslationRequest(text="Hello", source_lang="en", target_lang="tr", engine=TranslationEngine.NVIDIA)
+    req = TranslationRequest(text="Hello", source_lang="en", target_lang="tr", engine=TranslationEngine.NVIDIA, guard=RENPY_GUARD)
     asyncio.run(t.probe_endpoint())
     out = asyncio.run(t.translate_batch([req]))
     assert out[0].success
@@ -144,7 +145,7 @@ def test_nvidia_requests_go_through_the_proxy():
 
 
 def test_openai_family_uses_the_proxy_but_local_servers_never_do(monkeypatch):
-    import src.core.ai_translator as ai
+    import src.translation.ai_translator as ai
 
     captured = {}
 
@@ -171,7 +172,7 @@ def test_openai_family_uses_the_proxy_but_local_servers_never_do(monkeypatch):
 
 
 def test_every_google_request_carries_the_proxy_and_verifies_tls():
-    source = (SRC / "core" / "translators" / "google.py").read_text(encoding="utf-8")
+    source = (SRC / "translation" / "google.py").read_text(encoding="utf-8")
     calls = list(re.finditer(r"session\.(?:get|post)\(", source))
     assert len(calls) >= 9
     for match in calls:
@@ -182,5 +183,5 @@ def test_every_google_request_carries_the_proxy_and_verifies_tls():
         call = source[match.start():i]
         line = source.count("\n", 0, match.start()) + 1
         assert "proxy=" in call, f"google.py:{line} sends a request without the proxy"
-    for path in (SRC / "core" / "translators").glob("*.py"):
+    for path in (SRC / "translation").glob("*.py"):
         assert "ssl=False" not in path.read_text(encoding="utf-8"), f"{path.name} disables TLS verification"

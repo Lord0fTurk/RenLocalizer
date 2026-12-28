@@ -6,7 +6,7 @@ Verifies that delimiter groups (<A|B|C>) produce individual segment
 translations alongside the combined block, so Ren'Py's runtime vary()
 can find each segment independently.
 """
-from src.core.syntax_guard import split_angle_pipe_groups, rejoin_angle_pipe_groups, split_delimited_text
+from src.games.renpy.syntax_guard import split_angle_pipe_groups, rejoin_angle_pipe_groups, split_delimited_text
 
 
 class TestAtomicSegmentSplit:
@@ -443,7 +443,7 @@ class TestStringsJsonSegmentSplitting:
         Simulate the segment splitting logic from _generate_strings_json.
         Takes a mapping dict, splits angle-pipe AND bare-pipe groups, returns updated mapping.
         """
-        from src.core.syntax_guard import split_angle_pipe_groups, split_delimited_text
+        from src.games.renpy.syntax_guard import split_angle_pipe_groups, split_delimited_text
         _seg_additions = {}
         for m_orig, m_trans in list(mapping.items()):
             # Path 1: Angle-pipe groups (<A|B|C>)

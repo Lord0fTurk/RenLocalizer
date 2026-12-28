@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import unittest
 from types import SimpleNamespace
-from src.core.proxy_manager import ProxyManager, ProxyInfo
+from src.translation.proxy_manager import ProxyManager, ProxyInfo
 
 
 class TestProxyManager(unittest.TestCase):

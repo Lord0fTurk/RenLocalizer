@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Text inside a creator-defined statement is a string, not a say statement with an id of its own."""
-from src.core.parser import RenPyParser
+from src.games.renpy.extract.parser import RenPyParser
 
 SCRIPT = '''\
 label chat:

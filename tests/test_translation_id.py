@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from src.core.tl_parser import TLParser
+from src.games.renpy.extract.tl_parser import TLParser
 
 
 def test_translation_id_roundtrip(tmp_path: Path):

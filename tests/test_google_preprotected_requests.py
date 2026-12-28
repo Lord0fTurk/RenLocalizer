@@ -1,4 +1,5 @@
-from src.core.translator import GoogleTranslator, TranslationEngine, TranslationRequest
+from src.translation import GoogleTranslator, TranslationEngine, TranslationRequest
+from src.games.renpy.guard import RENPY_GUARD
 
 
 def test_google_preprotected_request_skips_reprotect():
@@ -14,7 +15,7 @@ def test_google_preprotected_request_skips_reprotect():
             "preprotected": True,
             "placeholders": placeholders,
             "original_text": "Merhaba [player]",
-        },
+        }, guard=RENPY_GUARD,
     )
 
     protected_text, prepared_placeholders, use_html = translator._prepare_request_protection(req)
@@ -32,7 +33,7 @@ def test_google_non_preprotected_request_uses_token_protection():
         source_lang="en",
         target_lang="tr",
         engine=TranslationEngine.GOOGLE,
-        metadata={},
+        metadata={}, guard=RENPY_GUARD,
     )
 
     protected_text, placeholders, use_html = translator._prepare_request_protection(req)

@@ -4,8 +4,8 @@ import zlib
 
 import pytest
 
-from src.utils.extraction_ledger import LEDGER_NAME
-from src.utils.unrpa_adapter import UnrpaAdapter
+from src.games.renpy.archive.extraction_ledger import LEDGER_NAME
+from src.games.renpy.archive.unrpa_adapter import UnrpaAdapter
 
 
 def _rpa(path, files):

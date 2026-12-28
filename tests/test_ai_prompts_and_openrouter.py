@@ -5,14 +5,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.core.ai_prompts import build_translation_prompt
-from src.core.ai_translator import (
+from src.translation.ai_prompts import build_translation_prompt
+from src.translation.ai_translator import (
     OPENROUTER_MIN_CONCURRENCY,
     OpenRouterTranslator,
     ai_request_concurrency,
 )
-from src.core.pipeline.translating import get_effective_translation_batch_size
-from src.core.translators.base import TranslationEngine
+from src.pipeline.translating import get_effective_translation_batch_size
+from src.translation.base import TranslationEngine
+from src.games.renpy.guard import RENPY_GUARD
 
 
 def _config(**overrides):
@@ -28,20 +29,20 @@ def _config(**overrides):
 
 @pytest.mark.parametrize("output_format", ["single", "scene", "xml", "json"])
 def test_prompt_describes_the_placeholders_that_are_really_sent(output_format):
-    xml = build_translation_prompt("English", "German", output_format, True)
+    xml = build_translation_prompt("English", "German", output_format, True, context=RENPY_GUARD.prompt_context)
     assert '<ph id="N">' in xml and "__PH_" not in xml
-    tokens = build_translation_prompt("English", "German", output_format, False)
+    tokens = build_translation_prompt("English", "German", output_format, False, context=RENPY_GUARD.prompt_context)
     assert "__PH_0__" in tokens and "<ph id" not in tokens
 
 
 def test_prompt_carries_no_other_language():
-    prompt = build_translation_prompt("English", "Japanese", "json")
+    prompt = build_translation_prompt("English", "Japanese", "json", context=RENPY_GUARD.prompt_context)
     assert "Japanese" in prompt
     assert "Merhaba" not in prompt and "Turkish" not in prompt
 
 
 def test_custom_prompt_keeps_the_technical_rules():
-    prompt = build_translation_prompt("English", "French", "scene", True, "Translate like a pirate.")
+    prompt = build_translation_prompt("English", "French", "scene", True, "Translate like a pirate.", context=RENPY_GUARD.prompt_context)
     assert prompt.startswith("Translate like a pirate.")
     assert '<ph id="N">' in prompt and "[N] translation" in prompt
 
@@ -109,9 +110,9 @@ def _translator_answering(*answers, **overrides):
 
 
 def _request(text):
-    from src.core.translators.base import TranslationRequest
+    from src.translation.base import TranslationRequest
 
-    return TranslationRequest(text, "en", "tr", TranslationEngine.OPENAI)
+    return TranslationRequest(text, "en", "tr", TranslationEngine.OPENAI, guard=RENPY_GUARD)
 
 
 def test_a_rate_limit_is_not_quota_until_nothing_has_succeeded_for_a_while():
@@ -142,7 +143,7 @@ def test_cut_off_batch_asks_the_unfinished_lines_again():
 
 
 def test_openrouter_batches_are_larger_and_get_more_tokens():
-    from src.core.ai_translator import ai_lines_per_request
+    from src.translation.ai_translator import ai_lines_per_request
 
     assert ai_lines_per_request(_config(), TranslationEngine.OPENAI) == 30
     assert ai_lines_per_request(_config(selected_engine="openai"), TranslationEngine.OPENAI) == 15
@@ -172,8 +173,8 @@ def test_translator_and_module_warnings_reach_the_log_file(tmp_path, monkeypatch
     logger_module.setup_logger()
     try:
         logging.getLogger("OpenRouterTranslator").warning("from the class logger")
-        logging.getLogger("src.core.ai_translator").error("from the module logger")
-        logging.getLogger("src.core.rpyc_reader").info("per-line trace")
+        logging.getLogger("src.translation.ai_translator").error("from the module logger")
+        logging.getLogger("src.games.renpy.extract.rpyc_reader").info("per-line trace")
         text = (tmp_path / "log.txt").read_text(encoding="utf-8")
         assert "from the class logger" in text and "from the module logger" in text
         assert "per-line trace" not in text
@@ -194,7 +195,7 @@ def test_translator_and_module_warnings_reach_the_log_file(tmp_path, monkeypatch
     ("openai", "", "", "gpt-4o-mini"),
 ])
 def test_model_field_shows_the_model_that_is_sent(engine, stored, url, used):
-    from src.core.ai_translator import effective_openai_model
+    from src.translation.ai_translator import effective_openai_model
 
     assert effective_openai_model(engine, stored, url) == used
 
@@ -206,7 +207,7 @@ def test_model_field_shows_the_model_that_is_sent(engine, stored, url, used):
 def test_only_an_empty_account_stops_on_402(tmp_path, monkeypatch, message, calls, stops_run):
     from unittest.mock import AsyncMock, MagicMock
 
-    from src.core import ai_translator as ai
+    from src.translation import ai_translator as ai
     from src.utils.config import ConfigManager
 
     class Refused(Exception):

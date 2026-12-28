@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from src.core.translator import TranslationEngine, TranslationManager, TranslationResult
+from src.translation import TranslationEngine, TranslationManager, TranslationResult
 
 
 def test_save_cache_persists_empty_cache_to_disk(tmp_path: Path) -> None:

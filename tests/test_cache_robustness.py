@@ -5,7 +5,7 @@ import json
 import os
 from collections import OrderedDict
 
-from src.core.translator import TranslationEngine, TranslationManager, TranslationResult
+from src.translation import TranslationEngine, TranslationManager, TranslationResult
 from src.utils.encoding import read_json_safely, save_json_safely
 
 

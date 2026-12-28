@@ -16,9 +16,9 @@ import re
 
 import pytest
 
-from src.core.parser import RenPyParser
-from src.core.pipeline.extraction import collapse_source_whitespace, encode_say_string_for_tlid
-from src.core.tl_parser import TLParser
+from src.games.renpy.extract.parser import RenPyParser
+from src.games.renpy.extract.extraction import collapse_source_whitespace, encode_say_string_for_tlid
+from src.games.renpy.extract.tl_parser import TLParser
 from src.utils.config import ConfigManager
 
 
@@ -74,7 +74,7 @@ def test_menu_caption_is_marked_and_choice_dialogue_is_not(entries):
 
 
 def test_generated_ids_match_renpy(tmp_path, entries):
-    from src.core.pipeline.extraction import generate_native_tlid_content
+    from src.games.renpy.extract.extraction import generate_native_tlid_content
 
     for e in entries:
         e.setdefault("file_path", str(tmp_path / "game" / "s.rpy"))
@@ -161,7 +161,7 @@ CODE = [
 
 @pytest.mark.parametrize("text", DIALOGUE)
 def test_dialogue_is_kept(text):
-    from src.core.output_formatter import RenPyOutputFormatter
+    from src.games.renpy.extract.output_formatter import RenPyOutputFormatter
 
     assert RenPyParser(ConfigManager()).is_meaningful_text(text)
     assert not RenPyOutputFormatter()._should_skip_translation(text)
@@ -173,7 +173,7 @@ def test_code_and_paths_are_still_rejected(text):
 
 
 def test_say_tail_is_part_of_the_id_and_kept_on_the_translated_line(tmp_path):
-    from src.core.pipeline.extraction import generate_native_tlid_content
+    from src.games.renpy.extract.extraction import generate_native_tlid_content
 
     path = tmp_path / "game" / "t.rpy"
     path.parent.mkdir()
@@ -202,8 +202,8 @@ def test_say_tail_is_part_of_the_id_and_kept_on_the_translated_line(tmp_path):
 
 
 def test_rpyc_say_keeps_nointeract_and_with():
-    from src.core.pipeline.extraction import generate_native_tlid_content
-    from src.core.rpyc_reader import ASTTextExtractor, FakeLabel, FakeSay
+    from src.games.renpy.extract.extraction import generate_native_tlid_content
+    from src.games.renpy.extract.rpyc_reader import ASTTextExtractor, FakeLabel, FakeSay
 
     label = FakeLabel()
     label.name = "pick"
@@ -252,7 +252,7 @@ def test_quoted_speaker_keeps_its_quotes_in_id_and_line(tmp_path):
     """'"Agent" "..."' is a say statement with a string speaker. Ren'Py hashes
     it with the quotes; written as 'Agent "..."' the line would also name an
     undefined variable (NameError). Verified on Edge of Desire (Ren'Py 8.5.3)."""
-    from src.core.pipeline.extraction import generate_native_tlid_content
+    from src.games.renpy.extract.extraction import generate_native_tlid_content
 
     path = tmp_path / "game" / "q.rpy"
     path.parent.mkdir()
@@ -276,7 +276,7 @@ def test_quoted_speaker_keeps_its_quotes_in_id_and_line(tmp_path):
 
 
 def test_narrated_menu_question_is_a_string_not_a_say_block(entries, tmp_path):
-    from src.core.pipeline.extraction import generate_native_tlid_content
+    from src.games.renpy.extract.extraction import generate_native_tlid_content
 
     for e in entries:
         e.setdefault("file_path", str(tmp_path / "game" / "s.rpy"))

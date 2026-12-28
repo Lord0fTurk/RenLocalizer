@@ -6,7 +6,7 @@ v3.5 düzeltmeleri:
 2. inject_missing_placeholders: Google'ın tamamen sildiği tokenları oransal pozisyona enjekte eder
 """
 
-from src.core.syntax_guard import (
+from src.games.renpy.syntax_guard import (
     protect_renpy_syntax,
     restore_renpy_syntax,
     validate_translation_integrity,

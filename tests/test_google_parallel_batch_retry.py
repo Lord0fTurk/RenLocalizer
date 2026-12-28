@@ -3,13 +3,14 @@
 import asyncio
 from pathlib import Path
 
-from src.core.translators.base import TranslationEngine, TranslationRequest, TranslationResult
-from src.core.translators.google import GoogleTranslator
+from src.translation.base import TranslationEngine, TranslationRequest, TranslationResult
+from src.translation.google import GoogleTranslator
 from src.utils.config import ConfigManager
+from src.games.renpy.guard import RENPY_GUARD
 
 
 def _req(text):
-    return TranslationRequest(text=text, source_lang="en", target_lang="tr", engine=TranslationEngine.GOOGLE)
+    return TranslationRequest(text=text, source_lang="en", target_lang="tr", engine=TranslationEngine.GOOGLE, guard=RENPY_GUARD)
 
 
 def _res(src, out, ok=True, conf=0.9):

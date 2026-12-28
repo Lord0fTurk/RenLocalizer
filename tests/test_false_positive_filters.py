@@ -13,7 +13,7 @@ Covers:
 """
 
 import pytest
-from src.core.output_formatter import RenPyOutputFormatter
+from src.games.renpy.extract.output_formatter import RenPyOutputFormatter
 
 
 @pytest.fixture
@@ -464,7 +464,7 @@ class TestParserParity:
 
     @pytest.fixture
     def parser(self):
-        from src.core.parser import RenPyParser
+        from src.games.renpy.extract.parser import RenPyParser
         return RenPyParser(config_manager=None)
 
     @pytest.mark.parametrize("text", [
@@ -533,3 +533,125 @@ class TestShortNonLatinLines:
     @pytest.mark.parametrize("text", ["\ufffd\ufffd\ufffd", "\ue001\ue002ab", "z\x8fX\x90"])
     def test_binary_junk_is_still_skipped(self, fmt, text):
         assert fmt._should_skip_translation(text) is True
+
+
+# ==================================================================
+# 2.8.21: TECHNICAL REN'PY SETTINGS (build.*, config.save_directory)
+# ==================================================================
+class TestTechnicalRenpySettings:
+    """build.name and config.save_directory hold file and folder names.
+    Deep scan read `define build.name = "..."` as a "name" key and wrote
+    the value to tl/ as a string to translate. Only config.name, which the
+    author marked with _(), is player-facing text in options.rpy."""
+
+    OPTIONS_RPY = (
+        'define config.name = _("Night Garden")\n'
+        'define gui.show_name = True\n'
+        'define config.version = "1.2"\n'
+        'define build.name = "NightGarden"\n'
+        'define build.directory_name = "Garden-1.2"\n'
+        'define build.executable_name = "Garden"\n'
+        'define config.save_directory = "NightGarden-1712345678"\n'
+    )
+
+    # Older templates set the same values inside python blocks.
+    OLD_OPTIONS_RPY = (
+        'python early:\n'
+        '    config.save_directory = "NightGarden-1712345678"\n'
+        '\n'
+        'init -1 python hide:\n'
+        '    config.name = "Night Garden"\n'
+        '    config.version = "1.2"\n'
+        '\n'
+        'init python:\n'
+        '    build.name = "Garden"\n'
+        '    build.directory_name = "Garden-1.2"\n'
+        '    build.executable_name = "Garden"\n'
+    )
+
+    @pytest.fixture
+    def parser(self):
+        from src.games.renpy.extract.parser import RenPyParser
+        # No config: every deep extraction feature is on.
+        return RenPyParser(config_manager=None)
+
+    @pytest.mark.parametrize("source", [OPTIONS_RPY, OLD_OPTIONS_RPY])
+    def test_only_the_game_name_is_extracted(self, parser, tmp_path, source):
+        game = tmp_path / "game"
+        game.mkdir()
+        options = game / "options.rpy"
+        options.write_text(source, encoding="utf-8")
+
+        for scan in (parser.extract_text_entries, parser.deep_scan_strings, parser.deep_scan_strings_ast):
+            texts = {e["text"] for e in scan(options)}
+            assert texts <= {"Night Garden"}, f"{scan.__name__} extracted {texts}"
+
+        results = parser.extract_combined(
+            str(game), include_rpy=True, include_rpyc=True, include_deep_scan=True,
+            recursive=True, exclude_dirs=["tl"],
+        )
+        assert {e["text"] for entries in results.values() for e in entries} == {"Night Garden"}
+
+    def test_rpyc_without_source(self):
+        """options.rpyc only: Ren'Py pickles `define build.name` as
+        store "store.build", varname "name"."""
+        from src.games.renpy.extract.rpyc_reader import ASTTextExtractor, FakeDefine, FakePyCode, FakePython
+
+        def code(source):
+            obj = FakePyCode()
+            obj.source = source
+            return obj
+
+        def define(store, varname, source):
+            node = FakeDefine()
+            node.store, node.varname, node.code = store, varname, code(source)
+            return node
+
+        block = FakePython()
+        block.code = code(
+            'build.name = "Garden"\n'
+            'build.executable_name = "Garden"\n'
+            'config.save_directory = "NightGarden-1712345678"\n'
+        )
+        nodes = [
+            define("store.config", "name", '_("Night Garden")'),
+            define("store.config", "version", '"1.2"'),
+            define("store.build", "name", '"Garden"'),
+            define("store.build", "directory_name", '"Garden-1.2"'),
+            define("store.config", "save_directory", '"NightGarden-1712345678"'),
+            block,
+        ]
+        extractor = ASTTextExtractor(None)
+        extractor.current_file = "options.rpyc"
+        for node in nodes:
+            extractor._process_node(node)
+        assert {t.text for t in extractor.extracted} == {"Night Garden"}
+
+    @pytest.mark.parametrize("name, technical", [
+        ("build.name", True),
+        ("build.directory_name", True),
+        ("build.executable_name", True),
+        ("store.build.name", True),
+        ("config.save_directory", True),
+        ("config.name", False),
+        ("gui.about", False),
+        ("quest_name", False),
+    ])
+    def test_variable_names(self, name, technical):
+        from src.games.renpy.extract.deep_extraction import DeepVariableAnalyzer, is_technical_renpy_setting
+        assert is_technical_renpy_setting(name) is technical
+        assert DeepVariableAnalyzer().is_likely_translatable(name) is not technical
+
+    @pytest.mark.parametrize("line, technical", [
+        ('define build.name = "Garden"', True),
+        ('define -2 build.name = "Garden"', True),
+        ('build.directory_name = "Garden-1.2"', True),
+        ('$ config.save_directory = "Garden-1"', True),
+        ('define config.name = _("Night Garden")', False),
+        ('if build.name == "Garden":', False),
+        ('define e = Character("Eileen")', False),
+    ])
+    def test_assignment_lines(self, line, technical):
+        from src.games.renpy.extract.deep_extraction import assigns_technical_setting
+        assert assigns_technical_setting(line) is technical
+

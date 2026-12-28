@@ -13,16 +13,19 @@ import json
 import logging
 import time
 from pathlib import Path
-from typing import Optional
 
 
 from src.utils.config import ConfigManager, detect_system_target_language
-from src.core.translation_pipeline import TranslationPipeline, PipelineResult
-from src.core.translator import TranslationManager, TranslationEngine, PseudoTranslator
-from src.core.local_llm_server import LlamaServerManager, cleanup_stale_server
-from src.core.translators.factory import build_translator, engine_enum
+import src.games.registry as registry
+from src.games.base import GameModule, OptionSpec, RunFailed
+from src.games.describe import describe_game, solved_by_option
+from src.pipeline import GameRunner, PipelineResult
+from src.translation import TranslationManager, TranslationEngine, PseudoTranslator
+from src.translation.local_llm_server import LlamaServerManager, cleanup_stale_server
+from src.translation.factory import build_translator, engine_enum
 from src.utils.engine_registry import ENGINES as ENGINE_SPECS
-from src.core.proxy_manager import ProxyManager
+from src.utils.path_manager import folder_key, unwrap_mac_app
+from src.translation.proxy_manager import ProxyManager
 from src.version import VERSION
 
 # Rich Library
@@ -110,7 +113,7 @@ def print_banner():
     if not RICH_AVAILABLE:
         print(f"\n{'=' * 60}")
         print(f"       RenLocalizer CLI v{VERSION}")
-        print("       Ren'Py Game Translation Tool")
+        print("       Game Translation Tool")
         print(f"{'=' * 60}")
         return
 
@@ -124,7 +127,7 @@ def print_banner():
         "║   ██║  ██║███████╗██║ ╚████║  LOCALIZER           ║",
         "║   ╚═╝  ╚═╝╚══════╝╚═╝  ╚═══╝                     ║",
         "║                                                   ║",
-        f"║   CLI v{VERSION:<10s}  Ren'Py Translation Tool     ║",
+        f"║   CLI v{VERSION:<10s}  Game Translation Tool       ║",
         "║                                                   ║",
         "╚═══════════════════════════════════════════════════╝",
     ]
@@ -264,7 +267,7 @@ def clear_screen():
 # ============================================================
 
 class CliHandler:
-    def __init__(self, pipeline: TranslationPipeline, verbose: bool = False):
+    def __init__(self, pipeline: GameRunner, verbose: bool = False):
         self.pipeline = pipeline
         self.verbose = verbose
         self._progress = None
@@ -347,6 +350,11 @@ class CliHandler:
         console.print()
 
         if result.success:
+            outcome = (result.stats or {}).get('outcome', 'complete')
+            title, color = {
+                'stopped': ("⏹ Translation Stopped", BRAND_WARNING),
+                'partial': ("⚠️ Translation Not Finished", BRAND_WARNING),
+            }.get(outcome, ("✅ Translation Complete", BRAND_SUCCESS))
             if RICH_AVAILABLE:
                 result_table = Table(show_header=False, box=box.ROUNDED, padding=(0, 2))
                 result_table.add_column("", style=BRAND_DIM, min_width=16)
@@ -356,11 +364,11 @@ class CliHandler:
                     result_table.add_row("Translated", str(result.stats.get('translated', 0)))
                     result_table.add_row("Untranslated", str(result.stats.get('untranslated', 0)))
                 result_table.add_row("Duration", elapsed_str)
-                panel = Panel(result_table, title=f"[bold {BRAND_SUCCESS}]✅ Translation Complete[/]",
-                              subtitle=f"[{BRAND_DIM}]{result.message}[/]", border_style=BRAND_SUCCESS, padding=(1, 2))
+                panel = Panel(result_table, title=f"[bold {color}]{title}[/]",
+                              subtitle=f"[{BRAND_DIM}]{result.message}[/]", border_style=color, padding=(1, 2))
                 console.print(panel)
             else:
-                print(f"\n{'=' * 60}\nSUCCESS\n{result.message}\nDuration: {elapsed_str}\n{'=' * 60}")
+                print(f"\n{'=' * 60}\n{'SUCCESS' if outcome == 'complete' else outcome.upper()}\n{result.message}\nDuration: {elapsed_str}\n{'=' * 60}")
         else:
             if RICH_AVAILABLE:
                 panel = Panel(f"[bold]{result.message}[/]",
@@ -392,7 +400,7 @@ def setup_engines(config: ConfigManager, engine_id: str, lt_url: str = "", lt_ke
     proxy_manager.configure_from_settings(config.proxy_settings)
     translation_manager = TranslationManager(proxy_manager, config)
 
-    from src.core.translator import GoogleTranslator
+    from src.translation import GoogleTranslator
     google = GoogleTranslator(proxy_manager=proxy_manager, config_manager=config)
     translation_manager.add_translator(TranslationEngine.GOOGLE, google)
 
@@ -433,6 +441,129 @@ def setup_engines(config: ConfigManager, engine_id: str, lt_url: str = "", lt_ke
 
 
 # ============================================================
+# Which game, and its options
+# ============================================================
+
+class CliError(Exception):
+    """Ends the command with a message and an exit code (2: the command line must change)."""
+
+    def __init__(self, message: str, code: int = 1) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+# Flags from the time when Ren'Py was the only engine: attribute -> how they are typed.
+_RENPY_FLAGS = {
+    "tl": "--tl", "extract_rpa": "--extract-rpa", "delete_rpa": "--delete-rpa", "rpyc": "--rpyc",
+    "engine_common": "--engine-common", "language_init": "--language-init", "deep_scan": "--deep-scan",
+}
+
+
+def _game_type(args, path: str, config: ConfigManager) -> str:
+    """--game-type, else what the app remembers for this folder. "": detect it."""
+    chosen = getattr(args, "game_type", None) or "auto"
+    if chosen != "auto":
+        return chosen
+    if getattr(args, "tl", False):
+        return "renpy"
+    return config.app_settings.game_type_overrides.get(folder_key(path), "")
+
+
+def _several_engines(labels: dict) -> CliError:
+    lines = "\n".join(f"  --game-type {game_type}   {label}" for game_type, label in labels.items())
+    return CliError(f"This folder fits more than one engine. Name the right one:\n{lines}", 2)
+
+
+def _find_game(args, path: str, config: ConfigManager):
+    """(module, detection) of the game at *path*, or CliError."""
+    found = registry.detect_game(path, _game_type(args, path, config))
+    if len(found) > 1 and getattr(args, "ask_engine", False):
+        choice = print_menu("Which engine is this game made with?", [match.label for match in found])
+        found = [found[choice - 1]] if choice else found
+    if len(found) > 1:
+        raise _several_engines({match.game_type: match.label for match in found})
+    if not found:
+        engine = registry.known_unsupported(path)
+        raise CliError(f"{engine} games are not supported." if engine else
+                       "No supported game was found in this folder. If you know the engine, name it with --game-type.")
+    match = found[0]
+    if match.game_type != "renpy":
+        used = [flag for name, flag in _RENPY_FLAGS.items() if getattr(args, name, None) not in (None, False)
+                or (getattr(args, name, None) is False and name not in ("tl", "deep_scan"))]
+        if used:
+            raise CliError(f"{', '.join(used)} only works with Ren'Py games; this is a {match.label} game.", 2)
+    if not registry.is_available(match.game_type):
+        raise CliError(f"This is a {match.label} game. This version cannot translate it yet.")
+    return registry.load_module(match.game_type), match
+
+
+def _option_value(option: OptionSpec, text: str):
+    if option.kind == "switch":
+        value = {"on": True, "true": True, "yes": True, "1": True,
+                 "off": False, "false": False, "no": False, "0": False}.get(text.strip().lower())
+        if value is None:
+            raise CliError(f"--option {option.id}: use on or off.", 2)
+        return value
+    if option.kind == "choice" and text not in [choice.value for choice in option.choices]:
+        raise CliError(f"--option {option.id}: use one of {', '.join(choice.value for choice in option.choices)}.", 2)
+    if option.kind == "number":
+        try:
+            return int(text)
+        except ValueError:
+            raise CliError(f"--option {option.id}: use a whole number.", 2) from None
+    return option.clean(text)
+
+
+def _apply_options(module: GameModule, config: ConfigManager, given) -> None:
+    """--option name=value, for this run only."""
+    options = {option.id: option for option in module.options()}
+    for item in given or ():
+        name, equals, text = item.partition("=")
+        if name not in options or not equals:
+            raise CliError(f"--option {name}: not an option of {module.label} games, or no value given. "
+                           f"Write --option name=value with one of: {', '.join(options) or '-'}", 2)
+        module.set_option(config, options[name], _option_value(options[name], text))
+
+
+def run_inspect_command(args) -> int:
+    """Say what a folder holds. Never writes."""
+    path = os.path.abspath(args.input_path)
+    if not os.path.exists(path):
+        print_error(f"Path not found: {path}")
+        return 1
+    config = ConfigManager()
+    info = describe_game(path, config, _game_type(args, path, config))
+    if len(info["matches"]) > 1:
+        raise _several_engines({match["type"]: match["label"] for match in info["matches"]})
+    if info["game_type"]:
+        print_key_value("Engine", " ".join(filter(None, (info["engine_label"], info["engine_version"]))), "🎮")
+        print_key_value("Game", " ".join(filter(None, (info["name"], info["game_version"]))), "📁")
+        print_key_value("Translations", ", ".join(info["tl_languages"]) or "-", "🌍")
+        if info["game_type"] in registry.GAME_TYPES and registry.is_available(info["game_type"]):
+            module = registry.load_module(info["game_type"])
+            print_key_value("Options", ", ".join(option.id for option in module.options()) or "-", "⚙")
+    for notice in info["notices"]:
+        print_warning(config.get_ui_text(notice["key"], notice["default"]).replace("{engine}", notice.get("engine", "")))
+    return 0 if info["game_type"] else 1
+
+
+def run_revert_command(args) -> int:
+    """Take the translation out of a game again."""
+    path = os.path.abspath(args.input_path)
+    if not os.path.exists(path):
+        print_error(f"Path not found: {path}")
+        return 1
+    config = ConfigManager()
+    module, match = _find_game(args, path, config)
+    run_path = module.run_path(Path(path), match.root)
+    language = config.normalize_renpy_language_code(args.lang) if args.lang else ""
+    done = module.revert(run_path, config, language)
+    print_success(f"{done.files} files were taken out of the game.")
+    print_key_value("Kept in", done.backup, "📁")
+    return 0
+
+
+# ============================================================
 # Translate Command
 # ============================================================
 
@@ -446,7 +577,6 @@ def run_translate_command(args) -> int:
     if not input_path or not os.path.exists(input_path):
         print_error(f"Path not found: {input_path}")
         return 1
-    from src.utils.path_manager import unwrap_mac_app
     input_path = unwrap_mac_app(input_path)  # Game.app → Contents/Resources/autorun
 
     config = ConfigManager()
@@ -463,6 +593,13 @@ def run_translate_command(args) -> int:
                     setattr(section_obj, key, val)
                 if hasattr(section_obj, "__post_init__"):
                     section_obj.__post_init__()
+
+    module, match = _find_game(args, input_path, config)
+    _apply_options(module, config, getattr(args, "option", None))
+    if match.problem and not solved_by_option(module, config, match.problem):
+        raise CliError(config.get_ui_text(match.problem, match.problem))
+    is_renpy = module.id == "renpy"
+    run_path = module.run_path(Path(input_path), match.root)
 
     engine_id = args.engine
     ts = config.translation_settings
@@ -493,14 +630,17 @@ def run_translate_command(args) -> int:
 
     print_section_header("Translation Settings", "⚙")
     print_key_value("Input", input_path, "📁")
-    print_key_value("Mode", "existing tl/ folder" if is_tl_mode else "full game", "🧭")
+    print_key_value("Game", " ".join(filter(None, (match.label, match.version))), "🎮")
+    if is_renpy:
+        print_key_value("Mode", "existing tl/ folder" if is_tl_mode else "full game", "🧭")
     print_key_value("Engine", engine_id, "⚡")
     print_key_value("Source", source_lang, "🌍")
     print_key_value("Target", target_lang, "🌍")
-    if not is_tl_mode:
+    if is_renpy and not is_tl_mode:
         print_key_value("Extract .rpa", "on" if auto_unren else "off", "📦")
         print_key_value("Read .rpyc", "on" if include_rpyc else "off", "🧩")
-    print_key_value("Activate language in game", "on" if ts.activate_language_on_launch else "off (tl/ files only)", "🏳")
+    if is_renpy:
+        print_key_value("Activate language in game", "on" if ts.activate_language_on_launch else "off (tl/ files only)", "🏳")
     if include_deep_scan:
         print_key_value("Deep scan", "on", "🔍")
 
@@ -519,18 +659,17 @@ def run_translate_command(args) -> int:
     console.print()
 
     engine = ENGINE_MAP.get(engine_id, TranslationEngine.GOOGLE)
-    pipeline = TranslationPipeline(config, translation_manager)
+    pipeline = GameRunner(config, translation_manager)
     handler = CliHandler(pipeline, verbose=getattr(args, 'verbose', False))
     pipeline.configure(
-        game_exe_path=input_path, target_language=target_lang, source_language=source_lang,
-        engine=engine, auto_unren=auto_unren, use_proxy=use_proxy,
-        include_deep_scan=include_deep_scan,
-        include_rpyc=include_rpyc,
-        is_tl_mode=is_tl_mode,
-        retranslate_from_scratch=bool(getattr(args, 'from_scratch', False)),
+        module, run_path, target_language=target_lang, source_language=source_lang,
+        engine=engine, use_proxy=use_proxy,
+        from_scratch=bool(getattr(args, 'from_scratch', False)),
+        options={"auto_unren": auto_unren, "include_deep_scan": include_deep_scan,
+                 "include_rpyc": include_rpyc, "tl_mode": is_tl_mode} if is_renpy else module.run_options(config),
     )
 
-    from src.core.translation_pipeline import PipelineWorker
+    from src.pipeline import PipelineWorker
     worker = PipelineWorker(pipeline)
     worker.start()
 
@@ -574,6 +713,8 @@ def _apply_ai_overrides(config: ConfigManager, engine_id: str, args) -> None:
         keys.gemini_api_key = api_key or keys.gemini_api_key or os.environ.get("GEMINI_API_KEY", "")
         if model:
             ts.gemini_model = model
+    elif engine_id == "deepl":
+        keys.deepl_api_key = api_key or keys.deepl_api_key or os.environ.get("DEEPL_API_KEY", "")
     elif engine_id == "nvidia":
         keys.nvidia_api_key = api_key or keys.nvidia_api_key or os.environ.get("NVIDIA_API_KEY", "")
         if model:
@@ -740,7 +881,7 @@ def interactive_mode() -> dict:
             clear_screen(); print_banner()
             if RICH_AVAILABLE:
                 help_text = (
-                    f"[bold {BRAND_PRIMARY}]RenLocalizer[/] automatically translates Ren'Py visual novels.\n\n"
+                    f"[bold {BRAND_PRIMARY}]RenLocalizer[/] automatically translates games.\n\n"
                     f"[bold {BRAND_ACCENT}]ENGINES[/]\n"
                     f"  [bold]Google Translate[/] — Fast, free, 13 mirrors\n"
                     f"  [bold]OpenAI / DeepSeek[/] — API key required, best quality\n"
@@ -757,7 +898,7 @@ def interactive_mode() -> dict:
             else:
                 print("""
   HELP ───────────────────────────────────
-  RenLocalizer CLI translates Ren'Py games.
+  RenLocalizer CLI translates games.
   
   ENGINES: Google, Bing, OpenAI, DeepSeek, Gemini, Local LLM, LibreTranslate, Custom
 
@@ -781,6 +922,12 @@ def interactive_mode() -> dict:
 # Main Entry Point
 # ============================================================
 
+def _add_game_type(p: argparse.ArgumentParser, suppress: bool = False) -> None:
+    p.add_argument("--game-type", choices=("auto", *registry.GAME_TYPES),
+                   default=argparse.SUPPRESS if suppress else "auto",
+                   help="The game's engine, when it is not recognised or fits several (default: auto)")
+
+
 def _add_translate_options(p: argparse.ArgumentParser, suppress: bool) -> None:
     """Translation options shared by the top-level parser and 'translate'."""
     def d(value):
@@ -795,6 +942,9 @@ def _add_translate_options(p: argparse.ArgumentParser, suppress: bool) -> None:
     p.add_argument("--base-url", default=d(None), help="OpenAI-compatible endpoint (OpenRouter, LM Studio, Ollama...)")
     p.add_argument("--lt-url", default=d(""), help="LibreTranslate/Custom endpoint URL")
     p.add_argument("--lt-key", default=d(""), help="LibreTranslate/Custom API key")
+    _add_game_type(p, suppress)
+    p.add_argument("--option", action="append", default=d(None), metavar="NAME=VALUE",
+                   help="An option of the game's engine, for this run; repeatable ('inspect' lists the names)")
     p.add_argument("--tl", action="store_true", default=d(False),
                    help="Translate an existing game/tl/<lang> folder in place (auto-detected for tl paths)")
     p.add_argument("--from-scratch", action="store_true", default=d(False),
@@ -816,8 +966,19 @@ def _add_translate_options(p: argparse.ArgumentParser, suppress: bool) -> None:
 
 
 def main() -> int:
+    try:
+        return _main()
+    except CliError as exc:
+        print_error(str(exc))
+        return exc.code
+    except RunFailed as exc:
+        print_error(str(exc))
+        return 1
+
+
+def _main() -> int:
     parser = argparse.ArgumentParser(
-        description=f"RenLocalizer CLI v{VERSION} — Ren'Py Game Translation Tool",
+        description=f"RenLocalizer CLI v{VERSION} — Game Translation Tool",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     subparsers = parser.add_subparsers(dest='command', help='Available commands')
@@ -839,6 +1000,15 @@ def main() -> int:
                    help="Language folder under game/tl (default: the only one, or list them)")
     a.add_argument("--remove", action="store_true", help="Remove the activation file instead")
 
+    # INSPECT / REVERT
+    i = subparsers.add_parser('inspect', help='Show which engine a game is made with, without changing anything')
+    i.add_argument("input_path", help="Game folder or executable")
+    _add_game_type(i, suppress=True)
+    r = subparsers.add_parser('revert', help="Take RenLocalizer's translation out of a game (the files are kept)")
+    r.add_argument("input_path", help="Game folder or executable")
+    r.add_argument("--lang", "-t", default=None, help="Only this language (default: every one)")
+    _add_game_type(r, suppress=True)
+
     # PSEUDO
     p = subparsers.add_parser('pseudo', help='Generate pseudo-localized text for UI testing')
     p.add_argument("input_path", help="Path to game directory or tl folder")
@@ -855,7 +1025,7 @@ def main() -> int:
     argv = sys.argv[1:]
     # "RenLocalizerCLI <game> -t ru" (no command): argparse would read <game>
     # as the command name and fail, so the documented short form never worked.
-    if (argv and not any(a in ("translate", "pseudo", "activate-language") for a in argv)
+    if (argv and not any(a in subparsers.choices for a in argv)
             and any(not a.startswith("-") for a in argv)
             and not any(a in ("-h", "--help", "--version", "--check-update") for a in argv)):
         argv = ["translate"] + argv
@@ -879,7 +1049,7 @@ def main() -> int:
                 verbose=config.get('verbose', False), deep_scan=config.get('deep_scan', False),
                 config=None, lt_url='', lt_key='', command='translate',
                 tl=config.get('tl', False), extract_rpa=None, delete_rpa=None, rpyc=None, language_init=None,
-                api_key=None, model=None, base_url=None,
+                api_key=None, model=None, base_url=None, ask_engine=True,
             )
             return run_translate_command(ns)
         return 0
@@ -887,6 +1057,12 @@ def main() -> int:
     # Subcommands
     if args.command == 'translate' or args.command is None:
         return run_translate_command(args)
+
+    if args.command == 'inspect':
+        return run_inspect_command(args)
+
+    if args.command == 'revert':
+        return run_revert_command(args)
 
     if args.command == 'pseudo':
         return run_pseudo_command(args)
@@ -925,30 +1101,14 @@ def run_check_update_command() -> int:
 # Activate-Language Command
 # ============================================================
 
-def _resolve_game_dir(path: str) -> Optional[str]:
-    """game/ folder for a project root, game/ itself, a tl/ path, the exe or a macOS app."""
-    from src.utils.path_manager import unwrap_mac_app
-    path = unwrap_mac_app(os.path.abspath(path))
-    if os.path.isfile(path):
-        path = os.path.dirname(path)
-    parts = os.path.normpath(path).split(os.sep)
-    lowered = [p.lower() for p in parts]
-    if "tl" in lowered:
-        idx = len(lowered) - 1 - lowered[::-1].index("tl")
-        path = os.sep.join(parts[:idx]) or path
-    if os.path.basename(os.path.normpath(path)).lower() == "game" and os.path.isdir(path):
-        return path
-    candidate = os.path.join(path, "game")
-    return candidate if os.path.isdir(candidate) else None
-
-
 def run_activate_language_command(args) -> int:
     """Write (or remove) game/zzz_<lang>_language.rpy."""
-    from src.core.pipeline.saving import (
+    from src.games.renpy.folders import game_folder
+    from src.games.renpy.write.saving import (
         create_language_init_file, list_tl_languages, remove_language_init_files,
     )
 
-    game_dir = _resolve_game_dir(args.input_path)
+    game_dir = game_folder(args.input_path)
     if not game_dir:
         print_error(f"No game/ folder found for: {args.input_path}")
         return 1

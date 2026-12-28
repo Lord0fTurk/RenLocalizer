@@ -1,5 +1,5 @@
 """
-Tests for Native TLID generation (src/core/pipeline/extraction.py).
+Tests for Native TLID generation (src/games/renpy/extract/extraction.py).
 
 Covers two fixes:
 1. When a .rpyc-sourced entry already carries the real Ren'Py-assigned
@@ -13,7 +13,7 @@ Covers two fixes:
 import hashlib
 import re
 
-from src.core.pipeline.extraction import (
+from src.games.renpy.extract.extraction import (
     generate_native_tlid_content,
     encode_say_string_for_tlid,
 )

@@ -1,6 +1,6 @@
 import pytest
 import re
-from src.core.syntax_guard import protect_renpy_syntax, restore_renpy_syntax
+from src.games.renpy.syntax_guard import protect_renpy_syntax, restore_renpy_syntax
 
 @pytest.mark.parametrize("original,expected_placeholders", [
     ("[player] kazandı!", ["[player]"]),

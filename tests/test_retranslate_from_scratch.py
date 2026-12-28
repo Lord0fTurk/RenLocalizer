@@ -7,20 +7,20 @@ from pathlib import Path
 
 import pytest
 
-from src.core.pipeline.backup import (
+from src.games.renpy.write.backup import (
     backup_tl_language_dir,
     has_existing_tl_files,
     restore_tl_backup,
 )
-from src.core.pipeline.orchestrator import TranslationPipeline
-from src.core.tl_parser import TranslationEntry, TranslationFile
-from src.core.translators.base import (
+from renpy_helpers import RenPyRun
+from src.games.renpy.extract.tl_parser import TranslationEntry, TranslationFile
+from src.translation.base import (
     BaseTranslator,
     TranslationEngine,
     TranslationRequest,
     TranslationResult,
 )
-from src.core.translators.manager import TranslationManager
+from src.translation.manager import TranslationManager
 from src.utils.config import ConfigManager
 
 
@@ -86,7 +86,7 @@ def test_backup_and_restore_round_trip(tmp_path: Path):
 def test_collect_entries_queues_already_translated_lines_only_in_from_scratch(tmp_path: Path):
     cfg = _make_config(tmp_path)
     tm = TranslationManager(cfg)
-    pipeline = TranslationPipeline(cfg, tm)
+    pipeline = RenPyRun(cfg, tm)
 
     tl_file = TranslationFile(
         file_path=str(tmp_path / "script.rpy"),
@@ -109,12 +109,12 @@ def test_collect_entries_queues_already_translated_lines_only_in_from_scratch(tm
         ],
     )
 
-    pipeline.retranslate_from_scratch = False
-    normal_entries, _ = pipeline._collect_entries_to_translate([tl_file])
+    pipeline.configure(tmp_path, "turkish")
+    normal_entries, _ = pipeline.session._collect_entries_to_translate([tl_file])
     assert normal_entries == []
 
-    pipeline.retranslate_from_scratch = True
-    scratch_entries, _ = pipeline._collect_entries_to_translate([tl_file])
+    pipeline.configure(tmp_path, "turkish", retranslate_from_scratch=True)
+    scratch_entries, _ = pipeline.session._collect_entries_to_translate([tl_file])
     assert len(scratch_entries) == 2
     assert all(e.translated_text == "" for e in scratch_entries)
 
@@ -149,7 +149,7 @@ def test_from_scratch_bypasses_cross_engine_cache_and_dedups_within_session(tmp_
         encoding="utf-8",
     )
 
-    pipeline = TranslationPipeline(cfg, tm)
+    pipeline = RenPyRun(cfg, tm)
     pipeline.configure(
         game_exe_path=str(tl_dir),
         target_language="turkish",
@@ -185,7 +185,7 @@ def test_from_scratch_restores_backup_when_run_fails(tmp_path: Path):
     )
     rpy.write_text(original_content, encoding="utf-8")
 
-    pipeline = TranslationPipeline(cfg, tm)
+    pipeline = RenPyRun(cfg, tm)
     pipeline.configure(
         game_exe_path=str(tl_dir),
         target_language="turkish",
@@ -199,7 +199,7 @@ def test_from_scratch_restores_backup_when_run_fails(tmp_path: Path):
         rpy.write_text("# corrupted mid-run\n", encoding="utf-8")
         raise RuntimeError("simulated network crash")
 
-    pipeline.translate_existing_tl = _boom  # type: ignore[method-assign]
+    pipeline.session.extract = _boom
     results = []
     pipeline.finished.connect(results.append)
     pipeline.run()
@@ -210,7 +210,7 @@ def test_from_scratch_restores_backup_when_run_fails(tmp_path: Path):
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Requires Windows file sharing")
 def test_locked_strings_json_fails_before_export_and_restores_dialogue(tmp_path, monkeypatch):
-    from src.core import exporter
+    from src.games.renpy.write import exporter
 
     game_dir = tmp_path / "game"
     tl_dir = game_dir / "tl" / "turkish"
@@ -231,7 +231,7 @@ def test_locked_strings_json_fails_before_export_and_restores_dialogue(tmp_path,
     manager = TranslationManager(config)
     translator = _TaggingTranslator("Fresh")
     manager.add_translator(TranslationEngine.GOOGLE, translator)
-    pipeline = TranslationPipeline(config, manager)
+    pipeline = RenPyRun(config, manager)
     pipeline.configure(
         game_exe_path=str(tmp_path), target_language="turkish", source_language="en",
         engine=TranslationEngine.GOOGLE, auto_unren=False, include_rpyc=False,

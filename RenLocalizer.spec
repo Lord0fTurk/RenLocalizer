@@ -1,9 +1,10 @@
 # -*- mode: python ; coding: utf-8 -*-
+import importlib.util
 import os
 import re
 import sys
 from pathlib import Path
-from PyInstaller.utils.hooks import collect_submodules, collect_data_files
+from PyInstaller.utils.hooks import collect_all, collect_submodules, collect_data_files
 
 block_cipher = None
 project_dir = os.path.abspath(os.getcwd())
@@ -50,7 +51,7 @@ VSVersionInfo(
     StringFileInfo([
       StringTable("040904B0", [
         StringStruct("CompanyName", "RenLocalizer Contributors"),
-        StringStruct("FileDescription", "Ren'Py Visual Novel Localization Tool"),
+        StringStruct("FileDescription", "Game Translation Tool"),
         StringStruct("FileVersion", "{APP_VERSION}"),
         StringStruct("InternalName", "RenLocalizer"),
         StringStruct("OriginalFilename", "RenLocalizer.exe"),
@@ -83,6 +84,12 @@ hidden_imports += collect_submodules('openai')
 hidden_imports += collect_submodules('google.genai')
 hidden_imports += collect_submodules('fontTools')
 hidden_imports += collect_submodules('openpyxl')  # glossary .xlsx import/export (imported lazily)
+# Godot games (imported lazily): encrypted packages, compressed resources, right-to-left text
+hidden_imports += ['cryptography.hazmat.primitives.ciphers', 'cryptography.hazmat.decrepit.ciphers.modes',
+                   'arabic_reshaper', 'bidi']
+for _codec in ('compression.zstd', 'zstandard'):
+    if importlib.util.find_spec(_codec.split('.')[0]):
+        hidden_imports.append(_codec)
 hidden_imports += ['orjson']  # fast JSON serializer (imported inside try/except in encoding.py)
 # Credential store (src/utils/secret_store.py). The backend is imported by name
 # at runtime, and its platform libraries are imported lazily inside keyring.
@@ -93,6 +100,24 @@ for _secret_pkg in ('win32ctypes', 'secretstorage', 'jeepney'):
     except Exception:
         pass  # not installed on this platform
 
+
+# Unity games (imported lazily): native libraries and data files PyInstaller does not see by itself
+unity_binaries, unity_datas = [], []
+for _unity_pkg in ('UnityPy', 'TypeTreeGeneratorAPI', 'py7zr', 'archspec', 'fmod_toolkit'):
+    if importlib.util.find_spec(_unity_pkg):
+        _datas, _binaries, _hidden = collect_all(_unity_pkg)
+        unity_datas += _datas
+        unity_binaries += _binaries
+        hidden_imports += _hidden
+hidden_imports += ['lxml.etree', 'pefile', 'psutil']
+
+# RPG Maker games (imported lazily, and by the JavaScript helper process)
+for _rpg_pkg in ('tree_sitter', 'tree_sitter_javascript', 'lark', 'json5', 'rubymarshal', 'lz4'):
+    _datas, _binaries, _hidden = collect_all(_rpg_pkg)
+    unity_datas += _datas
+    unity_binaries += _binaries
+    hidden_imports += _hidden
+hidden_imports += ['src.games.rpgmaker.parsers.js_ast_worker']
 
 # Manual additions for specific edge cases
 hidden_imports.append('src.version')  # Ensure version module is bundled
@@ -115,11 +140,17 @@ datas_list = [
     (os.path.join(project_dir, 'locales'), 'locales'),
     (os.path.join(project_dir, 'icon.ico'), '.'),
     (os.path.join(project_dir, 'icon.png'), '.'),
+    (os.path.join(project_dir, 'icon-small.png'), '.'),
     # Add QML files
     (os.path.join(project_dir, 'src', 'gui', 'qml'), os.path.join('src', 'gui', 'qml')),
     # Add version.py for runtime reading
     (os.path.join(project_dir, 'src', 'version.py'), 'src'),
 ]
+
+# Unity: the libraries' data and the XUnity wrapper plugin that is copied into games
+datas_list += unity_datas
+datas_list.append((os.path.join(project_dir, 'src', 'games', 'unity', 'hook_manager', 'xunity_wrapper'),
+                   os.path.join('src', 'games', 'unity', 'hook_manager', 'xunity_wrapper')))
 
 # py3langid loads data/model.npz.xz at runtime and has no PyInstaller hook;
 # without it offline language detection silently never runs in the exe.
@@ -127,6 +158,7 @@ try:
     # cacert.pem: last-resort CA bundle for src/utils/net.py build_ssl_context()
     datas_list += collect_data_files('certifi')
     datas_list += collect_data_files('py3langid')
+    datas_list += collect_data_files('arabic_reshaper')  # its default configuration file
 except Exception:
     pass
 
@@ -136,7 +168,7 @@ if os.path.exists(os.path.join(project_dir, 'RenLocalizer.sh')):
 if os.path.exists(os.path.join(project_dir, 'RenLocalizerCLI.sh')):
     datas_list.append((os.path.join(project_dir, 'RenLocalizerCLI.sh'), '.'))
 
-binaries_list = []
+binaries_list = list(unity_binaries)
 
 if sys.platform == 'win32':
     try:
@@ -162,7 +194,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['PyQt5', 'tkinter', 'matplotlib', 'IPython', 'notebook', 'scipy.stats.tests'],
+    excludes=['PyQt5', 'tkinter', 'matplotlib', 'IPython', 'notebook', 'scipy', 'pandas', 'pytest', '_pytest'],
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
     cipher=block_cipher,
@@ -203,7 +235,7 @@ a_cli = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['PyQt5', 'tkinter', 'matplotlib', 'IPython', 'notebook', 'scipy.stats.tests',
+    excludes=['PyQt5', 'tkinter', 'matplotlib', 'IPython', 'notebook', 'scipy', 'pandas', 'pytest', '_pytest',
               'PyQt6.QtQuick', 'PyQt6.QtQml', 'PyQt6.QtOpenGL', 'PyQt6.QtNetwork', 'PyQt6.QtPrintSupport',
               'PyQt6.QtSvg', 'PyQt6.QtSvgWidgets', 'PyQt6.QtMultimedia', 'PyQt6.QtBluetooth'],
     win_no_prefer_redirects=False,

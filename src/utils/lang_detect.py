@@ -15,6 +15,8 @@ import re
 import threading
 from typing import Iterable, Optional, Tuple
 
+from src.utils.script_language import detect_by_script
+
 logger = logging.getLogger("RenLocalizer")
 
 MIN_CONFIDENCE = 0.90
@@ -22,8 +24,8 @@ MIN_WORDS_PER_SAMPLE = 3
 MIN_SAMPLES = 8
 MAX_SAMPLES = 60
 
-# Ren'Py text tags, interpolations and RenLocalizer placeholders.
-_MARKUP_RE = re.compile(r"\{[^{}]*\}|\[[^\[\]]*\]|⟦[^⟧]*⟧|<ph\b[^>]*>.*?</ph>|%\(?\w*\)?[sd]")
+# Text tags, interpolations and RenLocalizer placeholders.
+_MARKUP_RE = re.compile(r"<[^<>]{1,80}>|\{[^{}]*\}|\[[^\[\]]*\]|⟦[^⟧]*⟧|<ph\b[^>]*>.*?</ph>|%\(?\w*\)?[sd]")
 _WS_RE = re.compile(r"\s+")
 
 _identifier = None
@@ -78,7 +80,12 @@ def detect_source_language(
     texts: Iterable[str],
     min_confidence: float = MIN_CONFIDENCE,
 ) -> Optional[str]:
-    """ISO 639-1 code when confident, else None."""
+    """ISO 639-1 code (or zh-CN) when confident, else None."""
+    texts = list(texts)
+    by_script = detect_by_script([clean_sample(text) for text in texts])
+    if by_script is not None:
+        logger.info("Language detected by its script: %s (%.0f%% of lines)", by_script[0], by_script[1] * 100)
+        return by_script[0]
     sample = build_detection_sample(texts)
     if sample is None:
         return None

@@ -16,6 +16,22 @@ import faulthandler
 from pathlib import Path
 from types import TracebackType
 
+# Text is collected in a spawned process. A frozen worker takes over right here, before anything else.
+import multiprocessing
+multiprocessing.freeze_support()
+
+# RPG Maker's JavaScript is read by the app started again as a helper; it needs nothing else loaded.
+if sys.argv[1:2] == ["--js-ast-worker"]:
+    from src.games.rpgmaker.parsers.js_ast_worker import main as read_javascript
+
+    sys.exit(read_javascript())
+
+# A packaged build tries its own parts: no interface, no game, no network.
+if __name__ == "__main__" and sys.argv[1:2] == ["--self-check"]:
+    from src.self_check import run_from_command_line
+
+    sys.exit(run_from_command_line())
+
 # Fast-path: staged self-update helper mode (must run before Qt/crash-log init).
 if "--apply-update" in sys.argv:
     from src.utils.updater.apply import run_apply_helper_cli
@@ -27,6 +43,10 @@ if "--apply-update" in sys.argv:
 # windowed build has sys.stderr = None, where a bare faulthandler.enable()
 # raises RuntimeError at import time — so the app died before Qt started
 # unless it was run as administrator.
+# all_threads stays False: on Windows the handler also runs for exceptions that
+# Windows/COM raises and handles itself (0x80010108, 0x8001010d: file dialogs,
+# drag and drop). Dumping every thread then reads the frames of threads that are
+# still running Python code, and that read itself killed the app at random.
 def _crash_log_dir_candidates() -> list[Path]:
     candidates: list[Path] = []
     try:
@@ -47,13 +67,13 @@ def _enable_faulthandler() -> Path | None:
         try:
             crash_dir.mkdir(parents=True, exist_ok=True)
             crash_log_file = open(crash_dir / "crash_report.log", "a", encoding="utf-8")
-            faulthandler.enable(file=crash_log_file, all_threads=True)
+            faulthandler.enable(file=crash_log_file, all_threads=False)
             return crash_dir
         except Exception:
             continue
     if sys.stderr is not None:
         try:
-            faulthandler.enable()
+            faulthandler.enable(all_threads=False)
         except Exception:
             pass
     return None
@@ -147,9 +167,9 @@ def ensure_executable_permissions(base_dir: Path, logger) -> None:
         
     logger.info("Checking Unix execute permissions...")
     
-    # Taranacak dizinler (src/tools, package root ve sys.executable'ın kendisi)
+    # Taranacak dizinler (src/games/renpy/tools, package root ve sys.executable'ın kendisi)
     search_dirs = [
-        base_dir / "src" / "tools",
+        base_dir / "src" / "games" / "renpy" / "tools",
         base_dir
     ]
     
@@ -361,7 +381,13 @@ def main() -> int:
         # ── Splash ────────────────────────────────────────────────────────
         splash_src = resolve_asset("icon.png")
         if splash_src.exists():
-            splash_px = QPixmap(str(splash_src))
+            from src.utils.constants import SPLASH_SIZE
+
+            ratio = app.primaryScreen().devicePixelRatio() if app.primaryScreen() else 1.0
+            side = round(SPLASH_SIZE * ratio)
+            splash_px = QPixmap(str(splash_src)).scaled(
+                side, side, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            splash_px.setDevicePixelRatio(ratio)
         else:
             splash_px = QPixmap(480, 280)
             splash_px.fill(QColor("#121224"))
@@ -397,7 +423,8 @@ def main() -> int:
 
         # ── Icon ──────────────────────────────────────────────────────────
         app_icon = QIcon()
-        for icon_name in ["icon.png", "icon.ico"]:
+        # The .ico has a drawing of its own for each small size
+        for icon_name in (["icon.ico", "icon.png"] if sys.platform == "win32" else ["icon.png", "icon.ico"]):
             icon_path = resolve_asset(icon_name)
             if icon_path.exists():
                 tmp = QIcon(str(icon_path))
@@ -614,8 +641,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    import multiprocessing
-    multiprocessing.freeze_support()
     try:
         if sys.platform.startswith("linux") and getattr(sys, "frozen", False):
             sys.exit(_main_with_linux_runtime_lock())

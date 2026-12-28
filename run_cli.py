@@ -9,6 +9,22 @@ import os
 import sys
 from pathlib import Path
 
+# Text is collected in a spawned process. A frozen worker takes over right here, before anything else.
+import multiprocessing
+multiprocessing.freeze_support()
+
+# RPG Maker's JavaScript is read by the app started again as a helper; it needs nothing else loaded.
+if sys.argv[1:2] == ["--js-ast-worker"]:
+    from src.games.rpgmaker.parsers.js_ast_worker import main as read_javascript
+
+    sys.exit(read_javascript())
+
+# A packaged build tries its own parts: no interface, no game, no network.
+if __name__ == "__main__" and sys.argv[1:2] == ["--self-check"]:
+    from src.self_check import run_from_command_line
+
+    sys.exit(run_from_command_line())
+
 # Ensure stdout uses UTF-8
 try:
     if hasattr(sys.stdout, "reconfigure"):

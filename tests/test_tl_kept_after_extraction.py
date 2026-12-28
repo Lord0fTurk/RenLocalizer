@@ -4,9 +4,9 @@ import zlib
 
 import pytest
 
-from src.core.pipeline.orchestrator import TranslationPipeline
-from src.core.translators.base import TranslationEngine
-from src.core.translators.manager import TranslationManager
+from renpy_helpers import RenPyRun
+from src.translation.base import TranslationEngine
+from src.translation.manager import TranslationManager
 from src.utils.config import ConfigManager
 from test_retranslate_from_scratch import _TaggingTranslator
 
@@ -33,7 +33,7 @@ def test_other_languages_survive_in_a_steam_library(tmp_path, delete_archives):
     config.app_settings.delete_rpa_after_extract = delete_archives
     manager = TranslationManager(config)
     manager.add_translator(TranslationEngine.GOOGLE, _TaggingTranslator("MT"))
-    pipeline = TranslationPipeline(config, manager)
+    pipeline = RenPyRun(config, manager)
     results = []
     pipeline.finished.connect(results.append)
     pipeline.configure(str(game.parent), "tr", "en", TranslationEngine.GOOGLE, auto_unren=True)

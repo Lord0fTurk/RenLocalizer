@@ -1,7 +1,7 @@
 import unittest
 
-from src.core.parser import RenPyParser
-from src.core.output_formatter import RenPyOutputFormatter
+from src.games.renpy.extract.parser import RenPyParser
+from src.games.renpy.extract.output_formatter import RenPyOutputFormatter
 
 
 def test_parser_regex_attributes_exist():
@@ -25,7 +25,7 @@ def test_skip_extensions_removed():
 
 
 def test_protect_renpy_syntax_edge_cases():
-    from src.core.translator import protect_renpy_syntax, restore_renpy_syntax
+    from src.games.renpy.syntax_guard import protect_renpy_syntax, restore_renpy_syntax
     # Edge-case: teknik tag, iç içe placeholder, karmaşık yapı
     samples = [
         "{color=#fff}Merhaba{/color}",
@@ -52,7 +52,7 @@ def test_protect_renpy_syntax_edge_cases():
 
 
 def test_quality_check():
-    from src.core.parser import RenPyParser
+    from src.games.renpy.extract.parser import RenPyParser
     parser = RenPyParser()
     # Anlamlı, doğru ve teknik olmayan metin
     result = parser.quality_check("Merhaba, nasılsın?")
@@ -71,7 +71,7 @@ def test_quality_check():
 
 
 def test_classify_text_type():
-    from src.core.parser import RenPyParser
+    from src.games.renpy.extract.parser import RenPyParser
     parser = RenPyParser()
     assert parser.classify_text_type("menu \"Seçenek\":") == "menu"
     assert parser.classify_text_type("screen ana_ekran:") == "screen"
@@ -82,7 +82,7 @@ def test_classify_text_type():
 
 @unittest.skip("pyparse_grammar is stubbed")
 def test_pyparse_python_calls_and_notify(tmp_path):
-    from src.core.pyparse_grammar import extract_with_pyparsing
+    from src.games.renpy.extract.pyparse_grammar import extract_with_pyparsing
     sample = '''
 label start:
     $ renpy.notify("Hello Player")
@@ -305,7 +305,7 @@ class TestLinearLabelScopingAndTLID(unittest.TestCase):
                 pass
 
     def test_native_tlid_picks_innermost_active_label(self):
-        from src.core.pipeline.extraction import generate_native_tlid_content
+        from src.games.renpy.extract.extraction import generate_native_tlid_content
 
         entries = [
             {

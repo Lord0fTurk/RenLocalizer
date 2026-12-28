@@ -15,6 +15,7 @@ MASKS = [
     (re.compile(r'(AIza[0-9A-Za-z\-_]{30,})'), r'AIza***MASKED***'),  # Google API
     (re.compile(r'(ghp_[a-zA-Z0-9]{30,})'), r'ghp_***MASKED***'),  # Github Token
     (re.compile(r'(nvapi-[a-zA-Z0-9\-_]{20,})'), r'nvapi-***MASKED***'),  # NVIDIA API Catalog
+    (re.compile(r'\b[0-9a-fA-F]{64}\b'), r'***MASKED***'),  # Godot package keys
     # user:password@ in a URL (proxy addresses); keeps scheme, user and host readable
     (re.compile(r'(?<=://)([^\s/:@]+):[^\s/@]+@'), r'\g<1>:***@'),
 ]

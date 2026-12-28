@@ -8,18 +8,19 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.core.ai_translator import (
+from src.translation.ai_translator import (
     _build_xml_batch,
     _parse_xml_batch,
     _build_json_batch,
     _parse_json_batch,
     _recover_placeholders_levenshtein,
 )
-from src.core.translator import (
+from src.translation import (
     TranslationEngine,
     TranslationRequest,
     TranslationResult,
 )
+from src.games.renpy.guard import RENPY_GUARD
 
 
 def _make_config(**overrides):
@@ -128,27 +129,27 @@ class TestLevenshteinRecovery:
 
 class TestOpenAITranslator:
     def test_raises_without_openai_package(self):
-        with patch("src.core.ai_translator._OPENAI_AVAILABLE", False):
-            from src.core.ai_translator import OpenAITranslator
+        with patch("src.translation.ai_translator._OPENAI_AVAILABLE", False):
+            from src.translation.ai_translator import OpenAITranslator
             with pytest.raises(ImportError, match="openai"):
                 OpenAITranslator(api_key="sk-test")
 
     def test_config_sets_model(self):
         config = _make_config(openai_model="gpt-4o")
-        from src.core.ai_translator import OpenAITranslator
+        from src.translation.ai_translator import OpenAITranslator
         t = OpenAITranslator(api_key="sk-test-key", config_manager=config)
         assert t._model == "gpt-4o"
         assert t._engine == TranslationEngine.OPENAI
 
     def test_semaphore_lazy_init(self):
         config = _make_config()
-        from src.core.ai_translator import OpenAITranslator
+        from src.translation.ai_translator import OpenAITranslator
         t = OpenAITranslator(api_key="sk-test-key", config_manager=config)
         sem = t._get_semaphore()
         assert sem is not None
 
     def test_replaces_foreign_provider_model_on_default_endpoint(self):
-        from src.core.ai_translator import OpenAITranslator
+        from src.translation.ai_translator import OpenAITranslator
 
         for foreign in ("google/gemini-2.5-flash", "deepseek-chat"):
             t = OpenAITranslator(api_key="sk-test", config_manager=_make_config(openai_model=foreign))
@@ -167,7 +168,7 @@ class TestOpenAITranslator:
 class TestDeepSeekTranslator:
     def test_instantiation_defaults(self):
         config = _make_config()
-        from src.core.ai_translator import DeepSeekTranslator, _DEEPSEEK_DEFAULT_MODEL
+        from src.translation.ai_translator import DeepSeekTranslator, _DEEPSEEK_DEFAULT_MODEL
         t = DeepSeekTranslator(api_key="sk-test", config_manager=config)
         assert t._engine == TranslationEngine.OPENAI
         assert "deepseek" in t._base_url
@@ -176,7 +177,7 @@ class TestDeepSeekTranslator:
         assert t._timeout == 120.0
 
     def test_honours_deepseek_model_and_higher_timeout(self):
-        from src.core.ai_translator import DeepSeekTranslator, _DEEPSEEK_DEFAULT_MODEL
+        from src.translation.ai_translator import DeepSeekTranslator, _DEEPSEEK_DEFAULT_MODEL
 
         custom = DeepSeekTranslator(
             api_key="sk-test",
@@ -192,7 +193,7 @@ class TestDeepSeekTranslator:
         assert foreign._model == _DEEPSEEK_DEFAULT_MODEL
 
     def test_inherits_from_openai(self):
-        from src.core.ai_translator import DeepSeekTranslator, OpenAITranslator
+        from src.translation.ai_translator import DeepSeekTranslator, OpenAITranslator
         assert issubclass(DeepSeekTranslator, OpenAITranslator)
 
     @staticmethod
@@ -219,27 +220,27 @@ class TestDeepSeekTranslator:
 
     def test_thinking_is_disabled_by_default(self):
         """DeepSeek V4 thinks unless told not to; the reasoning wastes output tokens (GitHub #27)."""
-        from src.core.ai_translator import DeepSeekTranslator
+        from src.translation.ai_translator import DeepSeekTranslator
         t = DeepSeekTranslator(api_key="sk-test", config_manager=_make_config())
         out, sent = self._call_with_fake_client(t)
         assert out == "ok"
         assert sent[0]["extra_body"] == {"thinking": {"type": "disabled"}}
 
     def test_thinking_can_be_turned_on(self):
-        from src.core.ai_translator import DeepSeekTranslator
+        from src.translation.ai_translator import DeepSeekTranslator
         t = DeepSeekTranslator(api_key="sk-test", config_manager=_make_config(deepseek_thinking=True))
         _out, sent = self._call_with_fake_client(t)
         assert "extra_body" not in sent[0]
 
     def test_rejected_thinking_field_is_dropped_once(self):
-        from src.core.ai_translator import DeepSeekTranslator
+        from src.translation.ai_translator import DeepSeekTranslator
         t = DeepSeekTranslator(api_key="sk-test", config_manager=_make_config())
         out, sent = self._call_with_fake_client(t, fail_first=True)
         assert out == "ok" and len(sent) == 2
         assert "extra_body" in sent[0] and "extra_body" not in sent[1]
 
     def test_plain_openai_sends_no_extra_body(self):
-        from src.core.ai_translator import OpenAITranslator
+        from src.translation.ai_translator import OpenAITranslator
         t = OpenAITranslator(api_key="sk-test", config_manager=_make_config())
         _out, sent = self._call_with_fake_client(t)
         assert "extra_body" not in sent[0]
@@ -248,7 +249,7 @@ class TestDeepSeekTranslator:
 class TestLocalLLMTranslator:
     def test_instantiation_defaults(self):
         config = _make_config()
-        from src.core.ai_translator import LocalLLMTranslator
+        from src.translation.ai_translator import LocalLLMTranslator
         t = LocalLLMTranslator(config_manager=config)
         assert t._engine == TranslationEngine.LOCAL_LLM
         # _make_config fixture sets ai_concurrency=5
@@ -256,36 +257,36 @@ class TestLocalLLMTranslator:
 
     def test_concurrency_defaults_to_two_without_setting(self):
         config = _make_config(ai_concurrency=None)
-        from src.core.ai_translator import LocalLLMTranslator
+        from src.translation.ai_translator import LocalLLMTranslator
         t = LocalLLMTranslator(config_manager=config)
         assert t._semaphore_count == 2
 
     def test_concurrency_honours_ai_concurrency_setting(self):
         config = _make_config(ai_concurrency=4)
-        from src.core.ai_translator import LocalLLMTranslator
+        from src.translation.ai_translator import LocalLLMTranslator
         t = LocalLLMTranslator(config_manager=config)
         assert t._semaphore_count == 4
 
     def test_instantiation_custom_url(self):
         config = _make_config(local_llm_url="http://localhost:8080/v1")
-        from src.core.ai_translator import LocalLLMTranslator
+        from src.translation.ai_translator import LocalLLMTranslator
         t = LocalLLMTranslator(config_manager=config)
         assert "8080" in t._base_url
 
     def test_inherits_from_openai(self):
-        from src.core.ai_translator import LocalLLMTranslator, OpenAITranslator
+        from src.translation.ai_translator import LocalLLMTranslator, OpenAITranslator
         assert issubclass(LocalLLMTranslator, OpenAITranslator)
 
 
 class TestGeminiTranslator:
     def test_raises_without_gemini_package(self):
-        with patch("src.core.ai_translator._GEMINI_AVAILABLE", False):
-            from src.core.ai_translator import GeminiTranslator
+        with patch("src.translation.ai_translator._GEMINI_AVAILABLE", False):
+            from src.translation.ai_translator import GeminiTranslator
             with pytest.raises(ImportError, match="google-genai"):
                 GeminiTranslator(api_key="test-key")
 
     def test_instantiation_with_google_genai_client(self):
-        import src.core.ai_translator as ai_mod
+        import src.translation.ai_translator as ai_mod
         mock_genai = MagicMock()
         mock_genai.Client = MagicMock()
 
@@ -301,7 +302,7 @@ class TestGeminiTranslator:
         mock_genai.GenerativeModel = MagicMock()
         mock_genai.configure = MagicMock()
 
-        import src.core.ai_translator as ai_mod
+        import src.translation.ai_translator as ai_mod
         with patch.object(ai_mod, "_GEMINI_AVAILABLE", True), \
              patch.object(ai_mod, "_GEMINI_MODE", "legacy_generativeai"), \
              patch.object(ai_mod, "genai", mock_genai, create=True):
@@ -310,7 +311,7 @@ class TestGeminiTranslator:
             assert t._engine == TranslationEngine.GEMINI
 
     def test_get_supported_languages(self):
-        import src.core.ai_translator as ai_mod
+        import src.translation.ai_translator as ai_mod
         mock_genai = MagicMock()
         mock_genai.Client = MagicMock()
 
@@ -325,14 +326,14 @@ class TestGeminiTranslator:
 
     def test_build_gemini_safety_settings(self):
         """Verify safety settings threshold mapping and categories."""
-        from src.core.ai_translator import _build_gemini_safety_settings
+        from src.translation.ai_translator import _build_gemini_safety_settings
         settings = _build_gemini_safety_settings("BLOCK_NONE")
         assert len(settings) >= 4
         # All categories should be mapped without error
 
     def test_build_gemini_thinking_config(self):
         """Verify that thinking budget is set to 0 to prevent runaway reasoning tokens."""
-        from src.core.ai_translator import _build_gemini_thinking_config
+        from src.translation.ai_translator import _build_gemini_thinking_config
         tc = _build_gemini_thinking_config()
         if tc is not None:
             assert getattr(tc, "thinking_budget", None) == 0
@@ -340,8 +341,8 @@ class TestGeminiTranslator:
     def test_translate_single_success(self):
         """Verify single translation with mock client response."""
         import asyncio
-        from src.core.ai_translator import GeminiTranslator
-        from src.core.translator import TranslationEngine
+        from src.translation.ai_translator import GeminiTranslator
+        from src.translation import TranslationEngine
 
         t = GeminiTranslator(api_key="fake-key")
         mock_response = MagicMock()
@@ -352,7 +353,7 @@ class TestGeminiTranslator:
         mock_aio = MagicMock(models=mock_models)
         t._client = MagicMock(aio=mock_aio)
 
-        req = TranslationRequest(text="Hello world!", source_lang="en", target_lang="tr", engine=TranslationEngine.GEMINI)
+        req = TranslationRequest(text="Hello world!", source_lang="en", target_lang="tr", engine=TranslationEngine.GEMINI, guard=RENPY_GUARD)
         result = asyncio.run(t.translate_single(req))
         assert result.success is True
         assert result.translated_text == "Merhaba dünya!"
@@ -360,8 +361,8 @@ class TestGeminiTranslator:
     def test_translate_single_safety_delegation_to_fallback(self):
         """Verify that safety filter triggers delegation to fallback translator."""
         import asyncio
-        from src.core.ai_translator import GeminiTranslator
-        from src.core.translator import TranslationResult, TranslationEngine
+        from src.translation.ai_translator import GeminiTranslator
+        from src.translation import TranslationResult, TranslationEngine
 
         t = GeminiTranslator(api_key="fake-key")
         mock_models = MagicMock()
@@ -380,7 +381,7 @@ class TestGeminiTranslator:
         ))
         t.set_fallback_translator(mock_fallback)
 
-        req = TranslationRequest(text="Mature dialogue", source_lang="en", target_lang="tr", engine=TranslationEngine.GEMINI)
+        req = TranslationRequest(text="Mature dialogue", source_lang="en", target_lang="tr", engine=TranslationEngine.GEMINI, guard=RENPY_GUARD)
         result = asyncio.run(t.translate_single(req))
         assert result.success is True
         assert result.translated_text == "Yetişkin diyalog"
@@ -389,8 +390,8 @@ class TestGeminiTranslator:
     def test_translate_batch_xml_success(self):
         """Verify structured XML batch translation parsing in one request."""
         import asyncio
-        from src.core.ai_translator import GeminiTranslator
-        from src.core.translator import TranslationEngine
+        from src.translation.ai_translator import GeminiTranslator
+        from src.translation import TranslationEngine
 
         t = GeminiTranslator(api_key="fake-key")
         mock_response = MagicMock()
@@ -407,8 +408,8 @@ class TestGeminiTranslator:
         t._client = MagicMock(aio=mock_aio)
 
         reqs = [
-            TranslationRequest(text="Good morning", source_lang="en", target_lang="tr", engine=TranslationEngine.GEMINI),
-            TranslationRequest(text="Good evening", source_lang="en", target_lang="tr", engine=TranslationEngine.GEMINI),
+            TranslationRequest(text="Good morning", source_lang="en", target_lang="tr", engine=TranslationEngine.GEMINI, guard=RENPY_GUARD),
+            TranslationRequest(text="Good evening", source_lang="en", target_lang="tr", engine=TranslationEngine.GEMINI, guard=RENPY_GUARD),
         ]
         results = asyncio.run(t.translate_batch(reqs))
         assert len(results) == 2
@@ -423,7 +424,7 @@ class TestGeminiTranslator:
 
     @staticmethod
     def _make_gemini(response_text=None, side_effect=None):
-        from src.core.ai_translator import GeminiTranslator
+        from src.translation.ai_translator import GeminiTranslator
 
         t = GeminiTranslator(api_key="fake-key")
         mock_models = MagicMock()
@@ -438,14 +439,14 @@ class TestGeminiTranslator:
 
     @staticmethod
     def _protected_request(source):
-        from src.core.syntax_guard import protect_renpy_syntax_xml
-        from src.core.translator import TranslationEngine
+        from src.games.renpy.syntax_guard import protect_renpy_syntax_xml
+        from src.translation import TranslationEngine
 
         protected, placeholders = protect_renpy_syntax_xml(source)
         req = TranslationRequest(
             text=protected, source_lang="en", target_lang="tr", engine=TranslationEngine.GEMINI,
             metadata={"preprotected": True, "original_text": source,
-                      "placeholders": placeholders, "xml_mode": True},
+                      "placeholders": placeholders, "xml_mode": True}, guard=RENPY_GUARD,
         )
         return req, protected, placeholders
 
@@ -466,7 +467,7 @@ class TestGeminiTranslator:
     def test_single_lost_placeholder_delegates_to_fallback(self):
         """A model answer that drops a placeholder must not be emitted; fallback is used."""
         import asyncio
-        from src.core.translator import TranslationResult, TranslationEngine
+        from src.translation import TranslationResult, TranslationEngine
 
         source = "Hello [player_name]!"
         req, _, _ = self._protected_request(source)
@@ -497,7 +498,7 @@ class TestGeminiTranslator:
     def test_fallback_receives_unprotected_request(self):
         """Fallback engines must get the original text, not the XML-protected AI text."""
         import asyncio
-        from src.core.translator import TranslationResult, TranslationEngine
+        from src.translation import TranslationResult, TranslationEngine
 
         source = "Hello [player_name]!"
         req, protected, _ = self._protected_request(source)
@@ -522,14 +523,14 @@ class TestGeminiTranslator:
     def test_batch_restores_placeholders_even_when_model_unescapes_tags(self):
         """Models often return <ph> tags unescaped inside <item>; inner content must survive."""
         import asyncio
-        from src.core.translator import TranslationEngine
+        from src.translation import TranslationEngine
 
         source = "Hello [player_name], {color=#f00}welcome{/color}!"
         req0, protected, _ = self._protected_request(source)
         req1 = TranslationRequest(text="Good evening", source_lang="en", target_lang="tr",
                                   engine=TranslationEngine.GEMINI,
                                   metadata={"preprotected": True, "original_text": "Good evening",
-                                            "placeholders": {}, "xml_mode": True})
+                                            "placeholders": {}, "xml_mode": True}, guard=RENPY_GUARD)
         answer0 = protected.replace("Hello", "Merhaba").replace("welcome", "hoş geldin")
         xml = (
             "<translations>\n"
@@ -547,8 +548,8 @@ class TestGeminiTranslator:
     def test_batch_chunks_by_batch_size(self):
         """Large request lists are split into ai_batch_size XML chunks (not one giant request)."""
         import asyncio
-        from src.core.ai_translator import GeminiTranslator
-        from src.core.translator import TranslationEngine
+        from src.translation.ai_translator import GeminiTranslator
+        from src.translation import TranslationEngine
 
         t = GeminiTranslator(api_key="fake-key", batch_size=4)
         seen_sizes = []
@@ -560,7 +561,7 @@ class TestGeminiTranslator:
 
         t._generate = fake_generate
         reqs = [TranslationRequest(text=f"Line {i}", source_lang="en", target_lang="tr",
-                                   engine=TranslationEngine.GEMINI) for i in range(10)]
+                                   engine=TranslationEngine.GEMINI, guard=RENPY_GUARD) for i in range(10)]
         results = asyncio.run(t.translate_batch(reqs))
         assert sorted(seen_sizes) == [2, 4, 4]
         assert len(results) == 10
@@ -570,7 +571,7 @@ class TestGeminiTranslator:
 
     def test_batch_missing_item_falls_back_to_single(self):
         import asyncio
-        from src.core.translator import TranslationEngine
+        from src.translation import TranslationEngine
 
         t, mock_models = self._make_gemini(response_text='<translations><item id="0">Bir</item></translations>')
         single_resp = MagicMock()
@@ -579,8 +580,8 @@ class TestGeminiTranslator:
         batch_resp.text = '<translations><item id="0">Bir</item></translations>'
         mock_models.generate_content = AsyncMock(side_effect=[batch_resp, single_resp])
 
-        reqs = [TranslationRequest(text="One", source_lang="en", target_lang="tr", engine=TranslationEngine.GEMINI),
-                TranslationRequest(text="Two", source_lang="en", target_lang="tr", engine=TranslationEngine.GEMINI)]
+        reqs = [TranslationRequest(text="One", source_lang="en", target_lang="tr", engine=TranslationEngine.GEMINI, guard=RENPY_GUARD),
+                TranslationRequest(text="Two", source_lang="en", target_lang="tr", engine=TranslationEngine.GEMINI, guard=RENPY_GUARD)]
         results = asyncio.run(t.translate_batch(reqs))
         assert results[0].translated_text == "Bir"
         assert results[1].translated_text == "İki"
@@ -589,10 +590,10 @@ class TestGeminiTranslator:
     def test_unchanged_answer_is_still_a_success(self):
         """Same-text answers (e.g. proper nouns) are legitimate results, not failures."""
         import asyncio
-        from src.core.translator import TranslationEngine
+        from src.translation import TranslationEngine
 
         t, _ = self._make_gemini(response_text="Sorcerer")
-        req = TranslationRequest(text="Sorcerer", source_lang="en", target_lang="tr", engine=TranslationEngine.GEMINI)
+        req = TranslationRequest(text="Sorcerer", source_lang="en", target_lang="tr", engine=TranslationEngine.GEMINI, guard=RENPY_GUARD)
         result = asyncio.run(t.translate_single(req))
         assert result.success is True
         assert result.translated_text == "Sorcerer"
@@ -664,7 +665,7 @@ class TestModelProfileDetection:
         (None, None),
     ])
     def test_detect_model_profile(self, name, expected):
-        from src.core.ai_translator import detect_model_profile
+        from src.translation.ai_translator import detect_model_profile
         assert detect_model_profile(name) == expected
 
     @pytest.mark.parametrize("code,expected", [
@@ -677,13 +678,13 @@ class TestModelProfileDetection:
         ("xx", "xx"),  # unknown -> passthrough
     ])
     def test_resolve_language_name(self, code, expected):
-        from src.core.ai_translator import _resolve_language_name
+        from src.translation.ai_translator import _resolve_language_name
         assert _resolve_language_name(code) == expected
 
 
 class TestHyMT2ProfileBehavior:
     def _make(self, model="hf.co/tencent/Hy-MT2-7B-GGUF:Q4_K_M", **overrides):
-        from src.core.ai_translator import LocalLLMTranslator
+        from src.translation.ai_translator import LocalLLMTranslator
         cfg = _make_config(local_llm_model=model, **overrides)
         return LocalLLMTranslator(config_manager=cfg)
 

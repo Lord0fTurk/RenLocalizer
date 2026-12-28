@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 import pytest
 
-from src.core import runtime_hook_template as rht
+from src.games.renpy.write import runtime_hook_template as rht
 
 # ============================================================================
 # MOCKING ENVIRONMENT

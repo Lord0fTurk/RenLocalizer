@@ -10,12 +10,11 @@
   protection) target, and wrote glossary.json into the game folder.
 """
 import os
-from types import SimpleNamespace
 
 import pytest
 
-from src.core.constants import is_renlocalizer_generated_script
-from src.tools.font_helper import FontHelper
+from src.games.renpy.constants import is_renlocalizer_generated_script
+from src.games.renpy.tools.font_helper import FontHelper
 
 ARIAL = r"C:\Windows\Fonts\arial.ttf"
 
@@ -31,8 +30,8 @@ def test_font_check_accepts_renpy_language_names():
 
 def test_every_app_language_is_checkable_and_injectable():
     """The tables covered ~21 languages; the other ~114 were always 'incompatible'."""
-    from src.tools.font_injector import FONT_CANDIDATES, _normalize_lang_code
-    from src.tools.lang_scripts import font_candidates
+    from src.games.renpy.tools.font_injector import FONT_CANDIDATES, _normalize_lang_code
+    from src.fonts.lang_scripts import font_candidates
     from src.utils.config import ConfigManager
 
     helper = FontHelper()
@@ -49,14 +48,14 @@ def test_every_app_language_is_checkable_and_injectable():
     ("serbian", "Cyrillic", "Noto Sans"), ("dutch", "Latin", "Noto Sans"),
 ])
 def test_language_to_script_and_font(language, script, font):
-    from src.tools.lang_scripts import font_candidates, script_of
+    from src.fonts.lang_scripts import font_candidates, script_of
 
     assert script_of(language) == script
     assert font_candidates(language)[0][0][0] == font
 
 
 def test_injector_picks_script_font_for_untabled_language(tmp_path, monkeypatch):
-    from src.tools import font_injector
+    from src.games.renpy.tools import font_injector
 
     tried = []
 
@@ -75,7 +74,7 @@ def test_injector_picks_script_font_for_untabled_language(tmp_path, monkeypatch)
 @pytest.mark.skipif(not os.path.isfile(ARIAL), reason="needs Arial")
 def test_check_uses_the_translations_own_characters(tmp_path):
     """Persian text passes with Arial; one Devanagari letter in it must fail and be named."""
-    from src.tools.font_helper import check_font_for_project
+    from src.games.renpy.tools.font_helper import check_font_for_project
 
     game = tmp_path / "game"
     (game / "fonts").mkdir(parents=True)
@@ -105,16 +104,16 @@ def test_font_collections_are_readable():
 
 
 def test_tools_resolve_game_dir_from_exe(tmp_path):
-    from src.backend.app_backend import AppBackend
+    from src.games.renpy.folders import game_folder
 
     (tmp_path / "game").mkdir()
     exe = tmp_path / "Game.exe"
     exe.write_bytes(b"")
-    assert AppBackend._tool_game_dir(SimpleNamespace(_project_path=str(exe))) == str(tmp_path / "game")
+    assert game_folder(str(exe)) == str(tmp_path / "game")
 
 
 def test_glossary_extractor_reads_only_the_game(tmp_path):
-    from src.tools.glossary_extractor.extractor import GlossaryExtractor
+    from src.games.renpy.tools.glossary_extractor.extractor import GlossaryExtractor
 
     game = tmp_path / "game"
     (game / "tl" / "turkish").mkdir(parents=True)

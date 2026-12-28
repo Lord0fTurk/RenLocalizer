@@ -25,7 +25,7 @@ REQUIRED_DIALOG_KEYS = [
     "update_download_btn",
 ]
 
-SUPPORTED_LANGUAGES = ["ru", "en", "tr", "de", "es", "fr", "fa", "zh-CN", "ja", "ko"]
+SUPPORTED_LANGUAGES = ["ru", "en", "tr", "de", "es", "fr", "fa", "zh-CN", "ja", "ko", "it", "pt-BR"]
 
 
 def test_all_locales_have_dialog_keys():
@@ -122,7 +122,7 @@ def test_qml_comboboxes_sync_persisted_languages(ui_language, source_language, t
         name = obj.metaObject().className()
         # The Toolbox language-activation combo lists game/tl folders of the
         # last opened project, which can be "turkish" too — not a settings combo.
-        if "ComboBox" in name and obj.objectName() != "toolLangActivateCombo":
+        if any(kind in name for kind in ("ComboBox", "RlCombo", "LanguagePicker")) and obj.objectName() != "toolLanguageCombo":
             val = obj.property("currentValue")
             text = obj.property("displayText")
             idx = obj.property("currentIndex")
@@ -155,5 +155,15 @@ def test_qml_comboboxes_sync_persisted_languages(ui_language, source_language, t
     if ui_language == "ko":
         assert "한국어" in combos["ui_lang"][1]
         if source_language == "auto":
-            assert combos["source"][1] == "자동 감지 (auto)"
-        assert backend.config.get_ui_text("nav_editor") == "편집기"
+            assert combos["source"][1] == "자동 감지"
+        assert backend.config.get_ui_text("nav_editor") == "텍스트"
+
+
+def test_interface_texts_are_found_from_any_working_folder(monkeypatch, tmp_path):
+    """The command line can be started from the game's folder."""
+    from src.utils.config import ConfigManager
+
+    monkeypatch.chdir(tmp_path)
+    config = ConfigManager(config_file=str(tmp_path / "config.json"))
+    config.app_settings.ui_language = "de"
+    assert config.get_ui_text("btn_godot_export") == "Zip erstellen"

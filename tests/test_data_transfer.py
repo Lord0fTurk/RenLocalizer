@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from src.utils import data_transfer
-from src.utils.data_transfer import export_glossary_to_file, import_glossary_from_file
+from src.glossary import data_transfer
+from src.glossary.data_transfer import export_glossary_to_file, import_glossary_from_file
 
 GLOSSARY = {"HP": "Can Puanı", "Penny": "Penny", "Save, Load": "Kaydet; Yükle", "=)": "gülen yüz"}
 

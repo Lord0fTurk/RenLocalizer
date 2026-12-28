@@ -7,13 +7,14 @@ Google/Bing return "... gereken {/i} şeyi{i}yapıyoruz" for
 "what we're {i}supposed{/i} to be doing", and the output guard only compared
 which tags were present.
 """
-from src.core.pipeline.translating import (
+from src.games.renpy.guard import RENPY_GUARD
+from src.games.renpy.text_checks import (
     classify_translation_corruption,
     renpy_tag_order_problem,
     repair_renpy_tag_order,
-    sanitize_translation_for_output,
 )
-from src.core.syntax_guard import (
+from src.pipeline.translating import sanitize_translation_for_output
+from src.games.renpy.syntax_guard import (
     inject_missing_placeholders,
     protect_renpy_syntax,
     restore_renpy_syntax,
@@ -84,7 +85,7 @@ def test_engine_output_through_the_real_restore_chain_is_repaired():
     text, reason = sanitize_translation_for_output(
         original=SOURCE, translated=restored, file_path="script.rpy", translation_id="x",
         diagnostic_report=None, log_emit=lambda *a: None, config=None,
-        record_guard_event_fn=lambda **kw: events.append(kw),
+        record_guard_event_fn=lambda **kw: events.append(kw), guard=RENPY_GUARD,
     )
     assert reason is None and not events
     assert text == REPAIRED

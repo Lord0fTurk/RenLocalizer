@@ -7,9 +7,8 @@ Qt import issues during PyInstaller bundling. Import them directly:
     from src.gui.main_window import MainWindow
 """
 
-from . import core
 from . import utils
 from .version import VERSION
 # gui module is imported lazily to avoid Qt import at package level
 
-__all__ = ['core', 'utils', 'VERSION']
+__all__ = ['utils', 'VERSION']

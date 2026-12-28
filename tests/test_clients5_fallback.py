@@ -3,13 +3,14 @@ import json
 import time
 from types import SimpleNamespace
 
-from src.core.constants import RATE_LIMIT_CIRCUIT_BREAKER_THRESHOLD
-from src.core.translators.google import PRIMARY_CLIENTS
-from src.core.translator import (
+from src.translation.constants import RATE_LIMIT_CIRCUIT_BREAKER_THRESHOLD
+from src.translation.google import PRIMARY_CLIENTS
+from src.translation import (
     GoogleTranslator,
     TranslationEngine,
     TranslationRequest,
 )
+from src.games.renpy.guard import RENPY_GUARD
 
 
 class RoutedResp:
@@ -103,7 +104,7 @@ def test_translate_single_rescued_by_clients5(monkeypatch):
         text="hello world",
         source_lang="en",
         target_lang="tr",
-        engine=TranslationEngine.GOOGLE,
+        engine=TranslationEngine.GOOGLE, guard=RENPY_GUARD,
     )
 
     result = asyncio.run(g.translate_single(request))
@@ -153,7 +154,7 @@ def test_breaker_active_skips_primaries_and_rescues(monkeypatch):
         text="hello",
         source_lang="en",
         target_lang="tr",
-        engine=TranslationEngine.GOOGLE,
+        engine=TranslationEngine.GOOGLE, guard=RENPY_GUARD,
     )
     result = asyncio.run(g.translate_single(request))
 
@@ -195,7 +196,7 @@ def test_inflight_chain_bails_when_breaker_trips_midway(monkeypatch):
         text="hello",
         source_lang="en",
         target_lang="tr",
-        engine=TranslationEngine.GOOGLE,
+        engine=TranslationEngine.GOOGLE, guard=RENPY_GUARD,
     )
     result = asyncio.run(g.translate_single(request))
 
@@ -238,7 +239,7 @@ def test_breaker_probe_window_allows_single_primary_attempt(monkeypatch):
         text="hello",
         source_lang="en",
         target_lang="tr",
-        engine=TranslationEngine.GOOGLE,
+        engine=TranslationEngine.GOOGLE, guard=RENPY_GUARD,
     )
     asyncio.run(g.translate_single(request))
 
@@ -335,7 +336,7 @@ def test_batchexecute_rescues_when_clients5_also_blocked(monkeypatch):
         text="hello world",
         source_lang="en",
         target_lang="tr",
-        engine=TranslationEngine.GOOGLE,
+        engine=TranslationEngine.GOOGLE, guard=RENPY_GUARD,
     )
     result = asyncio.run(g.translate_single(request))
 

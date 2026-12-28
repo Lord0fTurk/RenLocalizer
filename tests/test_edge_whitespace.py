@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
 """A source line's leading/trailing whitespace (real newline, indent, space) survives translation."""
-from src.core.pipeline.translating import restore_edge_whitespace, sanitize_translation_for_output
+from src.games.renpy.guard import RENPY_GUARD
+from src.pipeline.translating import restore_edge_whitespace, sanitize_translation_for_output
 
 
 def _sanitize(original, translated):
     return sanitize_translation_for_output(
         original=original, translated=translated, file_path="x.rpy", translation_id="id",
         diagnostic_report=None, log_emit=lambda *a, **k: None, config=None,
-        record_guard_event_fn=lambda **k: None,
+        record_guard_event_fn=lambda **k: None, guard=RENPY_GUARD,
     )
 
 

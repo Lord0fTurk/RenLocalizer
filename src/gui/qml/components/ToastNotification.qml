@@ -6,12 +6,13 @@ import QtQuick.Layouts
 Rectangle {
     id: toast
     z: 999
-    anchors.right: parent ? parent.right : undefined
-    anchors.bottom: parent ? parent.bottom : undefined
-    anchors.margins: 28
-    width: Math.min(520, toastText.implicitWidth + 64)
-    radius: 12
-    height: Math.max(48, toastText.implicitHeight + 28)
+    // Under the top bar, in the middle: the foot of the pages has buttons
+    anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined
+    anchors.top: parent ? parent.top : undefined
+    anchors.topMargin: 58
+    width: Math.min(520, (parent ? parent.width : 600) - 48, toastText.implicitWidth + 64)
+    radius: 8
+    height: Math.max(42, toastText.implicitHeight + 24)
 
     property string message: ""
     property string toastType: "info"
@@ -23,14 +24,14 @@ Rectangle {
     border.color: toastType === "success" ? Theme.success :
                   toastType === "error"   ? Theme.error :
                   toastType === "warning" ? Theme.warn : Theme.accent
-    border.width: 1.5
+    border.width: 1
 
     opacity: 0.0
     visible: opacity > 0
     scale: opacity > 0 ? 1.0 : 0.94
-    transformOrigin: Item.BottomRight
+    transformOrigin: Item.Top
     transform: Translate {
-        y: toast.opacity > 0 ? 0 : 14
+        y: toast.opacity > 0 ? 0 : -10
         Behavior on y { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
     }
     Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
@@ -45,7 +46,7 @@ Rectangle {
 
     RowLayout {
         anchors.fill: parent
-        anchors.margins: 14
+        anchors.leftMargin: 14; anchors.rightMargin: 14
         spacing: 12
         Icon {
             glyph: toast.toastType === "success" ? Icons.circleCheck :
@@ -60,11 +61,12 @@ Rectangle {
             id: toastText
             text: toast.message
             color: Theme.txt
-            font.pixelSize: 13
+            font.pixelSize: 14
             Layout.fillWidth: true
-            wrapMode: Text.WordWrap
+            wrapMode: Text.Wrap
         }
     }
+    TapHandler { onTapped: toast.opacity = 0.0 }
     Timer {
         id: toastTimer
         interval: 3500

@@ -87,14 +87,11 @@ def test_hy_mt_prompt_warning_is_gated_like_the_control_it_points_at():
         content = fh.read()
 
     # The profile selector's own gate, for reference.
-    assert 'visible: appBackend.selectedEngine === "local_llm"' in content
+    assert 'hyMtRow: appBackend.selectedEngine === "local_llm"' in content
 
     index = content.find("ai_prompt_ignored_hy_mt2")
     assert index != -1, "prompt-ignored warning key missing from SettingsPage.qml"
-    block = content[max(0, index - 900):index]
-    visible_lines = re.findall(r"visible: ([^\n]+)", block)
-    assert visible_lines, "warning label has no visible binding"
-    gate = visible_lines[-1]
+    gate = re.findall(r"hint: ([^\n]+)", content[max(0, index - 900):index])[-1]
     assert "hyMt2Active" in gate and 'selectedEngine === "local_llm"' in gate, gate
 
 

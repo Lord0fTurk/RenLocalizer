@@ -13,7 +13,7 @@ translator from the CURRENT config before each translation run.
 import logging
 from types import SimpleNamespace
 
-from src.core.translator import TranslationEngine, TranslationManager
+from src.translation import TranslationEngine, TranslationManager
 
 
 def _make_backend_stub(model="llama3.2", concurrency=2, profile="auto"):
@@ -101,10 +101,10 @@ class TestActiveTranslatorRefresh:
     def test_refresh_attaches_google_fallback_to_gemini(self):
         """GUI-built Gemini translators must carry the Google fallback (safety/quota/placeholder recovery)."""
         import pytest
-        from src.core.ai_translator import _GEMINI_AVAILABLE
+        from src.translation.ai_translator import _GEMINI_AVAILABLE
         if not _GEMINI_AVAILABLE:
             pytest.skip("google-genai not installed")
-        from src.core.translator import GoogleTranslator
+        from src.translation import GoogleTranslator
 
         stub = _make_backend_stub()
         stub.config.api_keys.gemini_api_key = "fake-key"
@@ -160,7 +160,7 @@ class TestActiveTranslatorRefresh:
         assert len(started) == 1
 
     def test_refresh_builds_bing_with_google_fallback(self):
-        from src.core.translator import BingTranslator, GoogleTranslator
+        from src.translation import BingTranslator, GoogleTranslator
 
         stub = _make_backend_stub()
         stub._selected_engine = TranslationEngine.BING

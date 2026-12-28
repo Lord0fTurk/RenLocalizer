@@ -33,7 +33,6 @@ def test_gemini_safety_settings_default_fallback():
 def test_quick_config_localization_keys():
     locales_dir = Path(__file__).resolve().parent.parent / "locales"
     required_keys = [
-        "ai_quick_config_title",
         "label_gemini_safety",
         "gemini_safety_block_none",
         "gemini_safety_only_high",

@@ -4,7 +4,7 @@ import ast
 
 import pytest
 
-from src.core.call_rules import (
+from src.games.renpy.extract.call_rules import (
     BUILTIN_TABLE,
     KIND_FSTRING,
     CallRule,
@@ -13,7 +13,7 @@ from src.core.call_rules import (
     parse_call,
     parse_rules,
 )
-from src.core.rpyc_reader import ASTTextExtractor
+from src.games.renpy.extract.rpyc_reader import ASTTextExtractor
 
 
 def _call(source):

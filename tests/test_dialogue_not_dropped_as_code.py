@@ -2,9 +2,9 @@
 """Dialogue that merely *looks* like code, or that the .rpyc reader tokenised, is still translated."""
 import pytest
 
-from src.core.output_formatter import RenPyOutputFormatter
-from src.core.parser import RenPyParser
-from src.core.rpyc_reader import ASTTextExtractor
+from src.games.renpy.extract.output_formatter import RenPyOutputFormatter
+from src.games.renpy.extract.parser import RenPyParser
+from src.games.renpy.extract.rpyc_reader import ASTTextExtractor
 
 # Real lines from test games: a moan followed by a thought in parentheses,
 # an aside after one word, a thought made of punctuation and a few words.

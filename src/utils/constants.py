@@ -23,3 +23,5 @@ WINDOW_DEFAULT_HEIGHT = 800
 MAX_CHARS_PER_REQUEST = 12000
 EXPORT_CHUNK_SIZE = 1500
 
+# The opening picture is icon.png (1024 px) shown at this size
+SPLASH_SIZE = 256

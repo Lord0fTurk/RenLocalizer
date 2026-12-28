@@ -12,12 +12,12 @@ from unittest import mock
 
 import pytest
 
-from src.core.parser import RenPyParser, say_clauses, say_tail_of
-from src.core.rpyc_reader import ASTTextExtractor, FakeMenu
-from src.core.tl_parser import TLParser
+from src.games.renpy.extract.parser import RenPyParser, say_clauses, say_tail_of
+from src.games.renpy.extract.rpyc_reader import ASTTextExtractor, FakeMenu
+from src.games.renpy.extract.tl_parser import TLParser
 from src.utils import update_checker
 from src.utils.config import ConfigManager
-from src.utils.unrpa_adapter import UnrpaAdapter
+from src.games.renpy.archive.unrpa_adapter import UnrpaAdapter
 from src.utils.updater import apply as apply_mod
 
 LOG = logging.getLogger("test")

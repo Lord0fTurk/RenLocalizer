@@ -1,4 +1,4 @@
-// Developer inspection page: styled after EditorPage (header, themed combo/search, chips, flat list).
+// Reports of the last run: lines that were rejected, warnings, texts missed in the game.
 // Visible in navigation only when appBackend.developerMode is enabled.
 import QtQuick
 import QtQuick.Controls
@@ -13,141 +13,6 @@ Item {
 
     onVisibleChanged: if (visible) developerBackend.refresh()
 
-    component DevChip: Rectangle {
-        property string label
-        property color tint
-        property bool active: false
-        signal clicked()
-        implicitHeight: 28
-        implicitWidth: devChipText.implicitWidth + 22
-        radius: 14
-        color: active ? Theme.alpha(tint, 0.22) : Theme.alpha(tint, 0.08)
-        border.color: Theme.alpha(tint, active ? 0.8 : 0.3)
-        Label {
-            id: devChipText
-            anchors.centerIn: parent
-            text: parent.label
-            color: parent.tint
-            font.pixelSize: 12
-            font.bold: parent.active
-        }
-        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: parent.clicked() }
-    }
-
-    component DevActionButton: Button {
-        id: devActionBtn
-        property color tint: Theme.accent
-        property bool emphasized: false
-        property string glyph: ""
-        implicitHeight: 34
-        topInset: 0; bottomInset: 0
-        leftPadding: 12; rightPadding: 12
-        opacity: enabled ? 1.0 : 0.5
-        background: Rectangle {
-            radius: 8
-            color: devActionBtn.down ? Theme.cardHover : (devActionBtn.hovered && devActionBtn.enabled ? Theme.cardHover : Theme.input)
-            border.color: devActionBtn.emphasized ? devActionBtn.tint
-                        : (devActionBtn.hovered && devActionBtn.enabled ? Theme.txtDim : Theme.borderControl)
-            border.width: 1
-            Behavior on border.color { ColorAnimation { duration: 150 } }
-        }
-        contentItem: IconLabel {
-            glyph: devActionBtn.glyph
-            text: devActionBtn.text
-            color: devActionBtn.emphasized ? devActionBtn.tint : Theme.txt
-            font.pixelSize: 11
-            font.bold: devActionBtn.emphasized
-        }
-    }
-
-    component DevCombo: ComboBox {
-        id: devCombo
-        implicitHeight: 36
-        topInset: 0; bottomInset: 0
-        font.pixelSize: 12
-        background: Rectangle {
-            radius: 8
-            color: Theme.input
-            border.color: devCombo.hovered || devCombo.visualFocus ? Theme.txtDim : Theme.borderControl
-            border.width: 1
-            Behavior on border.color { ColorAnimation { duration: 150 } }
-        }
-        contentItem: Label {
-            leftPadding: 12; rightPadding: 30
-            text: devCombo.displayText
-            color: devCombo.enabled ? Theme.txt : Theme.txtDim
-            font.pixelSize: 12
-            elide: Text.ElideRight
-            verticalAlignment: Text.AlignVCenter
-        }
-        delegate: ItemDelegate {
-            width: devCombo.width
-            contentItem: Label {
-                text: modelData
-                color: Theme.txt
-                font.pixelSize: 12; leftPadding: 12; elide: Text.ElideRight
-            }
-            background: Rectangle { color: hovered ? Theme.cardHover : "transparent" }
-        }
-        popup: Popup {
-            y: devCombo.height + 4
-            width: devCombo.width
-            implicitHeight: Math.min(contentItem.implicitHeight + 8, 320)
-            padding: 4
-            contentItem: ListView {
-                clip: true
-                implicitHeight: contentHeight
-                model: devCombo.delegateModel
-                currentIndex: devCombo.highlightedIndex
-                ScrollBar.vertical: ScrollBar {}
-            }
-            background: Rectangle { color: Theme.card; radius: 8; border.color: Theme.cardBorder; border.width: 1 }
-        }
-    }
-
-    component DevSearchInput: Rectangle {
-        id: devInputBox
-        property alias text: devInputField.text
-        property string placeholder: ""
-        property string icon: ""
-        implicitHeight: 34
-        radius: 8
-        color: Theme.input
-        border.color: devInputField.activeFocus ? Theme.txtDim : Theme.borderControl
-        border.width: 1
-        Behavior on border.color { ColorAnimation { duration: 150 } }
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 10; anchors.rightMargin: 10
-            spacing: 8
-            Icon { visible: devInputBox.icon.length > 0; glyph: devInputBox.icon; size: 14; color: Theme.txtDim }
-            TextInput {
-                id: devInputField
-                Layout.fillWidth: true
-                font.pixelSize: 12
-                color: Theme.txt
-                selectionColor: Theme.alpha(Theme.accent, 0.35)
-                selectByMouse: true
-                clip: true
-                verticalAlignment: TextInput.AlignVCenter
-                Text {
-                    anchors.fill: parent
-                    verticalAlignment: Text.AlignVCenter
-                    text: devInputBox.placeholder
-                    color: Theme.txtDim
-                    font.pixelSize: 12
-                    elide: Text.ElideRight
-                    visible: !devInputField.text && !devInputField.activeFocus
-                }
-            }
-            Label {
-                visible: devInputField.text.length > 0
-                text: "✕"; color: Theme.txtDim; font.pixelSize: 10
-                MouseArea { anchors.fill: parent; anchors.margins: -4; cursorShape: Qt.PointingHandCursor; onClicked: devInputField.text = "" }
-            }
-        }
-    }
-
     PageHeader {
         id: devPageHeader
         anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
@@ -156,24 +21,23 @@ Item {
         title: appBackend.uiTrigger, appBackend.getTextWithDefault("nav_developer", "Geliştirici")
         subtitle: appBackend.uiTrigger, appBackend.getTextWithDefault("dev_page_desc", "Engellenen satırları, kapsam uyarılarını ve tanılama raporunu inceleyin.")
         actions: [
-            DevCombo {
+            RlCombo {
                 id: devPageLangCombo
                 Layout.preferredWidth: 170
                 enabled: developerBackend.languages.length > 0
                 model: developerBackend.languages
+                label: function(folder) { return appBackend.languageLabel(folder) }
                 currentIndex: Math.max(0, developerBackend.languages.indexOf(developerBackend.language))
                 onActivated: developerBackend.loadLanguage(currentText)
             },
-            DevActionButton {
+            QuietButton {
                 id: devPageRefreshBtn
                 glyph: Icons.refreshCw
                 text: appBackend.uiTrigger, appBackend.getTextWithDefault("dev_refresh", "Yenile")
                 onClicked: developerBackend.refresh()
             },
-            DevActionButton {
+            QuietButton {
                 id: devPageOpenJsonBtn
-                emphasized: true
-                tint: Theme.accent
                 glyph: Icons.fileJson
                 enabled: developerBackend.reportPath.length > 0
                 text: appBackend.uiTrigger, appBackend.getTextWithDefault("dev_open_raw_report", "Raporu Aç (JSON)")
@@ -209,52 +73,47 @@ Item {
                 visible: (developerBackend.summary.engine || "").length > 0
                 text: (developerBackend.summary.engine || "") + (developerBackend.summary.model ? " / " + developerBackend.summary.model : "")
                 color: Theme.txtDim
-                font.pixelSize: 11
+                font.pixelSize: 12
             }
         }
 
-        // Toolbar: Search bar + filter chips
+        RlSearch {
+            id: devPageSearchBox
+            Layout.fillWidth: true
+            hint: appBackend.uiTrigger, appBackend.getTextWithDefault("dev_search_placeholder", "Satır, dosya veya uyarı ara...")
+            onTextChanged: developerBackend.setSearchQuery(text)
+        }
+
+        // Filters
         RowLayout {
             Layout.fillWidth: true
             spacing: 10
 
-            DevSearchInput {
-                id: devPageSearchBox
-                Layout.fillWidth: true
-                Layout.maximumWidth: 360
-                icon: Icons.search
-                placeholder: appBackend.uiTrigger, appBackend.getTextWithDefault("dev_search_placeholder", "Satır, dosya veya uyarı ara...")
-                onTextChanged: developerBackend.setSearchQuery(text)
-            }
-
-            DevChip {
-                label: appBackend.uiTrigger, appBackend.getTextWithDefault("dev_filter_all", "Tümü")
-                tint: Theme.txt
-                active: developerBackend.categoryFilter === "all"
+            Chip {
+                text: appBackend.uiTrigger, appBackend.getTextWithDefault("dev_filter_all", "Tümü")
+                selected: developerBackend.categoryFilter === "all"
                 onClicked: developerBackend.setCategoryFilter("all")
             }
-            DevChip {
-                label: appBackend.uiTrigger, appBackend.getTextWithDefault("dev_filter_blocked", "Engellenenler")
-                tint: Theme.danger
-                active: developerBackend.categoryFilter === "blocked"
+            Chip {
+                text: appBackend.uiTrigger, appBackend.getTextWithDefault("dev_filter_blocked", "Engellenenler")
+                dot: Theme.error
+                selected: developerBackend.categoryFilter === "blocked"
                 onClicked: developerBackend.setCategoryFilter("blocked")
             }
-            DevChip {
-                label: appBackend.uiTrigger, appBackend.getTextWithDefault("dev_filter_warnings", "Kapsam Uyarıları")
-                tint: Theme.warn
-                active: developerBackend.categoryFilter === "warnings"
+            Chip {
+                text: appBackend.uiTrigger, appBackend.getTextWithDefault("dev_filter_warnings", "Kapsam Uyarıları")
+                dot: Theme.warn
+                selected: developerBackend.categoryFilter === "warnings"
                 onClicked: developerBackend.setCategoryFilter("warnings")
             }
-            DevChip {
-                label: appBackend.uiTrigger, appBackend.getTextWithDefault("dev_filter_files", "Etkilenen Dosyalar")
-                tint: Theme.accent
-                active: developerBackend.categoryFilter === "files"
+            Chip {
+                text: appBackend.uiTrigger, appBackend.getTextWithDefault("dev_filter_files", "Etkilenen Dosyalar")
+                selected: developerBackend.categoryFilter === "files"
                 onClicked: developerBackend.setCategoryFilter("files")
             }
-            DevChip {
-                label: appBackend.uiTrigger, appBackend.getTextWithDefault("dev_filter_runtime", "Missed in game")
-                tint: Theme.accent
-                active: developerBackend.categoryFilter === "runtime"
+            Chip {
+                text: appBackend.uiTrigger, appBackend.getTextWithDefault("dev_filter_runtime", "Missed in game")
+                selected: developerBackend.categoryFilter === "runtime"
                 onClicked: developerBackend.setCategoryFilter("runtime")
             }
 
@@ -286,7 +145,7 @@ Item {
                     "Gösterilecek tanılama kaydı yok. Bir proje seçip çeviri çalıştırdıktan sonra burada listelenir."
                 )
                 color: Theme.txtDim
-                font.pixelSize: 13
+                font.pixelSize: 14
                 horizontalAlignment: Text.AlignHCenter
                 width: Math.min(parent.width - 40, 460)
                 wrapMode: Text.WordWrap
@@ -294,6 +153,7 @@ Item {
 
             delegate: Item {
                 id: devPageRowItem
+                transform: Translate { x: appBackend.rightToLeft ? 12 : 0 }  // the bar is on the left then
                 width: devPageList.width - 12  // room for the scroll bar
                 height: devPageRowCol.implicitHeight + 16
 
@@ -324,18 +184,17 @@ Item {
 
                         Rectangle {
                             radius: 4
-                            color: modelData.category === "blocked" ? Theme.alpha(Theme.danger, 0.16)
-                                 : (modelData.category === "warnings" ? Theme.alpha(Theme.warn, 0.16) : Theme.alpha(Theme.accent, 0.14))
+                            color: Theme.selected
                             implicitWidth: devPageBadgeLbl.implicitWidth + 12
                             implicitHeight: 20
                             Label {
                                 id: devPageBadgeLbl
                                 anchors.centerIn: parent
                                 text: modelData.badge
-                                color: modelData.category === "blocked" ? Theme.danger
-                                     : (modelData.category === "warnings" ? Theme.warn : Theme.accent)
-                                font.pixelSize: 11
-                                font.bold: true
+                                color: modelData.category === "blocked" ? Theme.error
+                                     : (modelData.category === "warnings" ? Theme.warn : Theme.txt2)
+                                font.pixelSize: 12
+                                font.weight: Font.DemiBold
                             }
                         }
 
@@ -343,15 +202,13 @@ Item {
                             Layout.fillWidth: true
                             text: modelData.title
                             color: Theme.txt
-                            font.pixelSize: 13
-                            font.bold: true
+                            font.pixelSize: 14
+                            font.weight: Font.DemiBold
                             elide: Text.ElideRight
                         }
 
-                        DevActionButton {
+                        QuietButton {
                             visible: (modelData.fileRel || modelData.editorQuery || "").length > 0
-                            emphasized: true
-                            tint: Theme.accent
                             glyph: Icons.languages
                             text: appBackend.uiTrigger, appBackend.getTextWithDefault("dev_open_in_editor", "Editörde Aç")
                             onClicked: {
@@ -365,7 +222,7 @@ Item {
                             }
                         }
 
-                        DevActionButton {
+                        QuietButton {
                             visible: (modelData.filePath || "").length > 0
                             glyph: Icons.squarePen
                             text: appBackend.uiTrigger, appBackend.getTextWithDefault("dev_open_external_editor", "Harici Editörde Aç")
@@ -389,7 +246,7 @@ Item {
                         visible: (modelData.filePath || "").length > 0
                         text: (modelData.filePath || "") + (modelData.line > 0 ? (":" + modelData.line) : "")
                         color: Theme.txtDim
-                        font.pixelSize: 11
+                        font.pixelSize: 12
                         elide: Text.ElideMiddle
                     }
                 }

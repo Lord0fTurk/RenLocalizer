@@ -9,7 +9,7 @@ Covers:
 - Edge cases: nested brackets, single segment, empty, Ren'Py tags inside segments
 - Structural corruption detection and rollback
 """
-from src.core.syntax_guard import (
+from src.games.renpy.syntax_guard import (
     split_delimited_text,
     rejoin_delimited_text,
     protect_renpy_syntax,

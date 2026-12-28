@@ -16,7 +16,7 @@ from unittest import mock
 import pytest
 
 import src.cli_main as cli
-from src.core.translator import TranslationEngine
+from src.translation import TranslationEngine
 from src.utils.config import ConfigManager
 
 
@@ -81,7 +81,7 @@ def test_ai_overrides_and_env_keys(monkeypatch):
 
 
 def test_deepseek_gets_its_own_translator_and_the_key():
-    from src.core.ai_translator import DeepSeekTranslator
+    from src.translation.ai_translator import DeepSeekTranslator
 
     config = ConfigManager()
     config.api_keys.openai_api_key = "sk-test"
@@ -106,14 +106,14 @@ def test_gemini_is_available_in_cli():
 
 def _run_pipeline(project, auto_unren):
     from PyQt6.QtCore import QCoreApplication
-    from src.core.pipeline.orchestrator import TranslationPipeline
-    from src.core.translator import TranslationManager
+    from renpy_helpers import RenPyRun
+    from src.translation import TranslationManager
 
     QCoreApplication.instance() or QCoreApplication([])
-    pipeline = TranslationPipeline(ConfigManager(), TranslationManager())
+    pipeline = RenPyRun(ConfigManager(), TranslationManager())
     pipeline.configure(game_exe_path=str(project), target_language="spanish",
                        auto_unren=auto_unren, include_rpyc=True)
-    return pipeline._run_pipeline()
+    return pipeline.result()
 
 
 def test_archive_only_game_with_extraction_off_fails_loudly(tmp_path):
