@@ -379,7 +379,7 @@ def main() -> int:
         app.setOrganizationDomain("lord0fturk.github.io/RenLocalizer")
 
         # ── Splash ────────────────────────────────────────────────────────
-        splash_src = resolve_asset("icon.png")
+        splash_src = resolve_asset("src/gui/icons/icon.png")
         if splash_src.exists():
             from src.utils.constants import SPLASH_SIZE
 
@@ -424,7 +424,8 @@ def main() -> int:
         # ── Icon ──────────────────────────────────────────────────────────
         app_icon = QIcon()
         # The .ico has a drawing of its own for each small size
-        for icon_name in (["icon.ico", "icon.png"] if sys.platform == "win32" else ["icon.png", "icon.ico"]):
+        for icon_name in (["src/gui/icons/icon.ico", "src/gui/icons/icon.png"] if sys.platform == "win32"
+                          else ["src/gui/icons/icon.png", "src/gui/icons/icon.ico"]):
             icon_path = resolve_asset(icon_name)
             if icon_path.exists():
                 tmp = QIcon(str(icon_path))
@@ -543,7 +544,7 @@ def main() -> int:
             QTimer.singleShot(2000, app.quit)
 
         # Windows taskbar icon — natif yol
-        ico_path = resolve_asset("icon.ico")
+        ico_path = resolve_asset("src/gui/icons/icon.ico")
         if sys.platform == "win32" and ico_path.exists():
             def _apply_win_icon() -> None:
                 try:

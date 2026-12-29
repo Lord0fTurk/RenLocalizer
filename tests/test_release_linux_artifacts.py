@@ -1,9 +1,34 @@
+import re
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
+import pytest
 import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_workflows_name_only_build_files_that_exist():
+    """The packaging files live in build/; a wrong path would stop the release."""
+    text = "\n".join(p.read_text(encoding="utf-8") for p in (ROOT / ".github" / "workflows").glob("*.yml"))
+    used = set(re.findall(r"(?:-c|-r|PyInstaller|cp|convert|sips .*?\d) +([\w./-]+\.(?:txt|spec|sh|png|desktop))", text))
+    made_by_the_workflow = {"renlocalizer.png"}
+    assert {"build/constraints-release.txt", "build/RenLocalizer.spec", "src/gui/icons/icon.png"} <= used
+    assert not [path for path in used - made_by_the_workflow if not (ROOT / path).is_file()]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="shell launchers are for Linux and macOS")
+@pytest.mark.parametrize("launcher, entry", [("RenLocalizer.sh", "run.py"), ("RenLocalizerCLI.sh", "run_cli.py")])
+def test_launchers_start_the_source_from_the_build_folder(tmp_path, launcher, entry):
+    (tmp_path / "build" / "linux").mkdir(parents=True)
+    script = shutil.copy2(ROOT / "build" / "linux" / launcher, tmp_path / "build" / "linux" / launcher)
+    (tmp_path / entry).write_text("import os, sys; print('started', os.path.dirname(os.path.abspath(__file__)), sys.argv[1:])")
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(tmp_path / "venv")], check=True)
+    done = subprocess.run(["bash", str(script), "--x"], capture_output=True, text=True)
+    assert f"started {tmp_path} ['--x']" in done.stdout, done.stderr
 
 
 def test_linux_targz_artifact_uploaded_and_released():
@@ -12,7 +37,7 @@ def test_linux_targz_artifact_uploaded_and_released():
 
     install_launcher_steps = [s for s in build_linux_steps if s.get("name") == "Install portable launcher script (Linux tar.gz)"]
     assert len(install_launcher_steps) == 1
-    assert "cp RenLocalizer.sh dist/RenLocalizer/RenLocalizer.sh" in install_launcher_steps[0]["run"]
+    assert "cp build/linux/RenLocalizer.sh dist/RenLocalizer/RenLocalizer.sh" in install_launcher_steps[0]["run"]
     assert "chmod +x dist/RenLocalizer/RenLocalizer.sh" in install_launcher_steps[0]["run"]
 
     portable_smoke_steps = [s for s in build_linux_steps if s.get("name") == "Smoke test portable launcher (Linux tar.gz payload)"]

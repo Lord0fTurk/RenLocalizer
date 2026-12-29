@@ -4,13 +4,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>RenLocalizer: play any Ren'Py visual novel in your language</title>
+    <title>RenLocalizer: play Ren'Py, Godot, Unity and RPG Maker games in your language</title>
     <meta name="description"
-        content="Free, open source translator for Ren'Py games. Drop in the game, pick one of 135 languages and press Translate. Windows, Linux and macOS.">
+        content="Free, open source translator for Ren'Py, Godot, Unity and RPG Maker games. Drop in the game, pick one of 135 languages and press Translate. Windows, Linux and macOS.">
     <meta property="og:title" content="RenLocalizer">
-    <meta property="og:description" content="Play any Ren'Py visual novel in your own language.">
+    <meta property="og:description" content="Play Ren'Py, Godot, Unity and RPG Maker games in your own language.">
     <meta property="og:image" content="https://raw.githubusercontent.com/Lord0fTurk/RenLocalizer/main/.github/assets/editor.png">
-    <link rel="icon" href="icon.png">
+    <link rel="icon" href="https://raw.githubusercontent.com/Lord0fTurk/RenLocalizer/main/src/gui/icons/icon.png">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;800&display=swap"
         rel="stylesheet">
@@ -105,7 +105,7 @@
         .download.yours { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 
         /* The dialogue box, the way a player meets a visual novel. It stays dark in both themes. */
-        .scene { margin-top: 48px; }
+        .scene { margin-top: 48px; } .scene > .muted { margin-top: 14px; }
 
         .textbox {
             background: #0f1114;
@@ -148,7 +148,7 @@
 
         img { max-width: 100%; height: auto; display: block; }
 
-        .shot { border: 1px solid var(--line); border-radius: 10px; }
+        .after { margin-top: 18px; }
 
         table { width: 100%; border-collapse: collapse; margin-top: 20px; }
 
@@ -185,7 +185,7 @@
 
     <header>
         <div class="wrap">
-            <a class="brand" href="#top"><img src="icon.png" width="30" height="30" alt=""> RenLocalizer</a>
+            <a class="brand" href="#top"><img src="https://raw.githubusercontent.com/Lord0fTurk/RenLocalizer/main/src/gui/icons/icon.png" width="30" height="30" alt=""> RenLocalizer</a>
             <nav>
                 <a href="https://github.com/Lord0fTurk/RenLocalizer">GitHub</a>
                 <a href="https://github.com/Lord0fTurk/RenLocalizer/wiki">Wiki</a>
@@ -196,8 +196,8 @@
 
     <main id="top">
         <div class="wrap hero">
-            <h1 data-i18n="hero_title">Play any Ren'Py visual novel in your own language</h1>
-            <p data-i18n="hero_desc">Drop in the game, pick a language, press Translate. RenLocalizer is free, open source, knows 135 languages, and keeps the game working.</p>
+            <h1 data-i18n="hero_title">Play games in your own language</h1>
+            <p data-i18n="hero_desc">For games made with Ren'Py, Godot, Unity and RPG Maker. Drop in the game, pick a language, press Translate. RenLocalizer is free, open source, knows 135 languages, and keeps the game working.</p>
 
             <div class="downloads">
                 <a class="download" data-os="windows" data-i18n="dl_win" href="https://github.com/Lord0fTurk/RenLocalizer/releases/latest/download/RenLocalizer-Windows-x64.zip">Download for Windows</a>
@@ -220,7 +220,7 @@
                     <button class="chip" type="button" data-line="ja">日本語</button>
                     <button class="chip toggle" id="code-toggle" type="button" aria-pressed="false" data-i18n="show_code">Show the game code</button>
                 </div>
-                <p class="muted" data-i18n="scene_note">The words change. The game's tags and variables stay exactly where the game expects them.</p>
+                <p class="muted" data-i18n="scene_note">The words change. The game's code stays exactly where the game expects it. This line is from a Ren'Py game; each engine's own codes are protected the same way.</p>
             </div>
         </div>
 
@@ -231,9 +231,9 @@
                 <div class="step">
                     <div>
                         <h3 data-i18n="s1_title">1. Drop in your game</h3>
-                        <p data-i18n="s1_desc">Drag the game folder or its .exe onto the window. RenLocalizer shows the game's name, version and Ren'Py version.</p>
+                        <p data-i18n="s1_desc">Drag the game folder or its .exe onto the window. RenLocalizer finds out by itself which engine the game was made with.</p>
                     </div>
-                    <img class="shot" loading="lazy" src="https://raw.githubusercontent.com/Lord0fTurk/RenLocalizer/main/.github/assets/step-1-game.png" alt="The Translate page with a game loaded">
+                    <img class="shot" loading="lazy" src="https://raw.githubusercontent.com/Lord0fTurk/RenLocalizer/main/.github/assets/step-1-game.png" alt="The first page asks which game to translate">
                 </div>
 
                 <div class="step">
@@ -247,10 +247,40 @@
                 <div class="step">
                     <div>
                         <h3 data-i18n="s3_title">3. Translate and play</h3>
-                        <p data-i18n="s3_desc">Press Translate. When it finishes, click Launch Game. When the game gets an update, run it again: only the new lines are translated.</p>
+                        <p data-i18n="s3_desc">Press Translate. When it finishes, press Start the game. When the game gets an update, run it again: only the new lines are translated.</p>
                     </div>
-                    <img class="shot" loading="lazy" src="https://raw.githubusercontent.com/Lord0fTurk/RenLocalizer/main/.github/assets/step-3-play.png" alt="The summary shown after translating, with a Launch Game button">
+                    <img class="shot" loading="lazy" src="https://raw.githubusercontent.com/Lord0fTurk/RenLocalizer/main/.github/assets/step-3-play.png" alt="The page shown after translating, with a Start the game button">
                 </div>
+            </div>
+        </section>
+
+        <section>
+            <div class="wrap">
+                <h2 data-i18n="games_title">Which games?</h2>
+                <p data-i18n="games_desc">RenLocalizer recognises the engine by itself. Open a name to read more.</p>
+                <table>
+                    <tr>
+                        <th><a href="https://github.com/Lord0fTurk/RenLocalizer/wiki/RenPy-Games">Ren'Py</a></th>
+                        <td data-i18n="g_renpy">7 and 8, also packed and compiled games</td>
+                        <td class="need" data-i18n="g_renpy_how">Ren'Py's own translation files are added</td>
+                    </tr>
+                    <tr>
+                        <th><a href="https://github.com/Lord0fTurk/RenLocalizer/wiki/Godot-Games">Godot</a></th>
+                        <td data-i18n="g_godot">3 and 4</td>
+                        <td class="need" data-i18n="g_godot_how">A small patch is added next to the game</td>
+                    </tr>
+                    <tr>
+                        <th><a href="https://github.com/Lord0fTurk/RenLocalizer/wiki/Unity-Games">Unity</a></th>
+                        <td data-i18n="g_unity">Mono and IL2CPP</td>
+                        <td class="need" data-i18n="g_unity_how">Free helpers are added that show the translation</td>
+                    </tr>
+                    <tr>
+                        <th><a href="https://github.com/Lord0fTurk/RenLocalizer/wiki/RPG-Maker-Games">RPG Maker</a></th>
+                        <td data-i18n="g_rpgm">MV, MZ, XP, VX, VX Ace, and WOLF RPG Editor</td>
+                        <td class="need" data-i18n="g_rpgm_how">A patch folder is added; older versions are changed in place</td>
+                    </tr>
+                </table>
+                <p class="muted after" data-i18n="games_note">Unity, RPG Maker and WOLF support is new and was tested with small sample games. Keep a copy of your game and <a href="https://github.com/Lord0fTurk/RenLocalizer/issues">tell us what goes wrong</a>.</p>
             </div>
         </section>
 
@@ -266,8 +296,8 @@
                     </tr>
                     <tr>
                         <th data-i18n="eng_nvidia">Free with a key</th>
-                        <td>NVIDIA Riva</td>
-                        <td class="need" data-i18n="eng_nvidia_need">A free NVIDIA key</td>
+                        <td>NVIDIA Riva, DeepL</td>
+                        <td class="need" data-i18n="eng_nvidia_need">A free key from the service</td>
                     </tr>
                     <tr>
                         <th data-i18n="eng_ai">AI, for the best quality</th>
@@ -291,28 +321,28 @@
         <section>
             <div class="wrap">
                 <h2 data-i18n="safe_title">Your game keeps working</h2>
-                <p data-i18n="safe_desc">A Ren'Py script is not plain text. One broken tag can stop the game, so RenLocalizer checks every line.</p>
+                <p data-i18n="safe_desc">A game's text is full of code. One broken piece can stop the game, so RenLocalizer checks every line.</p>
 
                 <div class="facts">
                     <div>
                         <h3 data-i18n="f1_title">Code stays code</h3>
-                        <p class="muted" data-i18n="f1_desc">Tags and variables are locked before translation and checked afterwards. If a line still comes back broken, the original is kept.</p>
+                        <p class="muted" data-i18n="f1_desc">Codes and variables are locked before translation and checked afterwards. If a line still comes back broken, the original is kept.</p>
                     </div>
                     <div>
-                        <h3 data-i18n="f2_title">Real Ren'Py translation files</h3>
-                        <p class="muted" data-i18n="f2_desc">It writes the standard game/tl/ files, with the same line IDs Ren'Py's own generator produces.</p>
+                        <h3 data-i18n="f2_title">You can take it out again</h3>
+                        <p class="muted" data-i18n="f2_desc">One button removes the translation, for every engine. The files that came with the game stay.</p>
                     </div>
                     <div>
-                        <h3 data-i18n="f3_title">Packed and compiled games</h3>
-                        <p class="muted" data-i18n="f3_desc">It reads compiled .rpyc scripts when there is no source, and unpacks .rpa archives.</p>
+                        <h3 data-i18n="f3_title">Letters that show</h3>
+                        <p class="muted" data-i18n="f3_desc">When a game shows empty boxes instead of your letters, the program helps you give it a font that has them.</p>
                     </div>
                     <div>
                         <h3 data-i18n="f4_title">You have the last word</h3>
-                        <p class="muted" data-i18n="f4_desc">The built-in editor lists every line beside its original. Your fixes are kept in later runs.</p>
+                        <p class="muted" data-i18n="f4_desc">The Texts page lists every line with its original. Your fixes are kept in later runs.</p>
                     </div>
                 </div>
 
-                <img class="shot" loading="lazy" src="https://raw.githubusercontent.com/Lord0fTurk/RenLocalizer/main/.github/assets/editor.png" alt="The translation editor showing original and translated lines side by side">
+                <img class="shot" loading="lazy" src="https://raw.githubusercontent.com/Lord0fTurk/RenLocalizer/main/.github/assets/editor.png" alt="The Texts page showing each line with its original">
             </div>
         </section>
 
@@ -321,7 +351,7 @@
                 <h2 data-i18n="q_title">Before you start</h2>
                 <details>
                     <summary data-i18n="q1">Should I back up my game?</summary>
-                    <p data-i18n="a1">Yes, keep a copy before the first translation. Your saves are not touched, but if the game's scripts are packed in .rpa archives, they are unpacked and the archives are removed.</p>
+                    <p data-i18n="a1">Yes, keep a copy before the first translation. Your saves are not touched. Most games only get files added, but RPG Maker XP, VX, VX Ace and WOLF games are changed in place, and Ren'Py's packed .rpa archives are unpacked and then removed.</p>
                 </details>
                 <details>
                     <summary data-i18n="q2">Windows shows a warning</summary>
@@ -332,8 +362,8 @@
                     <p data-i18n="a3">You need an Apple Silicon Mac with macOS 13 or newer. Move the app to Applications, run <code>xattr -cr /Applications/RenLocalizer.app</code> once in Terminal, then open it.</p>
                 </details>
                 <details>
-                    <summary data-i18n="q4">Some lines are still in English</summary>
-                    <p data-i18n="a4">Names, sound effects and short exclamations are often kept as they are. You can translate any line by hand in the editor.</p>
+                    <summary data-i18n="q4">Some lines are still in the original language</summary>
+                    <p data-i18n="a4">Names, sound effects and short exclamations are often kept as they are. You can translate any line by hand on the Texts page.</p>
                 </details>
             </div>
         </section>
@@ -348,32 +378,43 @@
 
     <footer>
         <div class="wrap">
-            <p data-i18n="footer">Made by <a href="https://github.com/Lord0fTurk">Lord0fTurk</a>. Released under GPL-3.0. Not affiliated with Ren'Py.</p>
+            <p data-i18n="footer">Made by <a href="https://github.com/Lord0fTurk">Lord0fTurk</a>. Released under GPL-3.0. Not affiliated with the makers of these engines.</p>
         </div>
     </footer>
 
     <script>
         // English lives in the markup above; only Turkish is listed here.
         const tr = {
-            hero_title: "Ren'Py görsel romanlarını kendi dilinde oyna",
-            hero_desc: "Oyunu sürükle, dili seç, Çevir'e bas. RenLocalizer ücretsiz ve açık kaynaklıdır, 135 dil bilir ve oyunu bozmaz.",
+            hero_title: "Oyunları kendi dilinde oyna",
+            hero_desc: "Ren'Py, Godot, Unity ve RPG Maker ile yapılmış oyunlar için. Oyunu sürükle, dili seç, Çevir'e bas. RenLocalizer ücretsiz ve açık kaynaklıdır, 135 dil bilir ve oyunu bozmaz.",
             dl_win: "Windows için indir",
             dl_mac: "macOS (Apple Silicon)",
             show_code: "Oyun kodunu göster",
-            scene_note: "Sözler değişir. Oyunun etiketleri ve değişkenleri, oyunun beklediği yerde kalır.",
+            scene_note: "Sözler değişir, oyunun kodları yerinde kalır. Bu satır bir Ren'Py oyunundan; her motorun kendi kodları aynı şekilde korunur.",
             how_title: "Üç adımda çevrilmiş oyun",
             s1_title: "1. Oyununu bırak",
-            s1_desc: "Oyun klasörünü ya da .exe dosyasını pencereye sürükle. RenLocalizer oyunun adını, sürümünü ve Ren'Py sürümünü gösterir.",
+            s1_desc: "Oyun klasörünü ya da .exe dosyasını pencereye sürükle. RenLocalizer oyunun hangi motorla yapıldığını kendisi bulur.",
             s2_title: "2. Dil seç",
             s2_desc: "135 dil arasında ara. Google Çeviri varsayılan olarak seçilidir ve hesap istemez.",
             s3_title: "3. Çevir ve oyna",
-            s3_desc: "Çevir'e bas. Bitince Oyunu Başlat'a tıkla. Oyun güncellenince yeniden çalıştır: yalnızca yeni satırlar çevrilir.",
+            s3_desc: "Çevir'e bas. Bitince Oyunu başlat'a bas. Oyun güncellenince yeniden çalıştır: yalnızca yeni satırlar çevrilir.",
+            games_title: "Hangi oyunlar?",
+            games_desc: "RenLocalizer motoru kendisi tanır. Ayrıntı için ada tıkla.",
+            g_renpy: "7 ve 8, paketli ve derlenmiş oyunlar da",
+            g_renpy_how: "Ren'Py'ın kendi çeviri dosyaları eklenir",
+            g_godot: "3 ve 4",
+            g_godot_how: "Oyunun yanına küçük bir yama eklenir",
+            g_unity: "Mono ve IL2CPP",
+            g_unity_how: "Çeviriyi gösteren ücretsiz yardımcılar eklenir",
+            g_rpgm: "MV, MZ, XP, VX, VX Ace ve WOLF RPG Editor",
+            g_rpgm_how: "Yama klasörü eklenir; eski sürümlerde oyunun dosyaları değişir",
+            games_note: "Unity, RPG Maker ve WOLF desteği yenidir ve küçük örnek oyunlarla denendi. Oyununun bir kopyasını sakla ve <a href=\"https://github.com/Lord0fTurk/RenLocalizer/issues\">sorun olursa bize yaz</a>.",
             eng_title: "Kimin çevireceğini seç",
             eng_desc: "Ücretsiz başlayıp istediğin zaman değiştirebilirsin.",
             eng_free: "Ücretsiz, hesapsız",
             eng_free_need: "Ayar gerektirmez",
             eng_nvidia: "Anahtarla ücretsiz",
-            eng_nvidia_need: "Ücretsiz bir NVIDIA anahtarı",
+            eng_nvidia_need: "Servisten alınan ücretsiz anahtar",
             eng_ai: "Yapay zekâ, en iyi kalite",
             eng_ai_need: "Servisten alınan anahtar. Çoğu kullandıkça ücretlendirir.",
             eng_local: "Çevrimdışı ve gizli",
@@ -383,27 +424,27 @@
             eng_self_names: "LibreTranslate ya da uyumlu bir adres",
             eng_self_need: "Sunucunun adresi",
             safe_title: "Oyunun çalışmaya devam eder",
-            safe_desc: "Ren'Py betiği düz metin değildir. Tek bir bozuk etiket oyunu durdurabilir, bu yüzden RenLocalizer her satırı denetler.",
+            safe_desc: "Oyun metinleri kodlarla doludur. Tek bir bozuk parça oyunu durdurabilir, bu yüzden RenLocalizer her satırı denetler.",
             f1_title: "Kod, kod olarak kalır",
-            f1_desc: "Etiketler ve değişkenler çeviriden önce kilitlenir, sonra denetlenir. Satır yine bozuk dönerse orijinali korunur.",
-            f2_title: "Gerçek Ren'Py çeviri dosyaları",
-            f2_desc: "Standart game/tl/ dosyalarını, Ren'Py'ın kendi üreticisiyle aynı satır kimlikleriyle yazar.",
-            f3_title: "Paketli ve derlenmiş oyunlar",
-            f3_desc: "Kaynak yoksa derlenmiş .rpyc betiklerini okur, .rpa arşivlerini açar.",
+            f1_desc: "Kodlar ve değişkenler çeviriden önce kilitlenir, sonra denetlenir. Satır yine bozuk dönerse orijinali korunur.",
+            f2_title: "Geri alabilirsin",
+            f2_desc: "Tek düğme çeviriyi kaldırır, hangi motor olursa olsun. Oyunla gelen dosyalar yerinde kalır.",
+            f3_title: "Görünen harfler",
+            f3_desc: "Oyun harflerin yerine boş kutular gösterirse program, o harfleri içeren bir yazı tipi vermene yardım eder.",
             f4_title: "Son söz senin",
-            f4_desc: "Yerleşik editör her satırı orijinaliyle yan yana gösterir. Düzeltmelerin sonraki çalıştırmalarda korunur.",
+            f4_desc: "Metinler sayfası her satırı orijinaliyle gösterir. Düzeltmelerin sonraki çalıştırmalarda korunur.",
             q_title: "Başlamadan önce",
             q1: "Oyunumu yedeklemeli miyim?",
-            a1: "Evet, ilk çeviriden önce bir kopyasını al. Kayıtlarına dokunulmaz, ama oyunun betikleri .rpa arşivindeyse arşivler açılır ve silinir.",
+            a1: "Evet, ilk çeviriden önce bir kopyasını al. Kayıtlarına dokunulmaz. Çoğu oyuna yalnızca dosya eklenir, ama RPG Maker XP, VX, VX Ace ve WOLF oyunlarının kendi dosyaları değişir; Ren'Py'ın paketli .rpa arşivleri de açılır ve silinir.",
             q2: "Windows uyarı gösteriyor",
             a2: "Uygulamanın kod imzası yok. \"Ek bilgi\", ardından \"Yine de çalıştır\" de. Bazı antivirüsler de yanlışlıkla uyarır. Her sürüm GitHub'da açık kaynak koddan herkesin görebileceği şekilde derlenir.",
             q3: "macOS uygulama bozuk diyor ya da açmıyor",
             a3: "macOS 13 veya üstü bir Apple Silicon Mac gerekir. Uygulamayı Uygulamalar'a taşı, Terminal'de bir kez <code>xattr -cr /Applications/RenLocalizer.app</code> çalıştır, sonra aç.",
-            q4: "Bazı satırlar hâlâ İngilizce",
-            a4: "İsimler, ses efektleri ve kısa ünlemler çoğunlukla olduğu gibi bırakılır. Editörde istediğin satırı elle çevirebilirsin.",
+            q4: "Bazı satırlar hâlâ orijinal dilde",
+            a4: "İsimler, ses efektleri ve kısa ünlemler çoğunlukla olduğu gibi bırakılır. Metinler sayfasında istediğin satırı elle çevirebilirsin.",
             sup_title: "Projeye destek ol",
             sup_desc: "RenLocalizer ücretsizdir ve boş zamanlarda geliştirilir. Sana bir akşam kazandırdıysa <a href=\"https://github.com/Lord0fTurk/RenLocalizer\">GitHub</a>'da yıldız ver, <a href=\"https://www.patreon.com/cw/LordOfTurk\">Patreon</a>'da destekle ya da <a href=\"https://github.com/Lord0fTurk/RenLocalizer/issues\">bir sorun bildir</a>.",
-            footer: "<a href=\"https://github.com/Lord0fTurk\">Lord0fTurk</a> tarafından yapıldı. GPL-3.0 lisanslıdır. Ren'Py ile bağlantılı değildir."
+            footer: "<a href=\"https://github.com/Lord0fTurk\">Lord0fTurk</a> tarafından yapıldı. GPL-3.0 lisanslıdır. Bu motorların yapımcılarıyla bağlantılı değildir."
         };
 
         // Each line: [italic part, text before the variable, text after it]

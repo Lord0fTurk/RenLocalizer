@@ -7,7 +7,11 @@ from pathlib import Path
 from PyInstaller.utils.hooks import collect_all, collect_submodules, collect_data_files
 
 block_cipher = None
-project_dir = os.path.abspath(os.getcwd())
+# This file lives in build/; run it from the project folder:
+#   python -m PyInstaller build/RenLocalizer.spec
+project_dir = os.path.dirname(os.path.abspath(SPECPATH))
+sys.path.insert(0, project_dir)  # collect_submodules('src') imports it
+ICONS = os.path.join(project_dir, 'src', 'gui', 'icons')
 
 # UPX stays OFF everywhere: GitHub runners ship no upx binary (so it was
 # already a silent no-op in CI) and compressed unsigned bootloaders only
@@ -138,9 +142,7 @@ if sys.platform != 'win32':
 # Define datas with absolute paths to avoid not found errors
 datas_list = [
     (os.path.join(project_dir, 'locales'), 'locales'),
-    (os.path.join(project_dir, 'icon.ico'), '.'),
-    (os.path.join(project_dir, 'icon.png'), '.'),
-    (os.path.join(project_dir, 'icon-small.png'), '.'),
+    (ICONS, os.path.join('src', 'gui', 'icons')),
     # Add QML files
     (os.path.join(project_dir, 'src', 'gui', 'qml'), os.path.join('src', 'gui', 'qml')),
     # Add version.py for runtime reading
@@ -163,10 +165,10 @@ except Exception:
     pass
 
 # Add shell scripts only when building on non-Windows
-if os.path.exists(os.path.join(project_dir, 'RenLocalizer.sh')):
-    datas_list.append((os.path.join(project_dir, 'RenLocalizer.sh'), '.'))
-if os.path.exists(os.path.join(project_dir, 'RenLocalizerCLI.sh')):
-    datas_list.append((os.path.join(project_dir, 'RenLocalizerCLI.sh'), '.'))
+if os.path.exists(os.path.join(project_dir, 'build', 'linux', 'RenLocalizer.sh')):
+    datas_list.append((os.path.join(project_dir, 'build', 'linux', 'RenLocalizer.sh'), '.'))
+if os.path.exists(os.path.join(project_dir, 'build', 'linux', 'RenLocalizerCLI.sh')):
+    datas_list.append((os.path.join(project_dir, 'build', 'linux', 'RenLocalizerCLI.sh'), '.'))
 
 binaries_list = list(unity_binaries)
 
@@ -186,7 +188,7 @@ if sys.platform == 'win32':
 # GUI Application Analysis (RenLocalizer)
 # =========================================================
 a = Analysis(
-    ['run.py'],
+    [os.path.join(project_dir, 'run.py')],
     pathex=[project_dir],
     binaries=binaries_list,
     datas=datas_list,
@@ -218,7 +220,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=os.path.join(project_dir, 'icon.ico') if sys.platform == 'win32' else None,
+    icon=os.path.join(ICONS, 'icon.ico') if sys.platform == 'win32' else None,
     manifest=os.path.join(project_dir, 'src', 'RenLocalizer.manifest') if (sys.platform == 'win32' and os.path.exists(os.path.join(project_dir, 'src', 'RenLocalizer.manifest'))) else None,
     **win_exe_kwargs,
 )
@@ -227,7 +229,7 @@ exe = EXE(
 # CLI Application Analysis & Build (RenLocalizerCLI)
 # =========================================================
 a_cli = Analysis(
-    ['run_cli.py'],
+    [os.path.join(project_dir, 'run_cli.py')],
     pathex=[project_dir],
     binaries=binaries_list,
     datas=datas_list,
@@ -261,7 +263,7 @@ exe_cli = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=os.path.join(project_dir, 'icon.ico') if sys.platform == 'win32' else None,
+    icon=os.path.join(ICONS, 'icon.ico') if sys.platform == 'win32' else None,
     **win_exe_kwargs,
 )
 
@@ -322,8 +324,8 @@ if sys.platform == 'darwin':
 # =========================================================
 import shutil
 
-_gui_dist = os.path.join(project_dir, 'dist', 'RenLocalizer')
-_cli_dist = os.path.join(project_dir, 'dist', 'RenLocalizerCLI')
+_gui_dist = os.path.join(DISTPATH, 'RenLocalizer')
+_cli_dist = os.path.join(DISTPATH, 'RenLocalizerCLI')
 
 # Windows: one-click launcher that skips GPU rendering entirely, for machines
 # where even the automatic OpenGL -> software GL -> raster chain cannot help.

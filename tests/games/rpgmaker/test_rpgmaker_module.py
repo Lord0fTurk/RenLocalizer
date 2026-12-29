@@ -89,6 +89,21 @@ def test_the_card_shows_the_game(tmp_path, config):
     assert not RPGMAKER.has_translation(game, "turkish", config)
 
 
+@pytest.mark.parametrize("programs, expected", [
+    (["Game.exe", "Other.exe"], "Game.exe"),
+    (["The Lost Forest.exe", "nwjc.exe", "nacl64.exe", "notification_helper.exe", "payload.exe"], "The Lost Forest.exe"),
+    (["The Lost Forest.exe", "Config.exe", "unins000.exe"], "The Lost Forest.exe"),
+    (["One.exe", "Two.exe"], ""),  # a guess could start the wrong program
+    (["nwjc.exe"], ""),
+])
+def test_a_renamed_game_can_be_started(programs, expected, tmp_path, config):
+    game = mv_like(tmp_path / "My Game", "mv")
+    (game / "Game.exe").unlink()
+    for name in programs:
+        (game / name).write_bytes(b"x")
+    assert RPGMAKER.inspect(game, config)["launcher"] == (str(game / expected) if expected else "")
+
+
 def test_revert_without_a_translation_says_so(tmp_path, config):
     with pytest.raises(RunFailed):
         RPGMAKER.revert(mv_like(tmp_path / "My Game", "mv"), config, "turkish")

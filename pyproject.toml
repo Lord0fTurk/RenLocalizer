@@ -18,3 +18,21 @@ select = ["E9", "F", "PLE", "B006", "B023", "B033"]
 [tool.ruff.lint.per-file-ignores]
 # Re-export modules: the "unused" imports are their public surface.
 "__init__.py" = ["F401"]
+
+[tool.tox]
+legacy_tox_ini = '''
+[tox]
+envlist = py{310,311,312}-release, py311-pyqt{68,69,610}
+skip_missing_interpreters = true
+isolated_build = false
+
+[testenv]
+deps =
+    release: -cbuild/constraints-release.txt
+    -rrequirements.txt
+    pyqt68: PyQt6==6.8.1
+    pyqt69: PyQt6==6.9.1
+    pyqt610: PyQt6==6.10.1
+commands =
+    python -m pytest tests/ -q
+'''

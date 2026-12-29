@@ -1,35 +1,49 @@
-<p align="center">
-  <img src="https://raw.githubusercontent.com/Lord0fTurk/RenLocalizer/main/icon.png" width="96" alt="RenLocalizer logo">
-</p>
+![RenLocalizer: play Ren'Py, Godot, Unity and RPG Maker games in your own language][hero]
 
-<h1 align="center">RenLocalizer Wiki</h1>
+[![Install][card-install]][Installation]
+[![Quick start][card-start]][Quick-Start]
+[![Get help][card-help]][FAQ]
 
-<p align="center"><b>Play Ren'Py, Godot, Unity and RPG Maker games in your own language.</b><br>
-Drop in the game, pick a language, press Translate.</p>
+## How it looks
 
-<p align="center"><b>
-<a href="https://github.com/Lord0fTurk/RenLocalizer/wiki/Installation">Install</a> &nbsp;·&nbsp;
-<a href="https://github.com/Lord0fTurk/RenLocalizer/wiki/Quick-Start">Translate your first game</a> &nbsp;·&nbsp;
-<a href="https://github.com/Lord0fTurk/RenLocalizer/wiki/FAQ">Solve a problem</a>
-</b></p>
-
-<p align="center"><img src="https://raw.githubusercontent.com/Lord0fTurk/RenLocalizer/main/.github/assets/demo.gif" width="720" alt="A game is chosen, translated into Turkish and read on the Texts page"></p>
+![A game is chosen, translated into Turkish and read on the Texts page][demo.gif]
 
 ## Your game's engine
 
-The program recognises the engine by itself and names it under the game.
+The program recognises the engine by itself. Open a card to see what is added to your game and which choices you have.
 
-<p align="center"><img src="https://raw.githubusercontent.com/Lord0fTurk/RenLocalizer/main/.github/assets/engines.png" width="560" alt="Four games, one of each engine, with the engine named under the title"></p>
-
-- [[Ren'Py 7 and 8|RenPy-Games]]
-- [[Godot 3 and 4|Godot-Games]]
-- [[Unity, Mono and IL2CPP|Unity-Games]]
-- [[RPG Maker and WOLF RPG Editor|RPG-Maker-Games]]
+[![Ren'Py][card-renpy]][RenPy-Games]
+[![Godot][card-godot]][Godot-Games]
+[![Unity][card-unity]][Unity-Games]
+[![RPG Maker and WOLF][card-rpgmaker]][RPG-Maker-Games]
 
 > **Note:** Unity and RPG Maker / WOLF support was tested with small sample games, not yet with many real ones. Keep a copy of your game and [tell us what goes wrong](https://github.com/Lord0fTurk/RenLocalizer/issues).
 
 ## Going further
 
-- [[Choose another translation service|Settings-and-Engines]]: free, AI or on your own computer
-- [[Correct lines and keep names|Texts-and-Glossary]]
-- [[Tools for a game that looks wrong|Toolbox]]
+[![Services][card-services]][Settings-and-Engines]
+[![Texts][card-texts]][Texts-and-Glossary]
+[![Tools][card-tools]][Toolbox]
+
+[hero]: https://raw.githubusercontent.com/wiki/Lord0fTurk/RenLocalizer/images/hero.svg
+[card-install]: https://raw.githubusercontent.com/wiki/Lord0fTurk/RenLocalizer/images/card-install.svg
+[card-start]: https://raw.githubusercontent.com/wiki/Lord0fTurk/RenLocalizer/images/card-start.svg
+[card-help]: https://raw.githubusercontent.com/wiki/Lord0fTurk/RenLocalizer/images/card-help.svg
+[demo.gif]: https://raw.githubusercontent.com/Lord0fTurk/RenLocalizer/main/.github/assets/demo.gif
+[card-renpy]: https://raw.githubusercontent.com/wiki/Lord0fTurk/RenLocalizer/images/card-renpy.svg
+[card-godot]: https://raw.githubusercontent.com/wiki/Lord0fTurk/RenLocalizer/images/card-godot.svg
+[card-unity]: https://raw.githubusercontent.com/wiki/Lord0fTurk/RenLocalizer/images/card-unity.svg
+[card-rpgmaker]: https://raw.githubusercontent.com/wiki/Lord0fTurk/RenLocalizer/images/card-rpgmaker.svg
+[card-services]: https://raw.githubusercontent.com/wiki/Lord0fTurk/RenLocalizer/images/card-services.svg
+[card-texts]: https://raw.githubusercontent.com/wiki/Lord0fTurk/RenLocalizer/images/card-texts.svg
+[card-tools]: https://raw.githubusercontent.com/wiki/Lord0fTurk/RenLocalizer/images/card-tools.svg
+[Installation]: https://github.com/Lord0fTurk/RenLocalizer/wiki/Installation
+[Quick-Start]: https://github.com/Lord0fTurk/RenLocalizer/wiki/Quick-Start
+[FAQ]: https://github.com/Lord0fTurk/RenLocalizer/wiki/FAQ
+[RenPy-Games]: https://github.com/Lord0fTurk/RenLocalizer/wiki/RenPy-Games
+[Godot-Games]: https://github.com/Lord0fTurk/RenLocalizer/wiki/Godot-Games
+[Unity-Games]: https://github.com/Lord0fTurk/RenLocalizer/wiki/Unity-Games
+[RPG-Maker-Games]: https://github.com/Lord0fTurk/RenLocalizer/wiki/RPG-Maker-Games
+[Settings-and-Engines]: https://github.com/Lord0fTurk/RenLocalizer/wiki/Settings-and-Engines
+[Texts-and-Glossary]: https://github.com/Lord0fTurk/RenLocalizer/wiki/Texts-and-Glossary
+[Toolbox]: https://github.com/Lord0fTurk/RenLocalizer/wiki/Toolbox

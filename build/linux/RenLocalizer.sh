@@ -8,9 +8,11 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_BINARY="$SCRIPT_DIR/RenLocalizer"
-RUN_PY="$SCRIPT_DIR/run.py"
-VENV_DIR="$SCRIPT_DIR/venv"
-REQ_FILE="$SCRIPT_DIR/requirements.txt"
+# In the source this file is in build/linux/, two folders below run.py
+SOURCE_DIR="$(cd "$SCRIPT_DIR/../.." 2>/dev/null && pwd || echo "$SCRIPT_DIR")"
+RUN_PY="$SOURCE_DIR/run.py"
+VENV_DIR="$SOURCE_DIR/venv"
+REQ_FILE="$SOURCE_DIR/requirements.txt"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -95,11 +97,11 @@ run_source_checkout() {
     ensure_python3
 
     if [[ ! -f "$RUN_PY" ]]; then
-        print_error "Portable executable and source entrypoint were not found next to this launcher."
+        print_error "Portable executable and source entrypoint were not found."
         exit 1
     fi
 
-    cd "$SCRIPT_DIR"
+    cd "$SOURCE_DIR"
 
     if [[ ! -d "$VENV_DIR" ]]; then
         print_warn "Setting up source environment..."

@@ -63,7 +63,7 @@ Rectangle {
         spacing: 8
         Image {
             Layout.preferredWidth: 20; Layout.preferredHeight: 20
-            source: appBackend.get_asset_url("icon-small.png")  // icon.png with bolder lines
+            source: appBackend.get_asset_url("src/gui/icons/icon-small.png")  // icon.png with bolder lines
             sourceSize: Qt.size(60, 60)
             fillMode: Image.PreserveAspectFit
             smooth: true; mipmap: true

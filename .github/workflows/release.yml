@@ -60,12 +60,12 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -c constraints-release.txt pyinstaller
-          pip install -c constraints-release.txt -r requirements.txt
+          pip install -c build/constraints-release.txt pyinstaller
+          pip install -c build/constraints-release.txt -r requirements.txt
 
       - name: Build with PyInstaller
         run: |
-          python -m PyInstaller RenLocalizer.spec
+          python -m PyInstaller build/RenLocalizer.spec
 
       - name: Self-check of the packaged build
         run: |
@@ -121,12 +121,12 @@ jobs:
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -c constraints-release.txt pyinstaller
-          pip install -c constraints-release.txt -r requirements.txt
+          pip install -c build/constraints-release.txt pyinstaller
+          pip install -c build/constraints-release.txt -r requirements.txt
 
       - name: Build with PyInstaller
         run: |
-          python -m PyInstaller RenLocalizer.spec
+          python -m PyInstaller build/RenLocalizer.spec
 
       - name: Self-check of the packaged build
         run: |
@@ -146,7 +146,7 @@ jobs:
 
       - name: Convert icon
         run: |
-          convert icon.png -resize 256x256 renlocalizer.png
+          convert src/gui/icons/icon.png -resize 256x256 renlocalizer.png
 
       - name: Bundle emoji font into build output
         run: |
@@ -203,7 +203,7 @@ jobs:
 
       - name: Install portable launcher script (Linux tar.gz)
         run: |
-          cp RenLocalizer.sh dist/RenLocalizer/RenLocalizer.sh
+          cp build/linux/RenLocalizer.sh dist/RenLocalizer/RenLocalizer.sh
           chmod +x dist/RenLocalizer/RenLocalizer.sh
 
       - name: Smoke test AppImage startup (Linux native)
@@ -272,29 +272,29 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -c constraints-release.txt pyinstaller
-          pip install -c constraints-release.txt -r requirements.txt
+          pip install -c build/constraints-release.txt pyinstaller
+          pip install -c build/constraints-release.txt -r requirements.txt
 
       - name: Convert icon.png to icon.icns (picked up by spec BUNDLE)
         run: |
           mkdir -p icon.iconset
-          sips -z 16   16   icon.png --out icon.iconset/icon_16x16.png
-          sips -z 32   32   icon.png --out icon.iconset/icon_16x16@2x.png
-          sips -z 32   32   icon.png --out icon.iconset/icon_32x32.png
-          sips -z 64   64   icon.png --out icon.iconset/icon_32x32@2x.png
-          sips -z 128  128  icon.png --out icon.iconset/icon_128x128.png
-          sips -z 256  256  icon.png --out icon.iconset/icon_128x128@2x.png
-          sips -z 256  256  icon.png --out icon.iconset/icon_256x256.png
-          sips -z 512  512  icon.png --out icon.iconset/icon_256x256@2x.png
-          sips -z 512  512  icon.png --out icon.iconset/icon_512x512.png
-          sips -z 1024 1024 icon.png --out icon.iconset/icon_512x512@2x.png
+          sips -z 16   16   src/gui/icons/icon.png --out icon.iconset/icon_16x16.png
+          sips -z 32   32   src/gui/icons/icon.png --out icon.iconset/icon_16x16@2x.png
+          sips -z 32   32   src/gui/icons/icon.png --out icon.iconset/icon_32x32.png
+          sips -z 64   64   src/gui/icons/icon.png --out icon.iconset/icon_32x32@2x.png
+          sips -z 128  128  src/gui/icons/icon.png --out icon.iconset/icon_128x128.png
+          sips -z 256  256  src/gui/icons/icon.png --out icon.iconset/icon_128x128@2x.png
+          sips -z 256  256  src/gui/icons/icon.png --out icon.iconset/icon_256x256.png
+          sips -z 512  512  src/gui/icons/icon.png --out icon.iconset/icon_256x256@2x.png
+          sips -z 512  512  src/gui/icons/icon.png --out icon.iconset/icon_512x512.png
+          sips -z 1024 1024 src/gui/icons/icon.png --out icon.iconset/icon_512x512@2x.png
           iconutil -c icns icon.iconset -o icon.icns
           rm -rf icon.iconset
           ls -la icon.icns
 
       - name: Build with PyInstaller
         run: |
-          python -m PyInstaller RenLocalizer.spec
+          python -m PyInstaller build/RenLocalizer.spec
 
       - name: Verify .app bundle was produced
         run: |

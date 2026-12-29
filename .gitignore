@@ -30,6 +30,7 @@ dist/
 # (macOS has no script: the spec's BUNDLE block makes the .app, see release.yml)
 build/bdist.*
 build/lib
+build/RenLocalizer/
 build_log.txt
 *.spec
 !RenLocalizer.spec

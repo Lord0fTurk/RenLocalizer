@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Tuple
 from src.games.base import (
     GameModule, GameSession, OptionSpec, RevertResult, RunContext, RunFailed, ToolContext, ToolResult, ToolSpec,
 )
+from src.games.detection import with_suffix
 from src.games.rpgmaker.detect import detect
 from src.games.rpgmaker.guard import RPGMAKER_GUARD
 from src.games.rpgmaker.originals import Originals
@@ -52,6 +53,18 @@ def game_folder(path: Path) -> Path:
     from src.games.registry import detect_game
     matches = detect_game(path, "rpgmaker")
     return matches[0].root if matches else (path if path.is_dir() else path.parent)
+
+
+# Programs that come with a game (NW.js, WOLF's settings, installers) but are not the game.
+_NOT_THE_GAME = ("nwjc", "nacl64", "notification_helper", "payload", "chromedriver", "crashpad", "config", "setup", "unins")
+
+
+def find_launcher(folder: Path) -> str:
+    """``Game.exe``, or the only program left when the developer renamed it; "" rather than a guess."""
+    programs = with_suffix(folder, ".exe")
+    named = [path for path in programs if path.name.lower() == "game.exe"]
+    others = [path for path in programs if not path.name.lower().startswith(_NOT_THE_GAME)]
+    return str(named[0]) if named else str(others[0]) if len(others) == 1 else ""
 
 
 def language_name(code: str) -> str:
@@ -99,8 +112,7 @@ class RpgMakerModule(GameModule):
             info["notices"].append({"level": "warn", "key": found.problem, "default": ""})
         if not info["writable"]:
             info["notices"].append({"level": "warn", "key": "project_not_writable", "default": ""})
-        launcher = folder / "Game.exe"
-        info.update(ok=True, name=_title(folder), launcher=str(launcher) if launcher.is_file() else "",
+        info.update(ok=True, name=_title(folder), launcher=find_launcher(folder),
                     output="rpgmlocalizer_patch" if resolve_mv_mz_web_root(str(folder)) else "")
         return info
 

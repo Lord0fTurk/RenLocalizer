@@ -330,7 +330,7 @@ RenLocalizer is free and built in spare time. If it saved you an evening, you ca
 
 - Star the repository, so others can find it.
 - [Support the developer on Patreon](https://www.patreon.com/cw/LordOfTurk).
-- Report bugs and ideas in [Issues](https://github.com/Lord0fTurk/RenLocalizer/issues), or read [CONTRIBUTING.md](CONTRIBUTING.md) to send a change.
+- Report bugs and ideas in [Issues](https://github.com/Lord0fTurk/RenLocalizer/issues), or read [CONTRIBUTING.md](.github/CONTRIBUTING.md) to send a change.
 
 <a id="license-and-credits"></a>
 

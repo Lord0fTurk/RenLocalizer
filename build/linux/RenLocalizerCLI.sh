@@ -4,9 +4,11 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_BINARY="$SCRIPT_DIR/RenLocalizerCLI"
-RUN_PY="$SCRIPT_DIR/run_cli.py"
-VENV_DIR="$SCRIPT_DIR/venv"
-REQ_FILE="$SCRIPT_DIR/requirements.txt"
+# In the source this file is in build/linux/, two folders below run_cli.py
+SOURCE_DIR="$(cd "$SCRIPT_DIR/../.." 2>/dev/null && pwd || echo "$SCRIPT_DIR")"
+RUN_PY="$SOURCE_DIR/run_cli.py"
+VENV_DIR="$SOURCE_DIR/venv"
+REQ_FILE="$SOURCE_DIR/requirements.txt"
 
 # Try PyInstaller bundle first, fallback to source
 if [ -f "$APP_BINARY" ]; then

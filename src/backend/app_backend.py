@@ -663,7 +663,9 @@ class AppBackend(QObject):
             if QSystemTrayIcon.isSystemTrayAvailable():
                 self._tray_icon = QSystemTrayIcon(self)
                 root_dir = Path(__file__).resolve().parent.parent.parent
-                names = ("icon.ico", "icon.png") if sys.platform == "win32" else ("icon.png", "icon.ico")
+                names = ("src/gui/icons/icon.ico", "src/gui/icons/icon.png")
+                if sys.platform != "win32":
+                    names = names[::-1]
                 icon_path = next((root_dir / name for name in names if (root_dir / name).exists()), root_dir / names[0])
                 if icon_path.exists():
                     self._tray_icon.setIcon(QIcon(str(icon_path)))

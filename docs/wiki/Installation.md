@@ -1,27 +1,58 @@
-# Installation
+![Installation][title-installation]
 
-Download from the [Releases page](https://github.com/Lord0fTurk/RenLocalizer/releases/latest).
+Download the file for your system from the [Releases page](https://github.com/Lord0fTurk/RenLocalizer/releases/latest).
 
-| System | File | Start |
-| :--- | :--- | :--- |
-| Windows x64 | `RenLocalizer-Windows-x64.zip` | Extract, then run `RenLocalizer.exe` |
-| Linux x64 | `RenLocalizer-Linux-x64.AppImage` | `chmod +x`, then run it |
-| Linux x64 portable | `RenLocalizer-Linux-x64.tar.gz` | Extract, then run `RenLocalizer.sh` |
-| macOS (Apple Silicon, macOS 13+) | `RenLocalizer-macOS-arm64.dmg` | Drag to Applications |
+## ![][icon-monitor] Windows
 
-## Windows
+1. Download `RenLocalizer-Windows-x64.zip`.
+2. Extract the whole folder.
+3. Run `RenLocalizer.exe`.
 
-The program is not code-signed, so SmartScreen may warn you: **More info › Run anyway**. If the window stays empty or does not open, run `RenLocalizer_SafeGraphics.bat`.
+**Windows shows a warning?** The program is not code-signed. Choose **More info**, then **Run anyway**.
 
-## macOS
+**The window stays empty or does not open?** Run `RenLocalizer_SafeGraphics.bat`.
 
-The app is not notarized. Either open it once and allow it in **System Settings › Privacy & Security › Open Anyway**, or run:
+## ![][icon-terminal] Linux
+
+1. Download `RenLocalizer-Linux-x64.AppImage`.
+2. Make it executable: `chmod +x RenLocalizer-Linux-x64.AppImage`
+3. Run it.
+
+Portable version: extract `RenLocalizer-Linux-x64.tar.gz` and run `RenLocalizer.sh`.
+
+## ![][icon-laptop] macOS
+
+Apple Silicon, macOS 13 or newer.
+
+1. Download `RenLocalizer-macOS-arm64.dmg`.
+2. Drag the app to Applications.
+3. Open it once, then allow it in **System Settings › Privacy & Security › Open Anyway**.
+
+The app is not notarized, so macOS asks. This command does the same as step 3:
 
 ```bash
 xattr -cr /Applications/RenLocalizer.app
 ```
 
-## From source
+## ![][icon-refresh-cw] Updating
+
+- **Windows ZIP and Linux portable:** the program installs updates by itself when you agree.
+- **AppImage and DMG:** the program opens the download page.
+- **From 2.9.1 or older:** install the new version by hand.
+
+**Did you use GodotLocalizer, UnityLocalizer or RPGMLocalizer?** The program offers to take over their settings, keys and finished translations. You can also do it later in **Settings › General**. Their folders are only read.
+
+## ![][icon-folder] Where your settings are kept
+
+- **Windows:** `%APPDATA%\RenLocalizer`
+- **Linux:** `~/.local/share/RenLocalizer`
+- **macOS:** `~/Library/Application Support/RenLocalizer`
+
+On Windows and Linux, API keys go to the system's credential store, not into the settings file.
+
+**Portable copy:** put an empty file named `.portable` next to the program. Everything, API keys too, is then kept in that folder.
+
+## ![][icon-code] From source
 
 Python 3.11 or newer.
 
@@ -34,20 +65,12 @@ pip install -r requirements.txt
 python run.py
 ```
 
-## Where your settings are kept
+Next: [[translate your first game|Quick-Start]]
 
-| System | Folder |
-| :--- | :--- |
-| Windows | `%APPDATA%\RenLocalizer` |
-| macOS | `~/Library/Application Support/RenLocalizer` |
-| Linux | `~/.local/share/RenLocalizer` |
-
-For a portable copy, put an empty file named `.portable` next to the program; everything is then kept in that folder. On Windows and Linux, API keys are stored in the system's credential store, not in the settings file (a portable copy keeps them in its own folder).
-
-## Updating
-
-Windows ZIP and Linux portable install updates from inside the program. AppImage and DMG open the release page. Upgrading from 2.9.1 or older: install the new version by hand.
-
-**Coming from GodotLocalizer, UnityLocalizer or RPGMLocalizer?** The program offers to take over their settings, keys and finished translations. You can also do it later in **Settings › General**. Their folders are only read.
-
-Next: [[Quick-Start]]
+[title-installation]: https://raw.githubusercontent.com/wiki/Lord0fTurk/RenLocalizer/images/title-installation.svg
+[icon-monitor]: https://raw.githubusercontent.com/wiki/Lord0fTurk/RenLocalizer/images/icon-monitor.svg
+[icon-terminal]: https://raw.githubusercontent.com/wiki/Lord0fTurk/RenLocalizer/images/icon-terminal.svg
+[icon-laptop]: https://raw.githubusercontent.com/wiki/Lord0fTurk/RenLocalizer/images/icon-laptop.svg
+[icon-refresh-cw]: https://raw.githubusercontent.com/wiki/Lord0fTurk/RenLocalizer/images/icon-refresh-cw.svg
+[icon-folder]: https://raw.githubusercontent.com/wiki/Lord0fTurk/RenLocalizer/images/icon-folder.svg
+[icon-code]: https://raw.githubusercontent.com/wiki/Lord0fTurk/RenLocalizer/images/icon-code.svg

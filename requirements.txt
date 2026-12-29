@@ -1,6 +1,6 @@
 # Core GUI Framework
 # Source installs are CI-smoke-tested across the PyQt6 6.6-6.10 line.
-# Packaged release builds remain pinned via constraints-release.txt.
+# Packaged release builds remain pinned via build/constraints-release.txt.
 PyQt6>=6.6,<6.11
 
 # HTTP and async support

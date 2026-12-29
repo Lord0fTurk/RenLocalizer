@@ -107,7 +107,7 @@ def test_font_injector_script_survives_a_run(tmp_path: Path):
 
 def test_rpa_extraction_never_touches_the_unrpa_package():
     root = Path(__file__).resolve().parent.parent
-    for name in ("requirements.txt", "constraints-release.txt", "RenLocalizer.spec"):
+    for name in ("requirements.txt", "build/constraints-release.txt", "build/RenLocalizer.spec"):
         assert "unrpa" not in (root / name).read_text(encoding="utf-8").replace("unrpa_adapter", "")
 
     src = (root / "src" / "games" / "renpy" / "archive" / "unrpa_adapter.py").read_text(encoding="utf-8")
