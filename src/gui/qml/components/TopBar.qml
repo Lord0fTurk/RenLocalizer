@@ -28,9 +28,11 @@ Rectangle {
     ]
     readonly property var shown: pages.filter(function(page) { return !page.devOnly || appBackend.developerMode })
     readonly property real words: metrics.total
-    // Everything but the words themselves, with 12 px (roomy) or 7 px (tight) around each
+    // Everything but the words themselves, with 12 px (roomy) or at most 7 px (tight) around each
     readonly property real fixed: 16 + 28 + versionLabel.implicitWidth + 24 + tail.implicitWidth + 16
     readonly property bool roomy: width >= fixed + words + shown.length * 26
+    // Linux fonts are wider: the space shrinks further before a page would cover the version
+    readonly property real tight: Math.max(2, Math.min(7, Math.floor((width - fixed - words) / (2 * shown.length))))
     readonly property bool named: width >= fixed + words + shown.length * 26 + nameLabel.implicitWidth + 40
 
     Item {
@@ -95,7 +97,7 @@ Rectangle {
                 objectName: "nav_" + modelData.index
                 implicitHeight: 32
                 topInset: 0; bottomInset: 0; leftInset: 0; rightInset: 0
-                leftPadding: topBar.roomy ? 12 : 7; rightPadding: leftPadding; topPadding: 0; bottomPadding: 0
+                leftPadding: topBar.roomy ? 12 : topBar.tight; rightPadding: leftPadding; topPadding: 0; bottomPadding: 0
                 Accessible.name: navLabel.text
                 onClicked: {
                     if (modelData.index === 0 && navIndex === 0) pageDashboard.leaveResult()

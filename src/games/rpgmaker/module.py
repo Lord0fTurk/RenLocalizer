@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 from src.games.base import (
     GameModule, GameSession, OptionSpec, RevertResult, RunContext, RunFailed, ToolContext, ToolResult, ToolSpec,
 )
-from src.games.detection import with_suffix
+from src.games.detection import entries, read_start, with_suffix
 from src.games.rpgmaker.detect import detect
 from src.games.rpgmaker.guard import RPGMAKER_GUARD
 from src.games.rpgmaker.originals import Originals
@@ -56,15 +57,28 @@ def game_folder(path: Path) -> Path:
 
 
 # Programs that come with a game (NW.js, WOLF's settings, installers) but are not the game.
-_NOT_THE_GAME = ("nwjc", "nacl64", "notification_helper", "payload", "chromedriver", "crashpad", "config", "setup", "unins")
+_NOT_THE_GAME = ("nwjc", "nacl", "notification_helper", "payload", "chrome", "crashpad", "minidump", "config", "setup",
+                 "unins")
 
 
-def find_launcher(folder: Path) -> str:
-    """``Game.exe``, or the only program left when the developer renamed it; "" rather than a guess."""
-    programs = with_suffix(folder, ".exe")
-    named = [path for path in programs if path.name.lower() == "game.exe"]
+def find_launcher(folder: Path, platform: str = sys.platform) -> str:
+    """The game's program: its usual name, or the only one left when the developer renamed it; "" rather than a guess."""
+    if platform.startswith("linux"):
+        native = [path for name, path in entries(folder).items()
+                  if ".so" not in path.suffixes and not name.endswith((".node", ".nexe"))
+                  and path.is_file() and read_start(path, 4) == b"\x7fELF"]
+        if native:
+            return _the_game(native, ("game", "nw"))
+    return _the_game(with_suffix(folder, ".exe"), ("game.exe",))
+
+
+def _the_game(programs: List[Path], usual: Tuple[str, ...]) -> str:
+    for name in usual:
+        for path in programs:
+            if path.name.lower() == name:
+                return str(path)
     others = [path for path in programs if not path.name.lower().startswith(_NOT_THE_GAME)]
-    return str(named[0]) if named else str(others[0]) if len(others) == 1 else ""
+    return str(others[0]) if len(others) == 1 else ""
 
 
 def language_name(code: str) -> str:

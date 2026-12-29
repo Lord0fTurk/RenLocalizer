@@ -93,6 +93,10 @@ The program recognises the engine by itself. Each card opens that engine's page 
 | **RPG Maker MV / MZ** | A patch folder; the game's own text files are not changed |
 | **RPG Maker XP / VX / VX Ace, WOLF** | The data files are changed; the originals are kept in the app's data folder |
 
+**On Linux:** start a translated Unity game with **Start the game** in the app, or with `run_bepinex.sh` in the game folder. Started any other way, it stays untranslated. In Steam, set the launch options to `./run_bepinex.sh %command%`.
+
+**Mac versions of games (`.app`):** only Ren'Py for now.
+
 **To undo it:** **Tools › Remove the translation**, for every engine.
 
 The same text editor, glossary, translation memory and translation services work for all of them. Packed archives of RPG Maker XP–VX Ace (`.rgss*`) and WOLF (`.wolf`) have to be unpacked first; the app tells you when that is the case.
@@ -249,7 +253,7 @@ If it still does not open, [report it](https://github.com/Lord0fTurk/RenLocalize
 <summary><b>Which games work?</b></summary>
 <br>
 
-See the [table of engines](#which-games-can-it-translate). Ren'Py games work on Windows, Linux and macOS, including macOS `.app` games, games that ship only compiled `.rpyc` files, and games packed in `.rpa` archives.
+See the [table of engines](#which-games-can-it-translate). Ren'Py games work on Windows, Linux and macOS, including macOS `.app` games (the other engines' `.app` games are not recognized yet), games that ship only compiled `.rpyc` files, and games packed in `.rpa` archives.
 </details>
 
 More help is in the [Wiki](https://github.com/Lord0fTurk/RenLocalizer/wiki). Found a bug? [Open an issue](https://github.com/Lord0fTurk/RenLocalizer/issues).

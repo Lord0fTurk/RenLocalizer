@@ -23,6 +23,7 @@ from PyQt6.QtCore import QObject, QTimer, pyqtSignal, pyqtSlot, pyqtProperty, QU
 from PyQt6.QtGui import QDesktopServices, QIcon
 from PyQt6.QtWidgets import QSystemTrayIcon
 
+from src.utils.child_env import game_environment
 from src.utils.config import ConfigManager
 from src.version import VERSION
 from src.translation import (
@@ -1662,13 +1663,14 @@ class AppBackend(QObject):
                 "log_launcher_not_found",
                 "Could not find the game's launcher (.exe / .sh) in the project folder."))
             return False
+        environment = game_environment()
         try:
             if sys.platform == "darwin" and launcher.lower().endswith(".app"):
-                subprocess.Popen(["open", launcher])
+                subprocess.Popen(["open", launcher], env=environment)
             elif launcher.lower().endswith(".sh"):
-                subprocess.Popen(["/bin/sh", launcher], cwd=os.path.dirname(launcher))
+                subprocess.Popen(["/bin/sh", launcher], cwd=os.path.dirname(launcher), env=environment)
             else:
-                subprocess.Popen([launcher], cwd=os.path.dirname(launcher))
+                subprocess.Popen([launcher], cwd=os.path.dirname(launcher), env=environment)
         except OSError as exc:
             self.logMessage.emit("error", self._t(
                 "log_game_launch_failed", "Could not start the game: {error}").replace("{error}", str(exc)))

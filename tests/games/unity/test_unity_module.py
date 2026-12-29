@@ -140,3 +140,20 @@ def test_the_editor_saves_without_reading_the_game_again(game, config, offline, 
     assert saved.saved_ids == [rows[0]["id"]], saved
     written = dictionary_path(game, "tr").read_text(encoding="utf-8-sig")
     assert "Selam yolcu." in written and "Kapı kilitli." in written
+
+
+def test_a_translated_linux_game_starts_through_the_mod_loader(game, config):
+    """Started directly, a Linux game never loads BepInEx and stays in its own language."""
+    for path in [*game.glob("*.exe"), *game.glob("*.dll")]:
+        path.unlink()
+    program = game / "Game.x86_64"
+    program.write_bytes(b"\x7fELF\x02" + b"\0" * 64)
+    assert UNITY.inspect(game, config)["launcher"] == str(program)
+    script = game / "run_bepinex.sh"
+    script.write_text("#!/bin/sh\n", encoding="utf-8")
+    assert UNITY.inspect(game, config)["launcher"] == str(script)
+
+
+def test_a_windows_game_never_starts_through_the_linux_script(game, config):
+    (game / "run_bepinex.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+    assert UNITY.inspect(game, config)["launcher"].endswith(".exe")

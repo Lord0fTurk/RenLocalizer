@@ -6,7 +6,7 @@ from rpg_run import LINE, make_config, mv_like, ruby, run_rpg, wolf
 
 import src.games.registry as registry
 from src.games.base import RunFailed
-from src.games.rpgmaker.module import RPGMAKER
+from src.games.rpgmaker.module import RPGMAKER, find_launcher
 
 TURKISH = {LINE: r"\C[2]Harold\C[0]: Nereye gidiyoruz?", "Where are we going?": "Nereye gidiyoruz?",
            "Old Village": "Eski Köy"}
@@ -102,6 +102,28 @@ def test_a_renamed_game_can_be_started(programs, expected, tmp_path, config):
     for name in programs:
         (game / name).write_bytes(b"x")
     assert RPGMAKER.inspect(game, config)["launcher"] == (str(game / expected) if expected else "")
+
+
+@pytest.mark.parametrize("programs, expected", [
+    (["Game", "nw", "chrome_crashpad_handler"], "Game"),
+    (["nw", "nwjc", "nacl_helper", "payload"], "nw"),
+    (["The Lost Forest", "chrome_crashpad_handler", "nacl_helper_bootstrap"], "The Lost Forest"),
+    (["Forest v1.2", "libffmpeg.so", "libnode.so.1", "nacl_irt_x86_64.nexe"], "Forest v1.2"),
+    (["One", "Two"], ""),
+])
+def test_a_linux_game_is_started_with_its_own_program(programs, expected, tmp_path):
+    game = mv_like(tmp_path / "My Game", "mv")
+    (game / "Game.exe").unlink()
+    (game / "LICENSE").write_text("text", encoding="utf-8")
+    for name in programs:
+        (game / name).write_bytes(b"\x7fELF" + b"\0" * 16)
+    assert find_launcher(game, "linux") == (str(game / expected) if expected else "")
+    assert find_launcher(game, "win32") == ""
+
+
+def test_a_windows_game_keeps_its_program_on_linux(tmp_path):
+    game = mv_like(tmp_path / "My Game", "mv")
+    assert find_launcher(game, "linux") == str(game / "Game.exe")
 
 
 def test_revert_without_a_translation_says_so(tmp_path, config):

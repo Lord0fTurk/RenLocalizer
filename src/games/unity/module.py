@@ -10,6 +10,7 @@ from src.games.base import (
 )
 from src.games.unity.display import DEFAULT_TEMPLATE
 from src.games.unity.guard import UNITY_GUARD
+from src.games.unity.hook_layout import LINUX_LAUNCH_SCRIPT
 from src.pipeline.constants import RENPY_TO_API_LANG
 from src.utils.path_manager import probe_directory_writable, run_record_file
 
@@ -84,6 +85,12 @@ def game_root(path: Path) -> Path:
     return path
 
 
+def _launcher(root: Path, profile: Any) -> Path | None:
+    """The game's program; for a Linux game with the mod loader its script, which alone loads the translation."""
+    script = root / LINUX_LAUNCH_SCRIPT
+    return script if profile.is_linux_build and script.is_file() else profile.game_exe
+
+
 class UnityModule(GameModule):
     id = "unity"
     label = "Unity"
@@ -113,7 +120,7 @@ class UnityModule(GameModule):
         if not info["writable"]:
             notice("project_not_writable", "")
         info.update(
-            ok=True, launcher=str(profile.game_exe or ""), output="BepInEx/Translation/{language}",
+            ok=True, launcher=str(_launcher(root, profile) or ""), output="BepInEx/Translation/{language}",
             facts=[["IL2CPP" if profile.is_il2cpp else "Mono", "64-bit" if profile.is_64bit else "32-bit"]])
         if not (profile.is_windows_build or profile.is_linux_build):
             notice("unity_platform_unsupported", "Only Windows and Linux games can show the translation.")

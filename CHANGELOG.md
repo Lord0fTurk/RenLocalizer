@@ -22,6 +22,8 @@ render_with_liquid: false
 - **Godot: a game that does not start.** Some games check their texts at start and close when a translation is longer than they allow. *The game does not start* reads the game's error log and puts the original back at those places; later runs remember them. The help for a game that looks wrong is now open after translating and stays on the game's page, for games started from their own folder.
 - **Ren'Py: a game folder called "Game"** is now read correctly; its existing translation was not seen. The limits can also be typed in under the developer settings.
 - Persian runs from right to left, and the text of the interface is larger.
+- **Start the game, on Linux too.** A translated Unity game is started through the mod loader's script (started directly it stayed untranslated), an RPG Maker game's own Linux program is found, and games no longer get the libraries and drawing settings of our Linux package. A renamed `Game.exe` is found as well.
+- Fixed: with the wider fonts of Linux, the menu could cover the version number in small windows with developer settings on.
 - Fixed: swapping the languages while the source was detected automatically could set a target nobody had chosen.
 - Glossary messages are translated (they were always English), and messages no longer carry emoji.
 - The **editor**, glossary, translation memory, from-scratch run and resume work for every engine. The command line gained `inspect`, `revert`, `--game-type` and `--option`.
