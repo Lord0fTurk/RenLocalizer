@@ -8,16 +8,17 @@ import rpg_run  # noqa: E402
 from src.games.describe import describe_game  # noqa: E402
 
 
-def broken_game(tmp_path):
-    game = rpg_run.mv_like(tmp_path / "game", "mz")
-    (game / "data" / "System.json").write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
-    return game
+def test_the_card_of_a_damaged_game_is_complete(tmp_path, monkeypatch):
+    import src.games.rpgmaker.module as rpgmaker
 
+    def fail(folder):  # raised here: whether deeply nested JSON fails to parse depends on the machine's stack size
+        raise RecursionError("nested too deeply")
 
-def test_the_card_of_a_damaged_game_is_complete(tmp_path):
     config = rpg_run.make_config(tmp_path / "data")
-    info = describe_game(str(broken_game(tmp_path)), config)
-    healthy = describe_game(str(rpg_run.mv_like(tmp_path / "healthy", "mz")), config)
+    game = str(rpg_run.mv_like(tmp_path / "game", "mz"))
+    healthy = describe_game(game, config)
+    monkeypatch.setattr(rpgmaker, "_title", fail)
+    info = describe_game(game, config)
     assert not info["ok"]
     assert info["game_type"] == "rpgmaker" and len(info["matches"]) == 1
     assert set(describe_game("", config)) <= set(info) and healthy["ok"]  # every key the page and Translate read
