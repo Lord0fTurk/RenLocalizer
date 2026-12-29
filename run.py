@@ -294,6 +294,10 @@ def _main_with_linux_runtime_lock() -> int:
         return 1
 
 
+# The application and all it owns: deleted with the process, not when main() returns and threads still use it
+_KEPT_UNTIL_EXIT: list = []
+
+
 def main() -> int:
     print("=" * 60)
     print(f"RenLocalizer ({VERSION}) Starting...")
@@ -439,6 +443,7 @@ def main() -> int:
 
         from src.backend.app_backend import AppBackend
 
+        _KEPT_UNTIL_EXIT.append(app)
         backend = AppBackend(parent=app)
 
         from src.backend.editor_backend import EditorBackend
@@ -622,6 +627,8 @@ def main() -> int:
                 except Exception:
                     pass
 
+        from src.backend.closing import wait_for_threads
+        wait_for_threads()
         return exit_code
 
     except ImportError as e:

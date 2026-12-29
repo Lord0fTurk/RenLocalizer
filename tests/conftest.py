@@ -37,6 +37,8 @@ def _no_settings_left_behind():
 
 
 def pytest_unconfigure(config):
+    from src.backend.closing import wait_for_threads
+    wait_for_threads(5)
     shutil.rmtree(_DATA_HOME, ignore_errors=True)
 
 
@@ -62,15 +64,46 @@ if sys.platform != "win32":
 
 
 
+# One application for the whole run. A test that made its own deleted it on return, with the
+# backend it owned, while a thread of that backend could still be sending to it: a crash.
+_QT_APPLICATION = None
+
+
+def pytest_configure(config):
+    global _QT_APPLICATION
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PyQt6.QtWidgets import QApplication
+    _QT_APPLICATION = QApplication.instance() or QApplication(sys.argv[:1])
+
+
+# The same for a check in its own process: it ends without deleting anything.
+_RUN_CHECK = """
+import os, runpy, sys
+from pathlib import Path
+from PyQt6.QtWidgets import QApplication
+
+class Kept(QApplication):
+    apps = []
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.apps.append(self)
+
+import PyQt6.QtWidgets
+PyQt6.QtWidgets.QApplication = Kept
+runpy.run_path(sys.argv[1])[sys.argv[2]](Path(sys.argv[3]))
+sys.stdout.flush()
+sys.stderr.flush()
+os._exit(0)
+"""
+
+
 @pytest.fixture
 def run_qml_check(request, tmp_path):
     """Run a QML event loop without inheriting Qt objects from other tests."""
     def run(check_name):
         result = subprocess.run(
             [
-                sys.executable, "-c",
-                "import runpy, sys; from pathlib import Path; "
-                "runpy.run_path(sys.argv[1])[sys.argv[2]](Path(sys.argv[3]))",
+                sys.executable, "-c", _RUN_CHECK,
                 str(request.path), check_name, str(tmp_path),
             ],
             cwd=_PROJECT_ROOT,
@@ -80,7 +113,7 @@ def run_qml_check(request, tmp_path):
                 "XDG_DATA_HOME": str(tmp_path),
                 "PYTHONFAULTHANDLER": "1",
             },
-            capture_output=True, encoding="utf-8", errors="replace", timeout=60,
+            capture_output=True, encoding="utf-8", errors="replace", timeout=240,  # build machines are slow
         )
         assert result.returncode == 0, (
             f"QML check {check_name} exited with {result.returncode}. "

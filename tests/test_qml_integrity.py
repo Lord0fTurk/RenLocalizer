@@ -4,6 +4,7 @@ Test to ensure Main.qml and all QML components load without syntax or binding er
 """
 import os
 import sys
+from PyQt6 import sip
 from PyQt6.QtCore import QUrl
 from PyQt6.QtWidgets import QApplication
 from PyQt6.QtQml import QQmlApplicationEngine
@@ -41,9 +42,13 @@ def test_qml_loads_cleanly():
             errors.append(w.toString())
 
     engine.warnings.connect(on_warnings)
-    engine.load(QUrl.fromLocalFile(qml_path))
+    try:
+        engine.load(QUrl.fromLocalFile(qml_path))
+        loaded = len(engine.rootObjects()) > 0
+    finally:
+        sip.delete(engine)  # before the application: Qt 6.8 aborts when a window outlives it
 
-    assert len(engine.rootObjects()) > 0, f"QML failed to load: {errors}"
+    assert loaded, f"QML failed to load: {errors}"
     script_errors = [e for e in errors if "TypeError" in e or "ReferenceError" in e]
     assert not script_errors, "QML script errors:\n" + "\n".join(script_errors)
 
