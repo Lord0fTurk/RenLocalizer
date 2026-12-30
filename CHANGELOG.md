@@ -4,12 +4,13 @@ render_with_liquid: false
 
 # RenLocalizer Changelog
 
-#### [3.0.0] - 2026-12-27
+#### [3.0.0] - 2026-12-30
 
 - **One app for four engines.** Godot, Unity and RPG Maker / WOLF RPG Editor games are now translated next to Ren'Py games, on the same page. Drop a game on the app and it recognises the engine; the options, tools and editor follow it.
   - **Godot 3 and 4:** the translation is added as a small patch next to the game, or as a full copy. Encrypted packages ask for the game's key.
   - **Unity (Mono and IL2CPP):** the game's texts are read and shown through BepInEx and XUnity.AutoTranslator, downloaded into the game folder on the first translation.
   - **RPG Maker MV/MZ** get a patch folder; **XP, VX, VX Ace and WOLF** are changed in place, with the originals kept in the app's data folder.
+  - **Mac versions of games (`.app`)** are recognised for Ren'Py only, for now.
 - **A new, smaller window.** It does one thing at a time: drop the game, choose the language, press Translate, start the game. The menu is at the top, next to the version number; the window remembers its size, and in a wide window the text list and the text you edit stand side by side. The result is shown on the page instead of in a box.
 - **Settings are written in plain words** in all 12 languages. Technical ones wait behind *Developer settings*; the Translate page says so, and a setting you had changed stays visible.
 - **Help on the way.** The first page names the engines that work, a running translation says you may do something else and shows its percentage in the window title, and the finished page leads from what you see in the game (squares instead of letters, an error message, the old language) to the tool that helps. Existing translations are listed by language name, not by folder name.
@@ -23,6 +24,7 @@ render_with_liquid: false
 - **Ren'Py: a game folder called "Game"** is now read correctly; its existing translation was not seen. The limits can also be typed in under the developer settings.
 - Persian runs from right to left, and the text of the interface is larger.
 - **Start the game, on Linux too.** A translated Unity game is started through the mod loader's script (started directly it stayed untranslated), an RPG Maker game's own Linux program is found, and games no longer get the libraries and drawing settings of our Linux package. A renamed `Game.exe` is found as well.
+- **A damaged game file** no longer takes the app down: the game's card says that its files could not be read. In Godot games a damaged data file is skipped and named, and the rest is translated.
 - Fixed: with the wider fonts of Linux, the menu could cover the version number in small windows with developer settings on.
 - Fixed: closing the program while it was still reading a game could end in a crash.
 - Fixed: swapping the languages while the source was detected automatically could set a target nobody had chosen.
@@ -43,7 +45,7 @@ render_with_liquid: false
 - "Translate empty words" in the glossary uses the service you chose instead of always Google, and reports an error when the service cannot be reached.
 - **Interface fixes.** The update messages and theme settings are translated in German, Spanish, French, Russian, Japanese, Chinese and Persian; "Retranslate from scratch" is also available in small windows; the log page follows the light theme; a game that is changed in place says so instead of naming an empty folder.
 
-**Tried with real games:** full runs without a translation service (translate, run again, undo) on copies of a Ren'Py 7, a Godot, an RPG Maker MV and two Unity (Mono) games. **Not yet tried:** the translated text inside those running games, the BepInEx and XUnity download, Unity IL2CPP, RPG Maker MZ, XP, VX and Ace and WOLF (small sample games only), taking over settings from a real older installation, and DeepL with a real key.
+**Tried with real games:** full runs with a stand-in for the translation service (translate, run again, undo) on copies of a Ren'Py 7, a Godot, two RPG Maker MV and two Unity (Mono) games. The translated text was seen inside the running Godot, RPG Maker MV and Unity games, on the screens that were opened. **Not yet tried:** these games with a real translation service, the translated text inside a running Ren'Py game of this version, a fresh BepInEx and XUnity download, Unity IL2CPP, RPG Maker MZ, XP, VX and Ace and WOLF (small sample games only), encrypted Godot games, the macOS package of this version, taking over settings from a real older installation, and DeepL with a real key.
 
 #### [2.9.3] - 2026-12-23
 

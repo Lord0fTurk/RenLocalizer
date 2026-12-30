@@ -143,7 +143,10 @@ try:
 except MemoryError:
     print('REFUSED')
 """
-    child = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    # A virtual environment's python.exe starts the real one as a second process, which may escape the job.
+    # The app's worker is started by multiprocessing, which uses the real one too.
+    python = getattr(sys, "_base_executable", sys.executable)
+    child = subprocess.Popen([python, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     ceiling = limit_process_memory(child.pid, 300 * 2**20)
     assert ceiling is not None
     out, _ = child.communicate(input="go" + chr(10), timeout=60)

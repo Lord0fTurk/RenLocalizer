@@ -246,4 +246,5 @@ def test_a_translation_without_a_record_can_be_removed(backend, tmp_path):
     backend.toolbox.runTool("revert", "german")
     backend.toolbox.confirmTool()
     _until(lambda: not backend.toolbox.busy)
-    assert [path.name for path in folder.iterdir()] == ["Game.pck"]
+    # The card is read again meanwhile, and tries for a moment whether the folder can be written to.
+    _until(lambda: [path.name for path in folder.iterdir()] == ["Game.pck"])
