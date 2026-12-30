@@ -17,7 +17,7 @@ from src.games.rpgmaker.paths import get_data_dir
 from src.games.rpgmaker.workshop import Workshop
 from src.pipeline.base import PipelineStage
 from src.utils.legacy_apps import old_memory
-from src.utils.path_manager import get_project_id, probe_directory_writable, translation_cache_file
+from src.utils.path_manager import game_place, probe_directory_writable, translation_cache_file
 
 _DIALOGUE = ("message_dialogue", "dialogue", "scroll_text", "choice", "speaker")
 # Who is talking: the name box of an MZ "Show Text" command, or a name tag MV
@@ -82,7 +82,7 @@ class RpgMakerSession(GameSession):
         self.parsed: Dict[str, Any] = {}
 
     def _workshop(self, root: Path) -> Workshop:
-        backups = get_data_dir(self.ctx.config) / "backups" / get_project_id(str(self.project))
+        backups = get_data_dir(self.ctx.config) / "backups" / game_place(str(self.project))
         shop = Workshop(settings_of(self.ctx.options, root, self.ctx.source_lang, self.ctx.target_lang),
                         self.ctx.cancelled, str(backups))
         shop.log_message.connect(lambda level, message: self.ctx.log(level, message))
@@ -174,6 +174,8 @@ class RpgMakerSession(GameSession):
 
     def _write(self, results: Dict[Tuple[str, str], str]) -> WriteResult:
         shop, language = self.shop, self.ctx.target_lang
+        # Stop ends the translating; what is translated by then is still written, and written whole.
+        shop.cancelled = lambda: False
         self._font()
         touched = {file for file, _key in results}
         plugins = self._plugins_before()

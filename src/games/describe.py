@@ -62,6 +62,8 @@ def _fill(info: Dict[str, Any], path: str, config: Any, override: str) -> Dict[s
     module = registry.load_module(match.game_type)
     run_path = module.run_path(Path(path), match.root)
     details = module.inspect(run_path, config)
+    if "tl_languages" not in details:
+        details["tl_languages"] = module.translated_languages(run_path, config)
     # Some problems only show once the game is opened: encrypted files behind a plain directory.
     problem = match.problem or details.get("problem", "")
     identity["problem"] = problem

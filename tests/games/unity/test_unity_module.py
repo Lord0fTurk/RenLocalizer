@@ -4,6 +4,7 @@ import pytest
 from unity_run import make_config, make_game, run_unity
 
 from src.games.base import ToolContext
+from src.games.describe import describe_game
 from src.games.unity.harvesters import typetree_provider
 from src.games.unity.hook_layout import dictionary_path
 from src.games.unity.hook_manager import installer
@@ -60,6 +61,7 @@ def test_loose_files_are_patched_only_when_asked(game, config, offline):
     assert run_unity(game, WORDS, config, patch_loose_files=True).success
     assert "Kapı kilitli." in loose(game).read_text(encoding="utf-8")
     assert UNITY.translated_languages(game, None) == ["turkish"]
+    assert describe_game(str(game), config)["tl_languages"] == ["turkish"]  # the game card and `inspect`
     UNITY.revert(game, config)
     assert "The door is locked." in loose(game).read_text(encoding="utf-8")
 

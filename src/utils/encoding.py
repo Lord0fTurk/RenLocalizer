@@ -6,9 +6,10 @@ import json as _json_std
 import logging
 import os
 import time
-import tempfile
 from pathlib import Path
 from typing import Optional, Tuple, Any, Union
+
+from src.utils.new_file import new_file
 
 _logger = logging.getLogger("RenLocalizer")
 
@@ -134,7 +135,7 @@ def save_text_safely(path: Path, content: str, encoding: str = "utf-8-sig", newl
     parent.mkdir(parents=True, exist_ok=True)
     
     # Create temp file in the same directory to ensure it's on the same filesystem
-    temp_fd, temp_path = tempfile.mkstemp(dir=str(parent), suffix=".tmp", text=True)
+    temp_fd, temp_path = new_file(parent)
     
     try:
         # Step 1: Write to temp
@@ -213,7 +214,7 @@ def save_json_safely(path: Union[str, Path], obj: Any, indent: int = 2) -> bool:
 
     try:
         parent.mkdir(parents=True, exist_ok=True)
-        temp_fd, temp_path = tempfile.mkstemp(dir=str(parent), suffix=".tmp")
+        temp_fd, temp_path = new_file(parent)
     except OSError as exc:
         _logger.error("Cannot write %s: %s", path_obj, exc)
         return False

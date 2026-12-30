@@ -1,8 +1,11 @@
+import hashlib
 import logging
 import os
 import sys
 import platform
 from pathlib import Path
+
+from src.utils.new_file import new_file
 
 logger = logging.getLogger(__name__)
 
@@ -237,14 +240,58 @@ def resolve_project_root(path: str) -> str:
     return candidate
 
 
+# Programs shipped with a game (NW.js, Unity, WOLF, installers): never the game's own name.
+_HELPER_PROGRAM = re.compile(
+    r"(?i)^(?:nacl|nwjc|notification_helper|payload|chrome|crashpad|minidump|unitycrashhandler|unins|"
+    r"(?:config|game|run|launcher|setup|patch|python|unrpyc|unren|renlocalizer|dxwebsetup|vc_?redist.*)$)")
+# Folders that say nothing about the game in them; the folder above is asked instead.
+_NAMELESS_FOLDERS = {"game", "files", "www", "build", "bin", "windows", "win", "win32", "win64", "x64", "x86",
+                     "pc", "linux", "mac", "release", "data", "app"}
+
+
+def game_name(project_path: str) -> str:
+    """A name for the cache of a game that is not Ren'Py's; it stays the same for the game's next version."""
+    folder = os.path.dirname(project_path) if os.path.isfile(project_path) else project_path
+    folder = os.path.abspath(folder)
+    try:
+        programs = sorted(name for name in os.listdir(folder)
+                          if name.lower().endswith((".exe", ".sh", ".x86_64"))
+                          and os.path.isfile(os.path.join(folder, name)))
+    except OSError:
+        programs = []
+    for program in programs:
+        stem = os.path.splitext(program)[0]
+        name = "" if _HELPER_PROGRAM.match(stem) else normalize_project_name(stem)
+        if name:
+            return _safe_id_part(name)
+    while True:
+        name = normalize_project_name(os.path.basename(folder))
+        parent = os.path.dirname(folder)
+        if name and name.lower() not in _NAMELESS_FOLDERS:
+            return _safe_id_part(name)
+        if parent == folder:
+            return _safe_id_part(normalize_project_name(os.path.basename(os.path.normpath(project_path))))
+        folder = parent
+
+
+def game_place(project_path: str) -> str:
+    """The name of this one copy of a game: two games never share it, even under the same name.
+
+    For what must not be mixed up: the game's original files and the lines of its last run.
+    """
+    key = folder_key(os.path.abspath(project_path))
+    return f"{game_name(project_path)}-{hashlib.sha256(key.encode('utf-8', 'surrogatepass')).hexdigest()[:10]}"
+
+
 def project_folder_name(project_path: str, game_exe_path: Optional[str], game_type: str) -> str:
-    """The project's folder under cache/ and runs/.
+    """The project's folder under cache/.
 
     Ren'Py projects keep the place they always had; every other engine has its
     own ``@<type>`` folder, so equal names never share translations.
     """
-    name = get_project_id(project_path, game_exe_path)
-    return name.lstrip("@") or "project" if game_type == "renpy" else os.path.join("@" + game_type, name)
+    if game_type != "renpy":
+        return os.path.join("@" + game_type, game_name(project_path))
+    return get_project_id(project_path, game_exe_path).lstrip("@") or "project"
 
 
 def folder_key(path: str) -> str:
@@ -255,8 +302,7 @@ def folder_key(path: str) -> str:
 
 def run_record_file(config, project_path: str, target_language: str, game_type: str) -> str:
     """The lines of the last run, for the editor (``src/editor/run_record.py``)."""
-    return os.path.join(config.data_dir, "runs", project_folder_name(project_path, None, game_type),
-                        f"{target_language}.json")
+    return os.path.join(config.data_dir, "runs", "@" + game_type, game_place(project_path), f"{target_language}.json")
 
 
 def translation_cache_file(config, project_path: str, game_exe_path: Optional[str], target_language: str,
@@ -283,10 +329,8 @@ def probe_directory_writable(directory: str) -> bool:
     ACLs, so games under Program Files looked writable for standard users and
     the run failed much later with PermissionError (fine when run as admin).
     """
-    import tempfile
-
     try:
-        fd, probe_path = tempfile.mkstemp(dir=directory, prefix=".rl_write_probe_")
+        fd, probe_path = new_file(directory, ".rl_write_probe_", "")
     except OSError as exc:
         logger.warning("Directory is not writable: %s (%s)", directory, exc)
         return False

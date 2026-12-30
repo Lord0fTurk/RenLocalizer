@@ -19,12 +19,12 @@ import zlib
 import hashlib
 import logging
 import os
-import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterator, List, Tuple, Optional, BinaryIO
 
 from src.games.renpy.archive.extraction_ledger import ExtractionLedger, file_fingerprint
+from src.utils.new_file import new_file
 
 
 # ============================================================================
@@ -388,11 +388,11 @@ class RPAParser:
                         result.conflicts.append(out_path.relative_to(output_dir_resolved).as_posix())
                         continue
 
-                temporary = tempfile.NamedTemporaryFile(dir=out_path.parent, suffix=".tmp", delete=False)
-                temp_path = Path(temporary.name)
+                descriptor, temporary_name = new_file(out_path.parent)
+                temp_path = Path(temporary_name)
                 try:
                     crc = zlib.crc32(prefix)
-                    with temporary:
+                    with os.fdopen(descriptor, "wb") as temporary:
                         temporary.write(prefix)
                         for chunk in self._read_parts(f, parts):
                             temporary.write(chunk)

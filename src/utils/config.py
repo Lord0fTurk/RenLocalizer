@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Dict, Any, Optional
 
 from src.utils.engine_registry import ENGINES as _ENGINE_SPECS
+from src.utils.new_file import new_file
 from dataclasses import dataclass, asdict, field, fields
 from enum import Enum
 from src.utils.constants import (
@@ -807,11 +808,10 @@ class ConfigManager:
 
                 # Atomic Write Strategy: Write to temp -> Rename
                 # This prevents file corruption if write fails or power is lost
-                import tempfile
                 import shutil
 
                 # Create temp file in same directory to ensure atomic move works
-                temp_fd, temp_path = tempfile.mkstemp(dir=str(dir_name), text=True)
+                temp_fd, temp_path = new_file(dir_name)
                 try:
                     with os.fdopen(temp_fd, "w", encoding="utf-8") as tf:
                         json.dump(config_data, tf, indent=4, ensure_ascii=False)

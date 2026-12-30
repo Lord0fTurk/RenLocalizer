@@ -25,6 +25,13 @@ render_with_liquid: false
 - Persian runs from right to left, and the text of the interface is larger.
 - **Start the game, on Linux too.** A translated Unity game is started through the mod loader's script (started directly it stayed untranslated), an RPG Maker game's own Linux program is found, and games no longer get the libraries and drawing settings of our Linux package. A renamed `Game.exe` is found as well.
 - **A damaged game file** no longer takes the app down: the game's card says that its files could not be read. In Godot games a damaged data file is skipped and named, and the rest is translated.
+- Fixed: **a game in a folder Windows does not let the app write to** (such as `C:\Program Files`) froze the app as soon as it was chosen, in every engine. It now says at once that the folder is protected.
+- Fixed: **RPG Maker and WOLF: undoing works after several translations and with several games.** A second run with other results replaced the kept originals with the first translation, and games that ship the same helper program shared one place for their originals, so the last game took over the others.
+- Fixed: a stopped RPG Maker run writes the lines translated so far, as the other engines do; it used to write nothing.
+- Fixed: *Stop* could take minutes while the translation service was limiting requests.
+- Fixed: the card of Godot, Unity and RPG Maker games shows the translations the game already has.
+- Fixed: Unity no longer warns about missing letters when a system font already draws them.
+- Fixed: on the command line, texts with square brackets were shown wrongly and could keep the program from ending, and lines left in the original language were always counted as 0 for Godot, Unity and RPG Maker games.
 - Fixed: with the wider fonts of Linux, the menu could cover the version number in small windows with developer settings on.
 - Fixed: closing the program while it was still reading a game could end in a crash.
 - Fixed: swapping the languages while the source was detected automatically could set a target nobody had chosen.
@@ -45,7 +52,7 @@ render_with_liquid: false
 - "Translate empty words" in the glossary uses the service you chose instead of always Google, and reports an error when the service cannot be reached.
 - **Interface fixes.** The update messages and theme settings are translated in German, Spanish, French, Russian, Japanese, Chinese and Persian; "Retranslate from scratch" is also available in small windows; the log page follows the light theme; a game that is changed in place says so instead of naming an empty folder.
 
-**Tried with real games:** full runs with a stand-in for the translation service (translate, run again, undo) on copies of a Ren'Py 7, a Godot, two RPG Maker MV and two Unity (Mono) games. The translated text was seen inside the running Godot, RPG Maker MV and Unity games, on the screens that were opened. **Not yet tried:** these games with a real translation service, the translated text inside a running Ren'Py game of this version, a fresh BepInEx and XUnity download, Unity IL2CPP, RPG Maker MZ, XP, VX and Ace and WOLF (small sample games only), encrypted Godot games, the macOS package of this version, taking over settings from a real older installation, and DeepL with a real key.
+**Tried with real games and real services** (Google and Bing), on copies: a Ren'Py 7, a Godot 4, an RPG Maker MV, an RPG Maker MZ and a Unity 6 (Mono) game were translated in full, with a fresh BepInEx and XUnity download. All five were then started, and their menus were in the new language, with the letters of Turkish or French; Ren'Py's own check found no error. Undoing gave the RPG Maker MV game back byte for byte. The published 2.9.2 and 2.9.3 were updated to this version and kept their settings and saved translations. **Not yet tried:** Unity IL2CPP, real RPG Maker XP, VX, Ace and WOLF games (small samples only), encrypted Godot games, the macOS package of this version, taking over settings from a real older installation, and DeepL with a real key.
 
 #### [2.9.3] - 2026-12-23
 

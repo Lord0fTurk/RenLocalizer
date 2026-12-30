@@ -11,9 +11,10 @@ import logging
 import os
 from pathlib import Path
 import shutil
-import tempfile
 import time
 from typing import Optional
+
+from src.utils.new_file import new_file
 
 logger = logging.getLogger(__name__)
 
@@ -110,7 +111,7 @@ def restore_tl_backup(backup_dir: Optional[Path], tl_lang_dir: Path) -> bool:
             if destination.is_file() and filecmp.cmp(source, destination, shallow=False):
                 continue
             destination.parent.mkdir(parents=True, exist_ok=True)
-            fd, temp_name = tempfile.mkstemp(dir=destination.parent, suffix=".tmp")
+            fd, temp_name = new_file(destination.parent)
             os.close(fd)
             temporary = Path(temp_name)
             try:

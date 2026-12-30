@@ -36,6 +36,7 @@ try:
     from rich.text import Text
     from rich.progress import Progress, SpinnerColumn, BarColumn, TextColumn, TimeRemainingColumn, TaskProgressColumn, MofNCompleteColumn
     from rich.align import Align
+    from rich.markup import escape  # game texts and paths hold [tags] of their own
     from rich import box
     from rich.traceback import install as install_rich_traceback
     install_rich_traceback(show_locals=False, width=100)
@@ -159,35 +160,35 @@ def print_section_header(title: str, icon: str = ""):
 def print_key_value(key: str, value: str, icon: str = ""):
     prefix = f"{icon} " if icon else "  "
     if RICH_AVAILABLE:
-        console.print(f"  {prefix}[{BRAND_DIM}]{key}:[/]  [{BRAND_SECONDARY}]{value}[/]")
+        console.print(f"  {prefix}[{BRAND_DIM}]{key}:[/]  [{BRAND_SECONDARY}]{escape(value)}[/]")
     else:
         print(f"  {prefix}{key}: {value}")
 
 
 def print_success(message: str):
     if RICH_AVAILABLE:
-        console.print(f"  [bold {BRAND_SUCCESS}]✅ {message}[/]")
+        console.print(f"  [bold {BRAND_SUCCESS}]✅ {escape(message)}[/]")
     else:
         print(f"  ✅ {message}")
 
 
 def print_error(message: str):
     if RICH_AVAILABLE:
-        console.print(f"  [bold {BRAND_ERROR}]❌ {message}[/]")
+        console.print(f"  [bold {BRAND_ERROR}]❌ {escape(message)}[/]")
     else:
         print(f"  ❌ {message}")
 
 
 def print_warning(message: str):
     if RICH_AVAILABLE:
-        console.print(f"  [{BRAND_WARNING}]⚠  {message}[/]")
+        console.print(f"  [{BRAND_WARNING}]⚠  {escape(message)}[/]")
     else:
         print(f"  ⚠ {message}")
 
 
 def print_info(message: str):
     if RICH_AVAILABLE:
-        console.print(f"  [{BRAND_SECONDARY}]ℹ  {message}[/]")
+        console.print(f"  [{BRAND_SECONDARY}]ℹ  {escape(message)}[/]")
     else:
         print(f"  ℹ {message}")
 
@@ -244,7 +245,7 @@ def build_summary_panel(data: dict, title: str = "Summary") -> None:
         table.add_column("Key", style=BRAND_DIM, min_width=18)
         table.add_column("Value", style=f"bold {BRAND_SECONDARY}")
         for key, value in data.items():
-            table.add_row(key, str(value))
+            table.add_row(key, escape(str(value)))
         panel = Panel(table, title=f"[bold {BRAND_PRIMARY}]{title}[/]", border_style=BRAND_DIM, padding=(1, 2))
         console.print(panel)
     else:
@@ -293,7 +294,7 @@ class CliHandler:
 
         if RICH_AVAILABLE:
             console.print()
-            console.rule(f"[bold {BRAND_ACCENT}]⚡ {message}[/]", style=BRAND_DIM)
+            console.rule(f"[bold {BRAND_ACCENT}]⚡ {escape(message)}[/]", style=BRAND_DIM)
         else:
             print(f"\n>> STAGE: {message}")
 
@@ -310,9 +311,9 @@ class CliHandler:
                     console=console, transient=False,
                 )
                 self._progress.start()
-                self._progress_task = self._progress.add_task(text[:60], total=total, completed=current)
+                self._progress_task = self._progress.add_task(escape(text[:60]), total=total, completed=current)
             else:
-                self._progress.update(self._progress_task, completed=current, total=total, description=text[:60])
+                self._progress.update(self._progress_task, completed=current, total=total, description=escape(text[:60]))
         else:
             pct = int((current / total) * 100) if total > 0 else 0
             sys.stdout.write(f"\rProgress: [{current}/{total}] {pct}%")
@@ -325,18 +326,24 @@ class CliHandler:
             level_styles = {"info": (BRAND_DIM, "ℹ"), "success": (BRAND_SUCCESS, "✅"),
                             "warning": (BRAND_WARNING, "⚠"), "error": (BRAND_ERROR, "❌")}
             style, icon = level_styles.get(level, (BRAND_DIM, "•"))
-            console.print(f"  [{style}]{icon} {message}[/]")
+            console.print(f"  [{style}]{icon} {escape(message)}[/]")
         else:
             print(f"\n[{level.upper()}] {message}")
 
     def on_warning(self, title: str, message: str):
         if RICH_AVAILABLE:
-            console.print(Panel(f"[{BRAND_WARNING}]{message}[/]", title=f"[bold {BRAND_WARNING}]⚠ {title}[/]",
+            console.print(Panel(f"[{BRAND_WARNING}]{escape(message)}[/]", title=f"[bold {BRAND_WARNING}]⚠ {escape(title)}[/]",
                                 border_style=BRAND_WARNING, padding=(0, 2)))
         else:
             print(f"\n[WARNING] {title}: {message}")
 
     def on_finished(self, result: PipelineResult):
+        try:
+            self._show_result(result)
+        finally:
+            self.done.set()  # the main thread waits for this, also when the result cannot be shown
+
+    def _show_result(self, result: PipelineResult):
         if self._progress is not None:
             try:
                 self._progress.stop()
@@ -360,25 +367,24 @@ class CliHandler:
                 result_table.add_column("", style=BRAND_DIM, min_width=16)
                 result_table.add_column("", style=f"bold {BRAND_SECONDARY}")
                 if result.stats:
-                    result_table.add_row("Total items", str(result.stats.get('total', 0)))
-                    result_table.add_row("Translated", str(result.stats.get('translated', 0)))
-                    result_table.add_row("Untranslated", str(result.stats.get('untranslated', 0)))
+                    total, translated = int(result.stats.get('total', 0)), int(result.stats.get('translated', 0))
+                    result_table.add_row("Total items", str(total))
+                    result_table.add_row("Translated", str(translated))
+                    result_table.add_row("Untranslated", str(max(0, total - translated)))
                 result_table.add_row("Duration", elapsed_str)
                 panel = Panel(result_table, title=f"[bold {color}]{title}[/]",
-                              subtitle=f"[{BRAND_DIM}]{result.message}[/]", border_style=color, padding=(1, 2))
+                              subtitle=f"[{BRAND_DIM}]{escape(result.message)}[/]", border_style=color, padding=(1, 2))
                 console.print(panel)
             else:
                 print(f"\n{'=' * 60}\n{'SUCCESS' if outcome == 'complete' else outcome.upper()}\n{result.message}\nDuration: {elapsed_str}\n{'=' * 60}")
         else:
             if RICH_AVAILABLE:
-                panel = Panel(f"[bold]{result.message}[/]",
+                panel = Panel(f"[bold]{escape(result.message)}[/]",
                               title=f"[bold {BRAND_ERROR}]❌ Translation Failed[/]",
                               border_style=BRAND_ERROR, padding=(1, 2))
                 console.print(panel)
             else:
                 print(f"\n{'=' * 60}\nFAILED\n{result.message}\n{'=' * 60}")
-
-        self.done.set()
 
 
 # ============================================================

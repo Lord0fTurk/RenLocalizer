@@ -7,7 +7,7 @@ import time
 from src.games.base import RunFailed, ToolAction, ToolContext, ToolResult, ToolSpec
 from src.games.rpgmaker.paths import get_data_dir
 from src.pipeline.constants import RENPY_TO_API_LANG
-from src.utils.path_manager import get_project_id
+from src.utils.path_manager import game_name
 
 TOOLS = (
     ToolSpec("rpgm_coverage", ("rpgm_coverage_title", "What gets translated"),
@@ -25,7 +25,7 @@ def run(action: str, ctx: ToolContext, language: str = "") -> ToolResult:
         raise RunFailed(action)
     folder = game_folder(ctx.path)
     name = language or ctx.target_language
-    target = get_data_dir(ctx.config) / "reports" / f"{get_project_id(str(folder))}_{time.strftime('%Y%m%d-%H%M%S')}.json"
+    target = get_data_dir(ctx.config) / "reports" / f"{game_name(str(folder))}_{time.strftime('%Y%m%d-%H%M%S')}.json"
     settings = settings_of(RPGMAKER.run_options(ctx.config), folder, "auto", RENPY_TO_API_LANG.get(name, name))
     try:
         Workshop({**settings, "coverage_report_path": str(target)}).analyze_project_coverage(str(folder))

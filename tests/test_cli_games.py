@@ -127,3 +127,21 @@ def test_cli_revert(run, tmp_path):
     assert run("revert", folder).code == 0
     assert not (folder / "game" / "zzz_turkish_language.rpy").exists()
     assert run("revert", _game(tmp_path, unity_game, "u")).code == 1
+
+
+def test_game_text_with_square_brackets_is_printed_and_the_run_ends(capsys):
+    """Godot tags and folders such as "Game [v0.5]" are not Rich markup; a failed print left the CLI waiting for ever."""
+    from src.pipeline.signals import Signal
+
+    names = ("stage_changed", "progress_updated", "log_message", "finished", "show_warning")
+    runner = SimpleNamespace(**{name: Signal() for name in names})
+    handler = cli.CliHandler(runner)
+    runner.stage_changed.emit("translating", "Stage [/i]")
+    runner.progress_updated.emit(1, 2, "Wait[/b]")
+    runner.log_message.emit("warning", "[b]Hello[/b] [player]")
+    runner.show_warning.emit("Title [/x]", "Body [/y]")
+    runner.finished.emit(SimpleNamespace(success=False, stats={}, message="D:/Game [v0.5]/[/z]"))
+    out = capsys.readouterr().out
+    assert handler.done.is_set()
+    for text in ("Stage [/i]", "[b]Hello[/b] [player]", "Title [/x]", "Body [/y]", "D:/Game [v0.5]/[/z]"):
+        assert text in out

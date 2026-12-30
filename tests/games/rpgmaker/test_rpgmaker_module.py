@@ -6,6 +6,7 @@ from rpg_run import LINE, make_config, mv_like, ruby, run_rpg, wolf
 
 import src.games.registry as registry
 from src.games.base import RunFailed
+from src.games.describe import describe_game
 from src.games.rpgmaker.module import RPGMAKER, find_launcher
 
 TURKISH = {LINE: r"\C[2]Harold\C[0]: Nereye gidiyoruz?", "Where are we going?": "Nereye gidiyoruz?",
@@ -85,6 +86,7 @@ def test_the_card_shows_the_game(tmp_path, config):
     assert info["ok"] and info["name"] == "The Lost Forest" and info["launcher"].endswith("Game.exe")
     run_rpg(game, TURKISH, config)
     assert RPGMAKER.has_translation(game, "turkish", config) and RPGMAKER.translated_languages(game, config) == ["turkish"]
+    assert describe_game(str(game), config)["tl_languages"] == ["turkish"]  # the game card and `inspect`
     RPGMAKER.revert(game, config, "turkish")
     assert not RPGMAKER.has_translation(game, "turkish", config)
 
@@ -152,7 +154,6 @@ def test_options_fit_the_pages():
 
 @pytest.mark.parametrize("kind", GAMES)
 def test_the_card_names_the_engine_once(kind, tmp_path, config):
-    from src.games.describe import describe_game
 
     info = describe_game(str(GAMES[kind](tmp_path / "My Game")), config)
     assert info["engine_label"]

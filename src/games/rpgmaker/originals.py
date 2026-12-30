@@ -12,10 +12,10 @@ import logging
 import os
 import shutil
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
 
 from src.games.rpgmaker.paths import get_data_dir
-from src.utils.path_manager import get_project_id
+from src.utils.path_manager import game_place
 
 logger = logging.getLogger(__name__)
 
@@ -33,15 +33,34 @@ def digest(path: Path) -> str:
 class Originals:
     def __init__(self, config: Any, project: Path, kind: str = "originals") -> None:
         self.project = project
-        self.folder = get_data_dir(config) / kind / get_project_id(str(project))
+        self.folder = get_data_dir(config) / kind / game_place(str(project))
         self.manifest = self.folder / "manifest.json"
+        # Where the originals are read from: another folder when the game was moved or copied since.
+        self._source = self.folder if self.manifest.is_file() else self._from_before_a_move() or self.folder
 
-    def _read(self) -> Dict[str, object]:
+    def _from_before_a_move(self) -> Optional[Path]:
+        """The originals of a game whose files are exactly what we wrote, kept under its former place."""
+        for manifest in sorted(self.folder.parent.glob("*/manifest.json")):
+            if any(True for _pair in self._ours_in(manifest.parent)):
+                return manifest.parent
+        return None
+
+    @staticmethod
+    def _manifest_of(folder: Path) -> Dict[str, object]:
         try:
-            data = json.loads(self.manifest.read_text(encoding="utf-8"))
+            data = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {}
         return data if isinstance(data, dict) else {}
+
+    def _ours_in(self, folder: Path) -> Iterator[Tuple[Path, Path]]:
+        for relative, written in (self._manifest_of(folder).get("files") or {}).items():
+            game_file, original = self.project / relative, folder / "files" / relative
+            if game_file.is_file() and original.is_file() and digest(game_file) == written:
+                yield game_file, original
+
+    def _read(self) -> Dict[str, object]:
+        return self._manifest_of(self._source)
 
     def language(self) -> str:
         return str(self._read().get("language") or "")
@@ -51,16 +70,15 @@ class Originals:
 
         A file the game's update or the player changed is theirs again: its old original is not used.
         """
-        found: List[Tuple[Path, Path]] = []
-        for relative, written in (self._read().get("files") or {}).items():
-            game_file, original = self.project / relative, self.folder / "files" / relative
-            if game_file.is_file() and original.is_file() and digest(game_file) == written:
-                found.append((game_file, original))
-        return found
+        return list(self._ours_in(self._source))
 
     def record(self, changed: Iterable[Tuple[Path, Path]], language: str) -> None:
         """*changed*: (file of the game, copy of it from before this run)."""
-        ours = {game_file for game_file, _original in self.current()}
+        changed = list(changed)
+        if changed and self._source != self.folder:
+            shutil.copytree(self._source, self.folder, dirs_exist_ok=True)
+            self._source = self.folder
+        # The game's files are already the new ones: what they were is told by the copies from before this run.
         data = self._read()
         files: Dict[str, str] = dict(data.get("files") or {})
         count = 0
@@ -68,7 +86,7 @@ class Originals:
             relative = game_file.relative_to(self.project).as_posix()
             kept = self.folder / "files" / relative
             # What we wrote last time is not the original; the one kept from the first run is.
-            if game_file not in ours or not kept.is_file():
+            if files.get(relative) != digest(before) or not kept.is_file():
                 kept.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(before, kept)
             files[relative] = digest(game_file)

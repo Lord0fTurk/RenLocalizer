@@ -568,7 +568,7 @@ class LineTranslator:
         if not (exact or recased):
             return text, False, "", False
         wanted, kind = should_retry_unchanged(answer.line.text)
-        if not wanted:
+        if not wanted or self._cancelled():
             return text, False, kind, False
         text, recovered = retry_unchanged_candidate(
             self._loop, answer.request, answer.line.text, text, self.manager, retry_kind=kind)
@@ -589,7 +589,7 @@ class LineTranslator:
         translator = self.manager.translators.get(answer.request.engine)
         if not left or translator is None:
             return text, False
-        result = execute_single_request_with_retry_mode(self._loop, translator, answer.request)
+        result = execute_single_request_with_retry_mode(self._loop, translator, answer.request, self.manager)
         if not (result and result.success and result.translated_text):
             return text, False
         again = self.guard.normalize(original, self._apply_glossary(result.translated_text, original))

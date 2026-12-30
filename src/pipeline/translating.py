@@ -249,14 +249,22 @@ def emit_batch_size_cap_notice_if_needed(requested: int, effective: int, engine,
     ))
 
 
-def execute_single_request_with_retry_mode(loop, translator, request) -> Optional[Any]:
+def execute_single_request_with_retry_mode(loop, translator, request, manager=None) -> Optional[Any]:
+    """One more try for a line; None when it failed. With *manager*, Stop ends the wait at once:
+    a throttled service (Google after a 429) otherwise holds every line for up to 25 seconds."""
+    watch = getattr(manager, '_await_unless_stopped', None)
+
+    def ask():
+        answer = translator.translate_single(request)
+        return loop.run_until_complete(watch(answer) if callable(watch) else answer)
+
     ts = getattr(translator, '_config_manager', None)
     if ts is None:
         original_flag = getattr(translator, 'aggressive_retry', None)
         try:
             if original_flag is not None:
                 translator.aggressive_retry = True
-            return loop.run_until_complete(translator.translate_single(request))
+            return ask()
         except Exception:
             return None
         finally:
@@ -271,7 +279,7 @@ def execute_single_request_with_retry_mode(loop, translator, request) -> Optiona
             ts_settings.aggressive_retry_translation = True
         if original_translator_flag is not None:
             translator.aggressive_retry = True
-        return loop.run_until_complete(translator.translate_single(request))
+        return ask()
     except Exception:
         return None
     finally:
@@ -303,11 +311,15 @@ def retry_unchanged_candidate(
     if translator is None:
         return current_text, False
 
-    retry_result = execute_single_request_with_retry_mode(loop, translator, request)
+    retry_result = execute_single_request_with_retry_mode(loop, translator, request, translation_manager)
     if retry_result and getattr(retry_result, 'success', False):
         retry_text = (getattr(retry_result, 'translated_text', '') or '').strip()
         if retry_text and retry_text != orig:
             return retry_text, True
+
+    stopped = getattr(translation_manager, 'should_stop_callback', None)
+    if callable(stopped) and stopped():
+        return current_text, False
 
     fallback_translator = getattr(translator, 'fallback_translator', None) or getattr(translator, '_fallback', None)
     if (
@@ -319,7 +331,8 @@ def retry_unchanged_candidate(
         # original source text so it can apply its own placeholder scheme.
         build_fb = getattr(translator, '_build_fallback_request', None)
         fallback_request = build_fb(request, fallback_translator) if callable(build_fb) else request
-        fallback_result = execute_single_request_with_retry_mode(loop, fallback_translator, fallback_request)
+        fallback_result = execute_single_request_with_retry_mode(
+            loop, fallback_translator, fallback_request, translation_manager)
         if fallback_result and getattr(fallback_result, 'success', False):
             fallback_text = (getattr(fallback_result, 'translated_text', '') or '').strip()
             if fallback_text and fallback_text != orig:

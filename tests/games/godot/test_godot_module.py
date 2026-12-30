@@ -275,6 +275,7 @@ def test_a_patch_by_the_old_app_can_be_removed(game, config):
     run_godot(game, WORDS, config=config)
     Path(run_record_file(config, str(game), "turkish", "godot")).unlink()   # the old app kept no record
     assert GODOT.translated_languages(game, None) == ["turkish"]
+    assert describe_game(str(game), config)["tl_languages"] == ["turkish"]  # the game card and `inspect`
     GODOT.revert(game, config, "turkish")
     assert names(game) == {"Game.pck"}
 

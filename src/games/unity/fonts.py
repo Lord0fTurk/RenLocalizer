@@ -52,7 +52,7 @@ def set_up_fonts(profile: UnityGameProfile, language: str, source_language: str,
             preferred_bundle=bundle, override_font=ugui_font, is_il2cpp=profile.is_il2cpp,
             linux=profile.is_linux_build):
         raise OSError("AutoTranslatorConfig.ini")
-    if bundle is None:
+    if bundle is None or tmp_font:      # a font of the system draws every text: the bundle's gaps do not show
         return
     if available is None:
         emit(report, "font.coverage_unknown", name=bundle.name)

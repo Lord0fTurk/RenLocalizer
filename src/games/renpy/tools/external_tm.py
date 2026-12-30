@@ -36,11 +36,12 @@ from pathlib import Path
 import re
 import json
 import logging
-import tempfile
 import threading
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 from dataclasses import dataclass
+
+from src.utils.new_file import new_file
 
 logger = logging.getLogger(__name__)
 
@@ -284,7 +285,7 @@ class ExternalTMStore:
             }
             
             # Atomic write: temp dosyaya yaz, sonra rename (corruption koruması)
-            fd, tmp_path = tempfile.mkstemp(dir=self.tm_dir, suffix='.tmp')
+            fd, tmp_path = new_file(self.tm_dir)
             try:
                 with os.fdopen(fd, 'w', encoding='utf-8') as f:
                     json.dump(tm_data, f, ensure_ascii=False, indent=2)
@@ -548,7 +549,7 @@ class ExternalTMStore:
             data["meta"]["source_name"] = new_name
             
             # Atomic write
-            fd, tmp_path = tempfile.mkstemp(dir=self.tm_dir, suffix='.tmp')
+            fd, tmp_path = new_file(self.tm_dir)
             try:
                 with os.fdopen(fd, 'w', encoding='utf-8') as f:
                     json.dump(data, f, ensure_ascii=False, indent=2)
@@ -630,7 +631,7 @@ class ExternalTMStore:
             }
             
             # Atomic write
-            fd, tmp_path = tempfile.mkstemp(dir=self.tm_dir, suffix='.tmp')
+            fd, tmp_path = new_file(self.tm_dir)
             try:
                 with os.fdopen(fd, 'w', encoding='utf-8') as f:
                     json.dump(tm_data, f, ensure_ascii=False, indent=2)

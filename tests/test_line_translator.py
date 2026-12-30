@@ -301,3 +301,26 @@ def test_names_are_told_from_words_by_the_whole_game(run):
     context = _spoken("Mayor", "Good evening.", others=["Ask the Mayor about the mayor house."])
     outcome, _, _ = run(["Mayor left."], lambda t: t.replace("Mayor", "Başkan"), editor=True, context=context)
     assert outcome.translations["L0"] == "Başkan left."
+
+
+def test_stop_does_not_wait_for_the_second_try_of_unchanged_lines(run, monkeypatch):
+    """Google makes every line wait up to 25 seconds after a 429; Stop had to sit through all of them."""
+    import asyncio
+    import time
+
+    pressed, asked = [], set()
+
+    async def throttled(self, request):
+        if request.text not in asked:           # the run's own question is answered at once, unchanged
+            asked.add(request.text)
+        else:
+            pressed.append(time.monotonic())    # the player presses Stop while the second try waits
+            await asyncio.sleep(4)
+        return TranslationResult(request.text, request.text, "en", "tr", request.engine, True, metadata=request.metadata)
+
+    monkeypatch.setattr(FakeEngine, "translate_single", throttled)
+    texts = [f"She walked home with number {word} in the rain." for word in ("one", "two", "three")]
+    started = time.monotonic()
+    run(texts, lambda text: text, cancelled=lambda: bool(pressed))
+    assert len(pressed) == 1
+    assert time.monotonic() - started < 3

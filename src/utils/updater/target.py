@@ -7,9 +7,9 @@ from pathlib import Path
 import platform
 import sys
 import tarfile
-import tempfile
 from typing import Optional
 
+from src.utils.new_file import new_file
 from src.utils.path_manager import is_appimage
 
 ASSET_WINDOWS_ZIP = "RenLocalizer-Windows-x64.zip"
@@ -37,7 +37,7 @@ def _is_dir_writable(directory: Path) -> bool:
     if not directory.is_dir():
         return False
     try:
-        fd, tmp = tempfile.mkstemp(prefix=".rl_write_", dir=str(directory))
+        fd, tmp = new_file(directory, ".rl_write_")
         os.close(fd)
         Path(tmp).unlink(missing_ok=True)
         return True

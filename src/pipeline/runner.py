@@ -229,7 +229,7 @@ class GameRunner:
             same=stats.get("same_as_source", 0), failed=stats.get("engine_failed", 0),
             blocked=stats.get("guard_blocked", 0), saved=stats["saved_count"],
         )
-        if stats.get("partial"):
+        if stats.get("outcome") != "complete":
             message = text("pipeline_completed_partial_prefix", "Translation finished with pending lines.") + " " + message
         if self.stop_reason == "quota":
             engine = engine_label(self.ctx.engine, self.config.translation_settings)

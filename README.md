@@ -102,7 +102,7 @@ The program recognises the engine by itself. Each card opens that engine's page 
 The same text editor, glossary, translation memory and translation services work for all of them. Packed archives of RPG Maker XP–VX Ace (`.rgss*`) and WOLF (`.wolf`) have to be unpacked first; the app tells you when that is the case.
 
 > [!NOTE]
-> Support for Unity and RPG Maker / WOLF is new and has been tested with small sample games, not yet with many real ones. Keep a copy of your game and [report what goes wrong](https://github.com/Lord0fTurk/RenLocalizer/issues).
+> Support for Godot, Unity and RPG Maker / WOLF is new. It has been tried with a few real games (Godot 4, Unity Mono, RPG Maker MV and MZ); Unity IL2CPP, RPG Maker XP–VX Ace and WOLF only with small samples. Keep a copy of your game and [report what goes wrong](https://github.com/Lord0fTurk/RenLocalizer/issues).
 
 <a id="which-translation-service-should-i-use"></a>
 
