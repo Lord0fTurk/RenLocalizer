@@ -115,3 +115,10 @@ def test_macos_package_is_tested_then_added_to_the_release():
     script = jobs["release-macos"]["steps"][-1]["run"]
     assert "sha256sum RenLocalizer-macOS-arm64.dmg >> SHA256SUMS.txt" in script
     assert "gh release upload" in script and "--clobber" in script
+
+
+def test_macos_runs_only_for_a_release_or_by_hand():
+    """GitHub is often out of Mac machines; an ordinary push must not turn red over that."""
+    condition = _workflow("release.yml")["jobs"]["verify-macos"].get("if", "")
+    assert "startsWith(github.ref, 'refs/tags/')" in condition and "github.event_name == 'workflow_dispatch'" in condition
+    assert set(_workflow("tests-macos.yml")[True]) == {"workflow_dispatch", "workflow_call"}  # YAML reads "on" as True

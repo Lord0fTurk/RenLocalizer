@@ -1,9 +1,9 @@
 name: Tests (macOS)
 
 # Separate from tests.yml: release.yml publishes Windows and Linux without
-# waiting for this one, and adds the DMG after it passes.
+# waiting for this one, and adds the DMG after it passes. Not run on every push:
+# GitHub is often out of Mac machines.
 on:
-  pull_request:
   workflow_dispatch:
   workflow_call:
 
