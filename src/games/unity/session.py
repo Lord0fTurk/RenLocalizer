@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, List, Optional
 
 from src.fonts.rtl_shaper import is_rtl_language
-from src.games.base import Extraction, GameSession, Line, RunContext, RunFailed, RunStopped, TranslationOutcome, WriteResult
+from src.games.base import Extraction, GameSession, Line, RunContext, RunFailed, RunStopped, TranslationOutcome, WriteResult, write_failure
 from src.games.unity.display import DEFAULT_TEMPLATE, SHAPER, for_display
 from src.games.unity.engine_profiler import EngineProfiler, UnityGameProfile
 from src.games.unity.fonts import set_up_fonts
@@ -282,6 +282,8 @@ class UnitySession(GameSession):
             self.options.get("bilingual_template") or DEFAULT_TEMPLATE)
         dictionary = dictionary_path(root, language)
         failed: List[str] = []
+        left: List[str] = []        # not patched, but the dictionary still translates them in the game
+        why = {}
         try:
             if shown and not AutoTranslatorParser().apply_translations(dictionary, shown):
                 raise OSError(str(dictionary))
@@ -292,12 +294,15 @@ class UnitySession(GameSession):
             parser = StreamingAssetsParser(source_lang=self._source(), target_lang=language)
             for path in self._loose:
                 try:
-                    parser.apply_translations(path, shown)
+                    if not parser.apply_translations(path, shown):
+                        left.append(path.name)
                 except (OSError, ValueError) as exc:
                     logger.warning("Failed applying translations to %s: %s", path.name, exc)
                     failed.append(path.name)
-            if failed:
-                emit(self.report, "pipeline.loose_files_failed", count=len(failed), names=_names(failed))
+                    why[path.name] = write_failure(exc)
+            if failed or left:
+                emit(self.report, "pipeline.loose_files_failed", count=len(failed) + len(left),
+                     names=_names([*failed, *left]))
             set_up_fonts(profile, language, self._source(), shown.values(), self.options, self.ctx.config,
                          self.ctx.log, self.report)
         except OSError as exc:
@@ -307,5 +312,5 @@ class UnitySession(GameSession):
             if wrapping:
                 emit(self.report, "pipeline.rtl_long_lines", count=wrapping)
         written = [str(dictionary)] if dictionary.is_file() else []
-        return WriteResult(files_written=len(written) + len(self._loose) - len(failed), failed=failed,
+        return WriteResult(files_written=len(written) + len(self._loose) - len(failed) - len(left), failed=failed, why=why,
                            output_path=str(dictionary), outputs=written)

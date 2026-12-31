@@ -11,7 +11,7 @@ from src.games.base import Extraction, GameSession, Line, RunContext, RunFailed,
 from src.games.godot.bilingual import DEFAULT_TEMPLATE, combine
 from src.games.godot.font_engine.glyph_coverage import GlyphCoverageChecker
 from src.games.godot.guard import PROTECT_RE, tag_role
-from src.games.godot.harvest import build_localized_files, build_optimized_translations, build_runtime_extras, build_runtime_messages
+from src.games.godot.harvest import build_localized_files, build_optimized_translations, build_runtime_extras, build_runtime_messages, script_literals
 from src.games.godot import limits
 from src.games.godot.boot_errors import learned
 from src.games.godot.langpack import LangPackError, build_pack, pack_code, pack_dir
@@ -153,7 +153,7 @@ class GodotSession(GameSession):
                     if key in self._places and not limits.fits(value, self._places[key]):
                         value = ""
                     game.entries[key].translation = value
-        files = build_localized_files(reader, entries, game.json_keys)
+        files = build_localized_files(reader, entries, game.json_keys, script_literals(reader, entries))
         # A full copy of the main package would lie under the game's extra packs: only the patch stays on top.
         if self.options.get("patch_strategy") == "repack" and not isinstance(reader, LayeredPCKReader):
             target = self.folder / FULL_COPY

@@ -12,7 +12,7 @@ import subprocess
 import sys
 from typing import List, Dict, Any, Tuple, Set
 from src.games.rpgmaker.parsers import js_reader
-from .base import BaseParser
+from .base import BaseParser, apply_without_refused
 from .asset_text import asset_identifier_candidates, contains_asset_tuple_reference, contains_explicit_asset_reference, normalize_asset_text
 from .specialized_plugins import get_specialized_parser
 from .js_tokenizer import JSStringTokenizer
@@ -50,6 +50,7 @@ class JsonParser(BaseParser):
         405: 'scroll_text',         # Scroll Text line
         108: 'comment',             # Comment (often plugin commands with text)
         408: 'comment_cont',        # Comment continuation
+        111: 'condition',           # only "is the actor named ...?"
         320: 'change_name',         # Change Actor Name
         324: 'change_nickname',     # Change Actor Nickname
         325: 'change_profile',      # Change Actor Profile
@@ -1586,6 +1587,10 @@ class JsonParser(BaseParser):
                     return
                 target.append((f"{path}.parameters.0", params[0], "comment"))
         
+        elif code == 111:       # "is the actor named ...?": follows the actor's name (compared.py)
+            if len(params) > 3 and params[0] == 4 and params[2] == 1 and isinstance(params[3], str) and params[3].strip():
+                target.append((f"{path}.parameters.3", params[3], "name_condition"))
+
         elif code in [320, 324, 325]:
             if len(params) > 1 and self._is_extractable_runtime_text(params[1], is_dialogue=True, check_asset_stems=False):
                 target.append((f"{path}.parameters.1", params[1], "name"))
@@ -2250,8 +2255,15 @@ class JsonParser(BaseParser):
         return any(os.path.isdir(os.path.join(directory, child)) for child in self.ASSET_SCAN_DIRS)
 
     def apply_translation(self, file_path: str, translations: Dict[str, str]) -> Any:
-        """Apply translations. Handles JSON, MV js/plugins.js, and locale files."""
+        """Apply translations. Handles JSON, MV js/plugins.js, and locale files.
+
+        A line whose change looks like a changed file name is left out; the rest of the file is still written."""
+        return apply_without_refused(self, lambda left: self._apply_translation(file_path, left), translations,
+                                     lambda key: self._invariant_verifier.build_allowed_paths([key]))
+
+    def _apply_translation(self, file_path: str, translations: Dict[str, str]) -> Any:
         self.last_apply_error = None
+        self.asset_violations = []
         self._current_file_path = file_path
         self._known_asset_identifiers = self._get_known_asset_identifiers(file_path)
         self._game_registry = self._get_game_registry(file_path)
@@ -2450,6 +2462,7 @@ class JsonParser(BaseParser):
                 asset_violations = self._asset_invariant_verifier.find_mutated_assets(original_data, data)
                 if asset_violations:
                     joined = ", ".join(item.path for item in asset_violations[:5])
+                    self.asset_violations = [item.path for item in asset_violations]
                     self.last_apply_error = f"Asset invariant violation: {joined}"
                     logger.error("Asset invariant violation while applying %s: %s", os.path.basename(file_path), joined)
                     return None
@@ -2471,6 +2484,7 @@ class JsonParser(BaseParser):
                 asset_violations = self._asset_invariant_verifier.find_mutated_assets(original_data, data)
                 if asset_violations:
                     joined = ", ".join(item.path for item in asset_violations[:5])
+                    self.asset_violations = [item.path for item in asset_violations]
                     self.last_apply_error = f"Asset invariant violation: {joined}"
                     logger.error("Asset invariant violation while applying %s: %s", os.path.basename(file_path), joined)
                     return None
@@ -2494,6 +2508,7 @@ class JsonParser(BaseParser):
                 asset_violations = self._asset_invariant_verifier.find_mutated_assets(original_data, data)
                 if asset_violations:
                     joined = ", ".join(item.path for item in asset_violations[:5])
+                    self.asset_violations = [item.path for item in asset_violations]
                     self.last_apply_error = f"Asset invariant violation: {joined}"
                     logger.error("Asset invariant violation while applying %s: %s", os.path.basename(file_path), joined)
                     return None

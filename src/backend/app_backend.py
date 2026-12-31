@@ -1909,6 +1909,8 @@ class AppBackend(QObject):
             "kept": stats.get("kept", same),
             "not_reached": stats.get("not_reached", 0),
             "write_failures": stats.get("write_failures", 0),
+            "unwritten": stats.get("unwritten", 0),
+            "unwritten_files": stats.get("unwritten_files", []),
             "show_support": bool(outcome == "complete" and app.completed_runs >= SUPPORT_PROMPT_MIN_RUNS and not app.hide_support_prompt),
             "total": total,
             "translated": translated,

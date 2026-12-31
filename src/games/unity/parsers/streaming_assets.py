@@ -92,6 +92,22 @@ class StreamingAssetsParser(BaseParser):
         """The file's text in its own encoding (Shift-JIS, GBK, UTF-16, ...); None when unreadable."""
         return decode_file(path, self.source_lang)
 
+    def _that_fit(self, source: Path, translations: dict[str, str]) -> dict[str, str]:
+        """Without the texts the file's encoding cannot hold, unless none is left: one must not cost the others."""
+        decoded = self._read(source)
+        if decoded is None or decoded.encoding.codec.startswith("utf"):
+            return translations
+        fitting = {}
+        for original, text in translations.items():
+            try:
+                text.encode(decoded.encoding.codec)
+            except UnicodeEncodeError:
+                continue
+            fitting[original] = text
+        if any(original in decoded.text for original in fitting):
+            return fitting
+        return translations
+
     @staticmethod
     def _write(out_path: Path, content: str, encoding: TextEncoding) -> bool:
         """Write ``content`` in the encoding the file had; a text its encoding cannot hold is skipped."""
@@ -143,6 +159,7 @@ class StreamingAssetsParser(BaseParser):
         source = pristine_source(path)
         out_path = Path(output_path) if output_path else path
         suffix = path.suffix.lower()
+        translations = self._that_fit(source, translations)
 
         if suffix == ".json":
             return self._apply_json(source, out_path, translations)

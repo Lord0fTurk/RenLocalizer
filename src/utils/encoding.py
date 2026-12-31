@@ -262,3 +262,6 @@ def read_json_safely(path: Union[str, Path]) -> Optional[Any]:
         return None
 
 
+def whole_characters(text: str) -> str:
+    """*text* without half characters: a translation service may send one part of an emoji, and no file can hold it."""
+    return text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "ignore")

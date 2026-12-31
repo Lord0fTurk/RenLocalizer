@@ -358,7 +358,7 @@ class StructuredJsonExtractor:
                 index = next_index
                 continue
 
-            if code == 356 and self._legacy_event_extractor is not None:
+            if code in (111, 356) and self._legacy_event_extractor is not None:
                 self._legacy_event_extractor(command, command_path, entries)
                 index += 1
                 continue
@@ -530,7 +530,7 @@ class StructuredJsonExtractor:
             return True
         if code in (108, 408) and rest == "parameters.0":
             return True
-        if code == 402 and rest == "parameters.1":
+        if (code, rest) in ((402, "parameters.1"), (111, "parameters.3")):
             return isinstance(self._resolve_concrete_path(cmd, rest), str)
 
         rule = get_event_command_rule(code)

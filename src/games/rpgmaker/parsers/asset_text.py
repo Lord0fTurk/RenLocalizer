@@ -14,6 +14,10 @@ _MAGIC_SIGNATURES: dict[bytes, str] = {
 _MP4_FTYP = re.compile(b".{4}ftyp")
 
 
+# \c[27], \V[3]: text codes. Their backslash made a folder of the word before them ("faces\c[27]").
+_TEXT_CODE = re.compile(r"\\[A-Za-z]{1,12}\[[^\]\\/]*\]")
+
+
 def normalize_asset_text(text: str) -> str:
     """Normalize a candidate asset string for path checks."""
     if not isinstance(text, str):
@@ -47,7 +51,7 @@ def contains_explicit_asset_reference(text: str, asset_file_extensions: tuple[st
     if not isinstance(text, str):
         return False
 
-    cleaned = normalize_asset_text(text)
+    cleaned = normalize_asset_text(_TEXT_CODE.sub(" ", text))
     if not cleaned:
         return False
 

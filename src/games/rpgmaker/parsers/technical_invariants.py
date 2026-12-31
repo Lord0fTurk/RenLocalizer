@@ -3,6 +3,7 @@ Technical invariant verification for structured translation surfaces.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable, List, Set
 
@@ -125,6 +126,19 @@ class JsonTechnicalInvariantVerifier:
         return {path}
 
 
+# Event commands whose text the player reads: the place decides, not what the words look like.
+_SHOWN_PARAMETERS = {101: 4, 102: 0, 401: 0, 402: 1, 405: 0}
+_FILE_IN_TEXT = re.compile(r"[\w./\\-]+[/\\][\w.-]+\.[A-Za-z][A-Za-z0-9]{1,6}\b", re.ASCII)     # img/pictures/cat.png
+
+
+def _lost_a_file(original: Any, updated: Any) -> bool:
+    """Whether a shown text named a real file and its translation no longer does."""
+    if isinstance(original, list) and isinstance(updated, list):
+        return any(_lost_a_file(left, right) for left, right in zip(original, updated))
+    return isinstance(original, str) and isinstance(updated, str) and any(
+        name not in updated for name in _FILE_IN_TEXT.findall(original))
+
+
 class JsonAssetInvariantVerifier:
     """Verify that known asset identifiers and asset references never change."""
 
@@ -161,6 +175,16 @@ class JsonAssetInvariantVerifier:
             return
 
         if isinstance(original, dict):
+            code, parameters = original.get("code"), original.get("parameters")
+            if isinstance(code, int) and code in _SHOWN_PARAMETERS and isinstance(parameters, list) \
+                    and isinstance(updated.get("parameters"), list):
+                shown = _SHOWN_PARAMETERS[code]
+                for index, (left, right) in enumerate(zip(parameters, updated["parameters"])):
+                    if index == shown and not _lost_a_file(left, right):
+                        continue
+                    self._walk_asset_differences(
+                        left, right, f"{current_path}.parameters.{index}".lstrip("."), violations)
+                return
             for key in sorted(set(original.keys()) & set(updated.keys())):
                 escaped_key = self._escape_path_key(str(key))
                 child_path = escaped_key if not current_path else f"{current_path}.{escaped_key}"

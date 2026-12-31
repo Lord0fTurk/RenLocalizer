@@ -79,6 +79,13 @@ class ScriptHarvester:
                     )
         return entries
 
+    @classmethod
+    def literals(cls, script_content: str) -> set[str]:
+        """Every string literal of a script, whatever it is used for."""
+        return {cls._unescape(match[1] if match[1] is not None else match[2])
+                for line in script_content.splitlines()
+                for match in cls.STRING_LITERAL_PATTERN.finditer(cls._strip_comment(line))}
+
     @staticmethod
     def _unescape(text: str) -> str:
         return text.replace("\\\\", "\x00").replace('\\"', '"').replace("\\'", "'").replace("\\n", "\n").replace(
@@ -121,7 +128,10 @@ class ScriptHarvester:
         trimmed = text.strip()
         if len(trimmed) < 2 or trimmed in cls.IGNORED_EXACT_STRINGS:
             return False
-        if trimmed.startswith(("res://", "user://", "uid://", "%", "$", "/root")):
+        if trimmed.startswith(("res://", "user://", "uid://", "/root")):
+            return False
+        # %UniqueNode and $Sprite are nodes, "%d / %d" is only values; "%s joined you." is a sentence.
+        if trimmed[0] in "%$" and (" " not in trimmed or not re.search(r"(?<![%\w])[^\W\d_]{2,}", trimmed)):
             return False
         if cls.LOG_PREFIX_PATTERN.match(trimmed):
             return False

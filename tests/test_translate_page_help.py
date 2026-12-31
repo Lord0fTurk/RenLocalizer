@@ -228,6 +228,21 @@ def _check_page(tmp_path: Path):
     pump()
     assert "Not sent yet: 59" in texts() and named("resultFix") is None and named("resultTexts")
 
+    # A file that could not be written is named, with the reason and what helps
+    shown = dict(outcome="partial", total=100, translated=40, kept=0, left=60, playable_pct=40.0, saved_count=1,
+                 engine_failed=0, guard_blocked=0, not_reached=0, stop_reason="", write_failures=5, unwritten=60,
+                 show_support=False)
+    for groups, words in (
+        ([{"why": "busy", "files": ["a.json", "b.json", "c.json", "d.json"]}, {"why": "full", "files": ["e.json"]}],
+         ["a.json, b.json, c.json (+1)", "Close the game", "e.json", "disk is full"]),
+        ([{"why": "program", "files": ["a.json"]}], ["a.json", "fault of RenLocalizer", "Log page"]),
+    ):
+        backend._completion_stats_data = {**shown, "unwritten_files": groups}
+        backend.completionStatsChanged.emit()
+        pump()
+        assert [word for word in words if word not in texts()] == []
+        assert "the file could not be written: 60" in texts()
+
     # Later, for a game started from its own folder: the game's page still offers it
     backend.translationStarted.emit()
     backend.translationFinished.emit(False, "")

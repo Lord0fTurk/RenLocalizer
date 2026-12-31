@@ -128,8 +128,23 @@ class WriteBackMixin:
                 f"Wrap limits recalibrated: {std} chars standard / {portrait} chars portrait",
             )
 
-    def _save_translations(self, parsed_files: Dict, results_map: Dict) -> dict[str, str]:
-        """Apply translations and save files using parallel processing."""
+    def wrap_limits(self) -> tuple[int, int]:
+        """Characters per row of a message box: (alone, beside a face picture)."""
+        standard = self.settings.get("wordwrap_limit_standard", DEFAULT_WRAP_STANDARD)
+        portrait = self.settings.get("wordwrap_limit_portrait", DEFAULT_WRAP_PORTRAIT)
+        # Settings the user never touched give way to an estimate from the game's window.
+        if self._project_profile and self._project_profile.window_width > 0:
+            if standard in UNTOUCHED_WRAP_STANDARD:
+                standard = self._project_profile.estimated_char_limit()
+            if portrait in UNTOUCHED_WRAP_PORTRAIT:
+                portrait = self._project_profile.estimated_portrait_char_limit()
+        return standard, portrait
+
+    def _save_translations(self, parsed_files: Dict, results_map: Dict,
+                           laid_out: frozenset = frozenset()) -> dict[str, str]:
+        """Apply translations and save files using parallel processing.
+
+        *laid_out*: (file, key) of texts already broken into rows that fit."""
         from concurrent.futures import ThreadPoolExecutor, wait as _cf_wait, FIRST_COMPLETED
         
         file_updates = {}
@@ -151,24 +166,14 @@ class WriteBackMixin:
             self.progress_updated.emit(1, 1, "Saving completed (0 files).")
             return {}
 
-        def apply_wordwrap(changes, tag_lookup):
+        def apply_wordwrap(fp, changes, tag_lookup):
             """Apply word-wrap settings to dialogue text in-place."""
             visu_wrap = self.settings.get("visustella_wordwrap", False)
             auto_wrap = self.settings.get("auto_wordwrap", False)
             if not visu_wrap and not auto_wrap:
                 return  # nothing to do — skip the entire loop
 
-            wrap_limit_std = self.settings.get("wordwrap_limit_standard", DEFAULT_WRAP_STANDARD)
-            wrap_limit_portrait = self.settings.get("wordwrap_limit_portrait", DEFAULT_WRAP_PORTRAIT)
-
-            # Resolution-aware auto-scaling: if the setting is still at the
-            # pipeline default (user never touched the slider) and we have
-            # a resolution profile, use the estimate from the game's window size.
-            if self._project_profile and self._project_profile.window_width > 0:
-                if wrap_limit_std in UNTOUCHED_WRAP_STANDARD:
-                    wrap_limit_std = self._project_profile.estimated_char_limit()
-                if wrap_limit_portrait in UNTOUCHED_WRAP_PORTRAIT:
-                    wrap_limit_portrait = self._project_profile.estimated_portrait_char_limit()
+            wrap_limit_std, wrap_limit_portrait = self.wrap_limits()
 
             for p, text in list(changes.items()):
                 tag = tag_lookup.get(p, "")
@@ -181,7 +186,7 @@ class WriteBackMixin:
                         and not text.startswith("<WordWrap>")
                     ):
                         changes[p] = "<WordWrap>" + text
-                elif auto_wrap and "\n" not in text:
+                elif auto_wrap and "\n" not in text and (fp, p) not in laid_out:
                     width = wrap_limit_portrait if "hasPicture" in tag else wrap_limit_std
                     from src.games.rpgmaker.layout import reflow_text as _reflow_text
                     reflowed = _reflow_text(text, width)
@@ -247,7 +252,7 @@ class WriteBackMixin:
                 parser, entries = parsed_files[fp]
                 file_ext = os.path.splitext(fp)[1].lower()
                 tag_lookup = {p: t for p, _t, t in entries}
-                apply_wordwrap(changes, tag_lookup)
+                apply_wordwrap(fp, changes, tag_lookup)
 
                 if patch_mgr is not None and file_ext == '.js' and basename.lower() != 'plugins.js':
                     ui_batch = {

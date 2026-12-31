@@ -28,7 +28,10 @@ ColumnLayout {
     readonly property string outcome: (st && st.outcome) || "complete"
     readonly property bool unfinished: outcome === "stopped" || outcome === "partial"
     readonly property int leftCnt: (st && st.left) || 0
-    readonly property bool canContinue: unfinished && leftCnt > 0 && !!appBackend.resumeInfo && appBackend.resumeInfo.available === true
+    // Files our own check refused would be refused again
+    readonly property bool onlyOurFault: !!st && st.unwritten_files !== undefined && st.unwritten_files.length === 1
+        && st.unwritten_files[0].why === "program" && !st.engine_failed && !st.not_reached
+    readonly property bool canContinue: unfinished && !onlyOurFault && leftCnt > 0 && !!appBackend.resumeInfo && appBackend.resumeInfo.available === true
     readonly property bool canLaunch: !!appBackend.projectInfo.launcher
     // Refused translations: the only lines a person can correct by hand
     readonly property bool canFix: !unfinished && leftCnt > 0
@@ -39,10 +42,25 @@ ColumnLayout {
     function leftReasons() {
         return [["completion_left_failed", "Failed at the service: {count}", st.engine_failed],
                 ["completion_left_blocked", "Held back to protect the game: {count}", st.guard_blocked],
-                ["completion_left_unsent", "Not sent yet: {count}", st.not_reached]]
+                ["completion_left_unsent", "Not sent yet: {count}", st.not_reached],
+                ["completion_left_unwritten", "Translated, but the file could not be written: {count}", st.unwritten]]
             .filter(function(reason) { return reason[2] > 0 })
             .map(function(reason) { return appBackend.getTextWithDefault(reason[0], reason[1]).replace("{count}", reason[2].toLocaleString()) })
             .join("\n")
+    }
+    // Which files are missing, why, and what helps: one paragraph for each reason
+    function unwrittenText() {
+        var advice = {
+            busy: ["completion_why_busy", "Another program is using the file, or the system does not allow changing it. Close the game and translate again; finished lines are not translated a second time."],
+            full: ["completion_why_full", "The disk is full. Make some room and translate again; finished lines are not translated a second time."],
+            slow: ["completion_why_slow", "Writing took too long. Translate again; finished lines are not translated a second time."],
+            program: ["completion_why_program", "This is a fault of RenLocalizer, not of your game or computer. Please send the developer the text on the Log page."]
+        }
+        return st.unwritten_files.map(function(group) {
+            var names = group.files.slice(0, 3).join(", ") + (group.files.length > 3 ? " (+" + (group.files.length - 3) + ")" : "")
+            return appBackend.getTextWithDefault("completion_hint_files", "Could not be written: {files}. Its texts stay in the original language in the game.").replace("{files}", names)
+                + " " + appBackend.getTextWithDefault(advice[group.why][0], advice[group.why][1])
+        }).join("\n")
     }
     function linesText() {
         return appBackend.getTextWithDefault("dash_done", "Translated {done} of {total} lines")
@@ -58,7 +76,7 @@ ColumnLayout {
         if (st && st.stop_reason === "quota")
             return appBackend.getTextWithDefault("completion_hint_quota", "The service's usage limit was reached. Wait a while or choose another service, then continue.")
         if (st && st.write_failures > 0)
-            return appBackend.getTextWithDefault("completion_hint_files", "{count} files could not be written. Close the game and any program using them, then translate again.").replace("{count}", st.write_failures)
+            return unwrittenText()
         if (canContinue)
             return appBackend.getTextWithDefault("completion_hint_left", "{left} lines are still in the original language. Press Continue to translate the rest.").replace("{left}", leftCnt.toLocaleString())
         if (unfinished) // a from-scratch run was stopped: the older lines are still there

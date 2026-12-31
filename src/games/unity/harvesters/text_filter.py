@@ -44,7 +44,9 @@ _SENTENCE_MARKS: tuple[str, ...] = (" ", ".", ",", "!", "?", ":", "'", '"', "\n"
 def looks_technical(text: str) -> bool:
     """True for paths, file names, namespaces, hashes, colors and symbol-only strings."""
     stripped = text.strip()
-    if stripped.startswith(TECHNICAL_PREFIXES):
+    prefix = next((found for found in TECHNICAL_PREFIXES if stripped.startswith(found)), "")
+    # "System.IO" is a name; in "System. I hate it." the word only ends a sentence.
+    if prefix and not (prefix.endswith(".") and " " in stripped and not stripped[len(prefix):][:1].isalnum()):
         return True
     if stripped.lower().endswith(FILE_EXTENSIONS):
         return True

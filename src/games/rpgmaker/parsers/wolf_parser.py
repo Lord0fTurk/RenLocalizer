@@ -20,6 +20,7 @@ from .wolf_binary import (
     CID_CHOICES,
     CID_MESSAGE,
     CID_PICTURE_TEXT,
+    CID_STRING_CONDITION,
     CID_STRING_OP,
     WolfCommonEvents,
     WolfDatabase,
@@ -117,12 +118,19 @@ class WolfParser(BaseParser):
 
         return entries
 
+    @staticmethod
+    def _compared(commands: list, prefix: str) -> List[Tuple[str, str, str]]:
+        """The texts of string conditions: what they are compared with must keep its original (compared.py)."""
+        return [(f"{prefix}/{at}/string_args/{slot}", text, "compared") for at, cmd in enumerate(commands)
+                if cmd.cid == CID_STRING_CONDITION for slot, text in enumerate(cmd.string_args) if text.strip()]
+
     def _extract_map(self, file_path: str) -> List[Tuple[str, str, str]]:
         entries: List[Tuple[str, str, str]] = []
         game_map = WolfMap.read(file_path)
         for event_idx, event in enumerate(game_map.events):
             for page_idx, page in enumerate(event.pages):
                 prefix = f"events/{event_idx}/pages/{page_idx}/commands"
+                entries.extend(self._compared(page.commands, prefix))
                 for locator, text in iter_command_texts(page.commands, prefix):
                     cmd_idx = int(locator.split("/")[-3])
                     cmd = page.commands[cmd_idx]
@@ -144,6 +152,7 @@ class WolfParser(BaseParser):
         ce = WolfCommonEvents.read(file_path)
         for event_idx, event in enumerate(ce.events):
             prefix = f"events/{event_idx}/commands"
+            entries.extend(self._compared(event.commands, prefix))
             for locator, text in iter_command_texts(event.commands, prefix):
                 cmd_idx = int(locator.split("/")[-3])
                 cmd = event.commands[cmd_idx]

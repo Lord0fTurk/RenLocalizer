@@ -1,8 +1,28 @@
 from abc import ABC, abstractmethod
-from typing import List, Any, Dict, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Tuple
 import re
 
 from src.pipeline.signals import Signal
+
+
+def apply_without_refused(parser: "BaseParser", apply: Callable[[Dict[str, str]], Any],
+                          translations: Dict[str, str], places: Callable[[str], Iterable[str]]) -> Any:
+    """Apply the translations; leave out those that would change a file name and apply the rest.
+
+    One doubtful line used to cost every line of its file. ``places`` gives the
+    places in the file a translation key writes to. A change that no translation
+    explains still refuses the file."""
+    left = dict(translations)
+    while True:
+        data = apply(left)
+        if data is not None or not parser.asset_violations:
+            return data
+        wrong = set(parser.asset_violations)
+        refused = {key for key in left if wrong.intersection(places(key))}
+        if not refused:
+            return None
+        parser.refused_paths.update(refused)
+        left = {key: text for key, text in left.items() if key not in refused}
 
 
 class BaseParser(ABC):
@@ -11,6 +31,7 @@ class BaseParser(ABC):
     def __init__(self, regex_blacklist: List[str] = None):
         self.log_message = Signal("log_message")     # (level, message)
         self.refused_paths: set = set()              # translations apply_translation left out on purpose
+        self.asset_violations: List[str] = []        # places where the last try would have changed a file name
         self.blacklist_patterns = []
         if regex_blacklist:
             for pattern in regex_blacklist:
@@ -128,7 +149,8 @@ class BaseParser(ABC):
             '.css', '.js', '.json', '.txt', '.map', '.bin', '.dll',
             '.rvdata2', '.rxdata', '.rvdata', '.rb', '.coffee'
         }
-        if any(lower_trimmed.endswith(ext) for ext in ignored_extensions):
+        if any(lower_trimmed.endswith(ext) for ext in ignored_extensions) and not (
+                is_dialogue and len(trimmed.split()) > 2):       # "Please read notes.txt" is spoken
             return False
             
         # 2. Ignore pure technical keywords (Plugin settings)

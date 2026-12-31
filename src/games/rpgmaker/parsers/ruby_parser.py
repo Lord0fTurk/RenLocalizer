@@ -5,7 +5,7 @@ import ast
 from typing import Any
 from dataclasses import dataclass
 from rubymarshal.classes import Symbol, RubyString
-from .base import BaseParser
+from .base import BaseParser, apply_without_refused
 import logging
 import zlib
 import os
@@ -179,6 +179,7 @@ class RubyParser(BaseParser):
         405: 'scroll_text',         # Scroll Text line
         108: 'comment',             # Comment
         408: 'comment_cont',        # Comment continuation
+        111: 'condition',           # only "is the actor named ...?"
         320: 'change_name',         # Change Actor Name
         324: 'change_nickname',     # Change Actor Nickname (VX Ace)
         325: 'change_profile',      # Change Actor Profile
@@ -730,6 +731,12 @@ class RubyParser(BaseParser):
                 if text is not None and self.looks_like_translatable_comment(text) and self._is_extractable_runtime_text(text, is_dialogue=True):
                     self._append_extracted(f"{path}.@parameters.0", text, "comment")
         
+        elif code == 111:       # "is the actor named ...?": follows the actor's name (compared.py)
+            if len(params) > 3 and params[0] == 4 and params[2] == 1:
+                text = self._to_string(params[3])
+                if text and text.strip():
+                    self._append_extracted(f"{path}.@parameters.3", text, "name_condition")
+
         elif code in [320, 324]:
             if len(params) > 1:
                 text = self._to_string(params[1])
@@ -954,6 +961,11 @@ class RubyParser(BaseParser):
             - Any: Deserialized data for script containers (needs rubymarshal.writer)
             - None: On failure
         """
+        return apply_without_refused(
+            self, lambda left: self._apply_translation(file_path, left, original_data), translations, lambda key: {key})
+
+    def _apply_translation(self, file_path: str, translations: dict[str, str], original_data: Any = None) -> Any:
+        self.asset_violations = []
         self.last_apply_error = None
         self._known_asset_identifiers = self._get_known_asset_identifiers(file_path)
         self._current_file_basename = os.path.splitext(os.path.basename(file_path))[0].lower()
@@ -978,6 +990,7 @@ class RubyParser(BaseParser):
             asset_violations = self._find_asset_mutations(original_for_check, data_copy)
             if asset_violations:
                 joined = ", ".join(asset_violations[:5])
+                self.asset_violations = list(asset_violations)
                 self.last_apply_error = f"Asset invariant violation: {joined}"
                 return None
             return data_copy
@@ -1037,6 +1050,7 @@ class RubyParser(BaseParser):
         asset_violations = self._find_asset_mutations(original_for_check, data)
         if asset_violations:
             joined = ", ".join(asset_violations[:5])
+            self.asset_violations = list(asset_violations)
             self.last_apply_error = f"Asset invariant violation: {joined}"
             logger.error("Asset invariant violation while applying %s: %s", os.path.basename(file_path), joined)
             return None

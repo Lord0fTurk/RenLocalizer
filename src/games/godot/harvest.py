@@ -283,12 +283,36 @@ def _rebuild(
     return None  # CSV / PO are import sources: Godot reads their .translation output, see runtime table
 
 
+def script_literals(reader: PCKReader, entries: list[HarvestedEntry]) -> frozenset[str]:
+    """Every string the game's scripts spell out: what they may compare a text of a scene or data file with."""
+    found = {entry.source_text for entry in entries if entry.source_type is StringSourceType.SCRIPT_CODE}
+    for res_path in reader.entries:
+        if not res_path.endswith((".gd", ".gdc")):
+            continue
+        raw = reader.read_file_bytes(res_path)
+        if raw and res_path.endswith(".gd"):
+            found.update(ScriptHarvester.literals(raw.decode("utf-8-sig", errors="replace")))
+        elif raw and is_compiled_script(raw):
+            try:
+                found.update(extract_string_constants(raw))
+            except GdcError:
+                continue
+    return frozenset(text.strip() for text in found)
+
+
 def build_localized_files(
-    reader: PCKReader, entries: list[HarvestedEntry], json_keys: tuple[str, ...] = ()
+    reader: PCKReader, entries: list[HarvestedEntry], json_keys: tuple[str, ...] = (),
+    in_scripts: frozenset[str] = frozenset(),
 ) -> dict[str, bytes]:
-    """Rewrites every source file that has translated entries; returns res:// path -> new bytes."""
+    """Rewrites every source file that has translated entries; returns res:// path -> new bytes.
+
+    A text that is also *in_scripts* stays as it is in the file: ``if button.text == "Buy"`` must still hold.
+    The player reads its translation all the same, Godot looks it up when it draws the text (runtime table).
+    """
     by_file: dict[str, list[HarvestedEntry]] = {}
     for entry in entries:
+        if entry.source_text.strip() in in_scripts and entry.source_type is not StringSourceType.TRANSLATION:
+            continue
         by_file.setdefault(entry.source_file, []).append(entry)
 
     localized: dict[str, bytes] = {}

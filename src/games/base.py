@@ -2,6 +2,8 @@
 """What a game engine and the shared code exchange."""
 from __future__ import annotations
 
+import errno
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -92,16 +94,37 @@ class Extraction:
     known: List[Line] = field(default_factory=list)     # already translated: not sent, but shown in the editor
 
 
+BUSY, DISK_FULL, TOO_SLOW, OUR_FAULT = "busy", "full", "slow", "program"
+_SYSTEM_ERROR = re.compile(r"\[(Errno|WinError) (\d+)\]")
+_DISK_FULL = {("Errno", errno.ENOSPC), ("WinError", 112), ("WinError", 39)}
+
+
+def write_failure(reason: object) -> str:
+    """Why a file could not be written, as the result page tells it.
+
+    Windows gives the same error for a file in use and one it does not let us
+    change, so both are ``BUSY``. What is not an error of the system is ours."""
+    text = str(reason)
+    if isinstance(reason, TimeoutError) or "deadline exceeded" in text:
+        return TOO_SLOW
+    found = _SYSTEM_ERROR.search(text)
+    if found:
+        return DISK_FULL if (found[1], int(found[2])) in _DISK_FULL else BUSY
+    return BUSY if isinstance(reason, OSError) or text.startswith("Backup failed") else OUR_FAULT
+
+
 @dataclass
 class WriteResult:
     files_written: int
     failed: List[str]                       # files that could not be written
     output_path: str
-    # total / translated / same_as_source / empty over the whole game. None:
+    # total / translated / same_as_source / empty over the whole game, and
+    # "unwritten": translated lines whose file could not be written. None:
     # only this run's lines count.
     totals: Optional[Dict[str, int]] = None
     problems: int = 0                       # written lines the game would not load
     notes: List[str] = field(default_factory=list)
+    why: Dict[str, str] = field(default_factory=dict)   # failed file -> write_failure(); BUSY when missing
     outputs: List[str] = field(default_factory=list)    # the written files, to notice when something else changes them
 
 

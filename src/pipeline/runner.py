@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from src.editor.run_record import RunRecord
 from src.games.base import (
-    Extraction, GameModule, GameSession, Line, RunContext, RunFailed, RunStopped, TranslationOutcome, WriteResult,
+    BUSY, Extraction, GameModule, GameSession, Line, RunContext, RunFailed, RunStopped, TranslationOutcome, WriteResult,
 )
 from src.pipeline.base import PipelineResult, PipelineStage
 from src.pipeline.constants import RENPY_TO_API_LANG
@@ -19,11 +19,20 @@ from src.pipeline.signals import Signal
 from src.pipeline.translating import get_effective_translation_batch_size
 from src.translation import TranslationEngine, TranslationManager
 from src.translation.exceptions import EngineUnavailableError
+from src.utils.encoding import whole_characters
 from src.utils.path_manager import run_record_file
 
 logger = logging.getLogger(__name__)
 
 LOG_THROTTLE_SECONDS = 0.08
+
+
+def _unwritten_files(written: WriteResult) -> List[Dict[str, Any]]:
+    """The files that could not be written, together by reason: [{"why": "busy", "files": [names]}]."""
+    groups: Dict[str, List[str]] = {}
+    for file in written.failed:
+        groups.setdefault(written.why.get(file, BUSY), []).append(Path(file).name)
+    return [{"why": why, "files": names} for why, names in groups.items()]
 
 
 class GameRunner:
@@ -126,6 +135,10 @@ class GameRunner:
 
         self._set_stage(PipelineStage.TRANSLATING, self.config.get_ui_text("stage_translating"))
         outcome = self.translate(extraction.lines)
+        for line in extraction.lines:
+            found = outcome.translations.get(line.id)
+            if found and found != line.text:
+                outcome.translations[line.id] = whole_characters(found)
         if not outcome.translations:
             self._raise_if_stopped()
             if outcome.counts.get("sent", 1):
@@ -201,13 +214,15 @@ class GameRunner:
         stats.update({key: value for key, value in counts.items() if key != "stopped"})
         total, empty = stats.get("total", 0), int(stats.get("empty", 0))
         blocked, failed = int(counts.get("guard_blocked", 0)), int(counts.get("engine_failed", 0))
-        unsent = failed + int(counts.get("not_reached", 0))
+        unwritten = int(stats.get("unwritten", 0))
+        unsent = failed + int(counts.get("not_reached", 0)) + unwritten
         untranslated = max(0, total - stats.get("translated", 0))
         left = min(untranslated, max(blocked + unsent, empty))
         percent = round((total - left) / total * 100.0, 1) if total else 100.0
         stopped = outcome.stopped
         stats.update(
-            pending=failed + blocked, write_failures=len(written.failed), syntax_issues=written.problems,
+            pending=failed + blocked, write_failures=len(written.failed),
+            unwritten_files=_unwritten_files(written), syntax_issues=written.problems,
             stopped=stopped, saved_count=written.files_written,
             partial=bool(failed or blocked or written.failed or empty or stopped or written.problems),
             left=left, kept=untranslated - left, playable_count=total - left,

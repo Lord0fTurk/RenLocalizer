@@ -115,7 +115,8 @@ class AssetHarvester:
             return False
         if stripped.startswith("_") and " " not in stripped:
             return False
-        return not _NUMBERED_OBJECT_RE.match(stripped)
+        # "Rock_3 left" is an object; "Room_12 is locked." is said.
+        return not _NUMBERED_OBJECT_RE.match(stripped) or (stripped[-1] in ".!?…" and len(stripped.split()) > 2)
 
     @classmethod
     def extract_strings_from_object(

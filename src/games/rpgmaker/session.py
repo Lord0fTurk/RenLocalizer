@@ -6,10 +6,12 @@ import re
 import shutil
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Set, Tuple
 
-from src.games.base import Extraction, GameSession, Line, RunContext, RunFailed, RunStopped, TranslationOutcome, WriteResult
+from src.games.base import Extraction, GameSession, Line, RunContext, RunFailed, RunStopped, TranslationOutcome, WriteResult, write_failure
+from src.games.rpgmaker.compared import is_shown_name, without_compared
 from src.games.rpgmaker.parsers import js_reader
+from src.games.rpgmaker.messages import Message, messages_of
 from src.games.rpgmaker.originals import Originals, digest, put_back
 from src.games.rpgmaker.patcher import load_manifest, resolve_mv_mz_web_root
 from src.games.rpgmaker.patcher.patch_manager import PatchManager
@@ -80,6 +82,9 @@ class RpgMakerSession(GameSession):
         self.root = self.project
         self.shop: Workshop | None = None
         self.parsed: Dict[str, Any] = {}
+        self.messages: Dict[str, Message] = {}  # line id -> the rows it was put together from
+        self._name_conditions: List[Tuple[str, str, str]] = []     # file, key, the name an event asks for
+        self._recorded: Dict[str, str] = {}     # line id -> text, when an earlier run is saved again
 
     def _workshop(self, root: Path) -> Workshop:
         backups = get_data_dir(self.ctx.config) / "backups" / game_place(str(self.project))
@@ -98,6 +103,10 @@ class RpgMakerSession(GameSession):
     def memory(self) -> Any:
         """What the older, separate app already translated for this game."""
         return old_memory("rpgmaker", self.project, self.ctx)
+
+    def reload(self, lines: List[Line]) -> Extraction:
+        self._recorded = {line.id: line.text for line in lines}
+        return self.extract()
 
     def extract(self) -> Extraction:
         try:
@@ -127,11 +136,29 @@ class RpgMakerSession(GameSession):
         entries, self.parsed, _listed = self.shop._extract_all_text(files, progress_callback=self.ctx.progress)
         if self.ctx.cancelled():
             raise RunStopped
+        entries, conditions, held = without_compared(entries, files, data)
+        self._name_conditions = [(file, key, text) for file, key, text, _tag in conditions]
+        if held:
+            self.ctx.log("info", self.text("rpgm_texts_compared")
+                         .replace("{count}", str(len(held))).replace("{examples}", ", ".join(held[:5])))
         names = speakers_of(entries)
-        lines = [self._line(file, key, text, tag, names.get((file, key), "")) for file, key, text, tag in entries]
+        lines = []
+        for message in messages_of(entries, self._row_width, self._was_separate):
+            first = message.keys[0]
+            line = self._line(message.file, first, message.text, message.tag, names.get((message.file, first), ""))
+            self.messages[line.id] = message
+            lines.append(line)
         if not lines:
             raise RunFailed(self.text("game_no_text_found"))
         return Extraction(lines=lines, known=[])
+
+    def _row_width(self, kind: str) -> int:
+        alone, beside_face = self.shop.wrap_limits()
+        return beside_face if "hasPicture" in kind else alone
+
+    def _was_separate(self, file: str, key: str, raw: str) -> bool:
+        """An older run translated each row alone; its record is saved the same way."""
+        return self._recorded.get(f"{self._relative(file)}::{key}") == raw
 
     def _relative(self, file: str) -> str:
         return Path(file).relative_to(self.root).as_posix()
@@ -146,40 +173,57 @@ class RpgMakerSession(GameSession):
 
     def write(self, extraction: Extraction, outcome: TranslationOutcome) -> WriteResult:
         results: Dict[Tuple[str, str], str] = {}
+        places: List[List[Tuple[str, str]]] = []        # for each translated line, where it goes
+        laid_out: Set[Tuple[str, str]] = set()
+        called: Dict[str, str] = {}                     # an actor's name -> its translation
         for line in extraction.lines:
             found = outcome.translations.get(line.id)
             if found and found != line.text:
-                relative, key = line.id.split("::", 1)
-                results[(str(Path(self.root / relative)), key)] = found
+                message = self.messages[line.id]
+                rows = {(message.file, key): row for key, row in message.lay_out(found).items()}
+                results.update(rows)
+                places.append(list(rows))
+                if is_shown_name(message.file, message.keys[0], message.tag):
+                    called.setdefault(line.text, found)
+                if message.joined:
+                    laid_out.update(rows)
+        results.update({(file, key): called[name] for file, key, name in self._name_conditions if name in called})
         if not results:
             return WriteResult(files_written=0, failed=[], output_path=str(self.project))
         try:
-            written = self._write(results)
-            written.totals = self._totals(len(extraction.lines), results)
+            written = self._write(results, frozenset(laid_out))
+            written.totals = self._totals(len(extraction.lines), places, self._failed)
             return written
         except OSError as exc:
             raise RunFailed(self.text("game_write_failed").replace("{error}", str(exc))) from exc
         finally:
             js_reader.close()
 
-    def _totals(self, total: int, results: Dict[Tuple[str, str], str]) -> Dict[str, int]:
+    def _totals(self, total: int, places: List[List[Tuple[str, str]]], failed: Dict[str, str]) -> Dict[str, int]:
         """What the game really got: the parsers leave out texts that may be file names."""
-        refused = [(file, key) for file, key in results if file in self.parsed and key in self.parsed[file][0].refused_paths]
-        if refused:
-            texts = [text for file, key in refused[:5] for path, text, _tag in self.parsed[file][1] if path == key]
-            self.ctx.log("warning", self.text("rpgm_lines_left")
-                         .replace("{count}", str(len(refused))).replace("{examples}", ", ".join(texts)))
-        done = len(results) - len(refused)
-        return {"total": total, "translated": done, "same_as_source": total - done, "empty": 0}
+        refused = [(file, key) for place in places for file, key in place
+                   if file in self.parsed and key in self.parsed[file][0].refused_paths]
+        unfit = [place for place in refused if place[0].lower().endswith(".txt") and "Evtext" in Path(place[0]).parts]
+        for found, message in ((unfit, "rpgm_lines_unfit"), ([p for p in refused if p not in unfit], "rpgm_lines_left")):
+            if not found:
+                continue
+            texts = [text for file, key in found[:5] for path, text, _tag in self.parsed[file][1] if path == key]
+            self.ctx.log("warning", self.text(message)
+                         .replace("{count}", str(len(found))).replace("{examples}", ", ".join(texts)))
+        unwritten = sum(1 for place in places if place[0][0] in failed)
+        left_out = set(refused)
+        done = sum(1 for place in places if place[0][0] not in failed and left_out.isdisjoint(place))
+        return {"total": total, "translated": done, "same_as_source": total - done - unwritten, "empty": 0,
+                "unwritten": unwritten}
 
-    def _write(self, results: Dict[Tuple[str, str], str]) -> WriteResult:
+    def _write(self, results: Dict[Tuple[str, str], str], laid_out: frozenset) -> WriteResult:
         shop, language = self.shop, self.ctx.target_lang
         # Stop ends the translating; what is translated by then is still written, and written whole.
         shop.cancelled = lambda: False
         self._font()
         touched = {file for file, _key in results}
         plugins = self._plugins_before()
-        failed = shop._save_translations(self.parsed, results)
+        failed = self._failed = shop._save_translations(self.parsed, results, laid_out)
         if plugins and digest(plugins[0]) != digest(plugins[1]):
             self.plugins.record([plugins], language)
         if self._shadow:
@@ -201,6 +245,7 @@ class RpgMakerSession(GameSession):
             if load_manifest(str(web)) is not None:
                 output, outputs = str(manifest.parent), [str(manifest)]
         return WriteResult(files_written=len(written), failed=[Path(file).name for file in failed],
+                           why={Path(file).name: write_failure(reason) for file, reason in failed.items()},
                            output_path=output, outputs=outputs)
 
     def _plugins_before(self) -> Tuple[Path, Path] | None:

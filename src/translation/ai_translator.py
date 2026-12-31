@@ -324,6 +324,43 @@ def _build_json_batch(texts: List[str]) -> str:
     return json.dumps({"items_to_translate": items}, ensure_ascii=False)
 
 
+def _counts_from_one(ids: List[int], count: int) -> bool:
+    """Whether the model numbered lines 0..count-1 as 1..count.
+
+    Only a line number *count* proves it: without one, the model may simply have dropped line 0, and
+    moving every line up would give each the translation of its neighbour.
+    """
+    return bool(ids) and min(ids) == 1 and max(ids) == count
+
+
+_LINE_NUMBER_RE = re.compile(r"^\s*(?:\[(\d{1,4})\]\s*|\((\d{1,4})\)\s*|(\d{1,4})[.):]\s+)(?=\S)")
+_STARTS_WITH_NUMBER_RE = re.compile(r"^\s*[\[(]?\d")
+
+
+def _without_added_numbers(sources: List[str], parsed: List[Optional[str]]) -> List[Optional[str]]:
+    """Take away the line numbers a model wrote into the texts ("1. Hello", "[1] Hello").
+
+    A single "3. gün" can be the right translation of "third day", so the numbers go only when most lines
+    that had none carry their own place in the batch, counted from 0 or from 1.
+    """
+    counted: List[int] = []
+    numbered: Dict[int, List[int]] = {0: [], 1: []}
+    for at, (source, text) in enumerate(zip(sources, parsed)):
+        if text is None or _STARTS_WITH_NUMBER_RE.match(source or ""):
+            continue
+        counted.append(at)
+        match = _LINE_NUMBER_RE.match(text)
+        if match:
+            offset = int(match[1] or match[2] or match[3]) - at
+            if offset in numbered:
+                numbered[offset].append(at)
+    lines = max(numbered.values(), key=len)
+    if len(lines) < 2 or len(lines) * 2 <= len(counted):
+        return parsed
+    return [_LINE_NUMBER_RE.sub("", text, count=1) if at in lines and text else text
+            for at, text in enumerate(parsed)]
+
+
 def _parse_json_batch(json_text: str, count: int) -> List[Optional[str]]:
     """Parses structured JSON response from the model. Returns list of strings.
     
@@ -353,7 +390,7 @@ def _parse_json_batch(json_text: str, count: int) -> List[Optional[str]]:
                 except (ValueError, TypeError):
                     pass
 
-        is_1_based = bool(extracted_ids and 0 not in extracted_ids and min(extracted_ids) == 1 and max(extracted_ids) <= count)
+        is_1_based = _counts_from_one(extracted_ids, count)
 
         # Pass 1: Assign valid in-range IDs (0 <= int(idx) < count)
         unassigned_items: List[str] = []
@@ -447,15 +484,12 @@ def _parse_scene_batch(
             lines_raw = lines_raw[:-1]
         clean = "\n".join(lines_raw)
 
-    for line in clean.splitlines():
-        line = line.strip()
-        if not line or line.startswith("###"):
-            continue
-        m = _SCENE_LINE_RE.match(line)
-        if not m:
-            continue
+    answered = [m for line in clean.splitlines()
+                if not line.strip().startswith("###") and (m := _SCENE_LINE_RE.match(line.strip()))]
+    first = int(_counts_from_one([int(m.group(1)) for m in answered], count))
+    for m in answered:
         try:
-            idx = int(m.group(1))
+            idx = int(m.group(1)) - first
             if not (0 <= idx < count):
                 continue
             content = m.group(2).strip()
@@ -615,6 +649,8 @@ def _parse_xml_batch(xml_text: str, count: int) -> List[Optional[str]]:
         if start != -1 and end != -1:
             xml_block = xml_text[start: end + len("</translations>")]
             root = ET.fromstring(xml_block)
+            ids = [int(item.get("id")) for item in root.findall("item") if (item.get("id") or "").isdecimal()]
+            first = int(_counts_from_one(ids, count))
             for item in root.findall("item"):
                 idx_str = item.get("id")
                 if idx_str is None:
@@ -631,7 +667,7 @@ def _parse_xml_batch(xml_text: str, count: int) -> List[Optional[str]]:
                 if not inner:
                     continue
                 try:
-                    results[int(idx_str)] = inner
+                    results[int(idx_str) - first] = inner
                 except (ValueError, IndexError):
                     pass
             return results
@@ -639,9 +675,11 @@ def _parse_xml_batch(xml_text: str, count: int) -> List[Optional[str]]:
         pass
 
     # Fallback: regex scan
-    for m in _XML_ITEM_RE.finditer(xml_text):
+    items = list(_XML_ITEM_RE.finditer(xml_text))
+    first = int(_counts_from_one([int(m.group(1)) for m in items], count))
+    for m in items:
         try:
-            idx = int(m.group(1))
+            idx = int(m.group(1)) - first
             results[idx] = m.group(2)
         except (ValueError, IndexError):
             pass
@@ -1754,6 +1792,7 @@ class AsyncBaseAITranslator(BaseTranslator):
                 if last is not None:
                     parsed[last] = None
 
+            parsed = _without_added_numbers(source_list, parsed)
             missing_lines = [i for i, text in enumerate(parsed) if text is None]
             if missing_lines:
                 # Asked in parallel; translate_single takes the semaphore itself.
@@ -2825,6 +2864,7 @@ class GeminiTranslator(BaseTranslator):
 
         results: List[TranslationResult] = []
         if parsed is not None:
+            parsed = _without_added_numbers([req.text for req in chunk], parsed)
             for i, req in enumerate(chunk):
                 val = parsed[i] if i < len(parsed) else None
                 final = self._finalize_translation(req, val) if val is not None else None

@@ -29,6 +29,7 @@ CP932_CHAR_MAP: dict[str, str] = {
     "ö": "o", "Ö": "O", "ş": "s", "Ş": "S", "ü": "u", "Ü": "U",
     # German & ligatures
     "ß": "ss", "æ": "ae", "Æ": "AE", "œ": "oe", "Œ": "OE",
+    "đ": "d", "Đ": "D", "ø": "o", "Ø": "O", "ł": "l", "Ł": "L",
     # Typographic punctuation & dashes
     "—": "--", "–": "-", "―": "-", "…": "...",
     "“": '"', "”": '"', "‘": "'", "’": "'",
@@ -62,9 +63,24 @@ def normalize_for_cp932(text: str) -> str:
     return "".join(out)
 
 
+def fit_cp932(text: str) -> str | None:
+    """*text* as CP932 can hold it, without its emoji; None when letters would be lost."""
+    kept = []
+    for char in normalize_for_cp932(text):
+        try:
+            char.encode(CP932)
+        except UnicodeEncodeError:
+            if unicodedata.category(char)[0] in "LMN":
+                return None
+            continue
+        kept.append(char)
+    return "".join(kept)
+
+
 CID_MESSAGE = 101
 CID_CHOICES = 102
 CID_ERROR_MESSAGE = 106
+CID_STRING_CONDITION = 112
 CID_STRING_OP = 122
 CID_PICTURE_TEXT = 150
 CID_BATTLE_MESSAGE = 210

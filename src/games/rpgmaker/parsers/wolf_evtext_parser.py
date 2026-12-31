@@ -15,7 +15,7 @@ import os
 from typing import Dict, List, Optional, Tuple
 
 from .base import BaseParser
-from .wolf_binary import normalize_for_cp932
+from .wolf_binary import fit_cp932
 
 logger = logging.getLogger("WolfEvtextParser")
 
@@ -160,7 +160,10 @@ class WolfEvtextParser(BaseParser):
                 trans_text = translations[locator]
                 # If target file is CP932, apply transliteration to protect unmapped unicode characters
                 if encoding in ("cp932", "shift_jis", "sjis"):
-                    trans_text = normalize_for_cp932(trans_text)
+                    trans_text = fit_cp932(trans_text)
+                    if trans_text is None:      # the original, rather than a row of question marks
+                        self.refused_paths.add(locator)
+                        continue
                 lines[idx] = trans_text
 
         new_content = newline.join(lines) + (newline if content.endswith(newline) or content.endswith("\n") else "")

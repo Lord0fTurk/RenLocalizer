@@ -3232,8 +3232,11 @@ class RenPyParser:
 
     def is_spoken_line(self, text: str, character: str) -> bool:
         """Rejected only by a guess that does not apply to what a character says."""
-        return (bool(character) and any(ch.isalpha() for ch in text)
-                and self.reject_reason(text) in _NOT_FOR_SPEECH_REASONS)
+        if not character or not any(ch.isalpha() for ch in text):
+            return False
+        reason = self.reject_reason(text)
+        return reason in _NOT_FOR_SPEECH_REASONS or (
+            reason == 'parse:file_extension' and len(text.split()) > 2)
 
     def _record_entry(
         self,
