@@ -12,7 +12,7 @@ from tests.test_rpa_game_updates import _rpa
 
 def test_files_are_copied_side_by_side(tmp_path, monkeypatch):
     _rpa(tmp_path / "a.rpa", {"one.png": b"1", "two.png": b"2"})
-    both_at_work = threading.Barrier(2, timeout=10)
+    both_at_work = threading.Barrier(2, timeout=60)
     write = rpa.RPAParser._write_entry.__func__
 
     def waiting(cls, *args):

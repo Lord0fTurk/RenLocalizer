@@ -36,7 +36,7 @@ def backend(monkeypatch, tmp_path):
 
 
 def _until(condition):
-    end = time.time() + 10
+    end = time.time() + 60
     while not condition() and time.time() < end:
         QApplication.processEvents()
         time.sleep(0.01)

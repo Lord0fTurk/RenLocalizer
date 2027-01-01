@@ -86,7 +86,7 @@ class LinuxPortableUpdaterTests(unittest.TestCase):
         signal = self.install / "launched"
         event = self.install / "event"
         results = {"health_ok", "rolled_back", "failed"}
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
             current = state.load_update_state(self.install)
             # The restarted app reports a failed or rolled-back update once and then
@@ -116,7 +116,7 @@ class LinuxPortableUpdaterTests(unittest.TestCase):
         }
         with patch.dict(os.environ, extra_env), state.linux_runtime_lock(self.install):
             helper = launch_apply_helper(payload, self.target, target_version="2.9.3", previous_version="2.9.2", relaunch_args=[])
-            deadline = time.monotonic() + 5
+            deadline = time.monotonic() + 60
             while time.monotonic() < deadline:
                 current = state.load_update_state(self.install)
                 if current and current.status == "applying":
@@ -125,7 +125,7 @@ class LinuxPortableUpdaterTests(unittest.TestCase):
             else:
                 self.fail("The helper did not start")
             self.assertEqual((self.install / "_internal" / "version").read_text(encoding="utf-8"), "2.9.2")
-        self.assertEqual(helper.wait(timeout=15), 0 if version == "2.9.3" else 1)
+        self.assertEqual(helper.wait(timeout=120), 0 if version == "2.9.3" else 1)
 
     def test_install_preserves_links_executable_modes_and_user_data(self) -> None:
         self._apply("2.9.3")

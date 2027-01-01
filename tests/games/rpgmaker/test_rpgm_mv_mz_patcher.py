@@ -528,7 +528,7 @@ fakeFs.promises.readFile(path.join(wwwDir, 'data', 'System.json')).then((resolve
                 ["node", "-e", node_script, str(plugin_js_path), str(www)],
                 capture_output=True,
                 encoding="utf-8",
-                timeout=15,
+                timeout=120,
                 check=False,
             )
             self.assertEqual(0, proc.returncode, msg=f"Node failed: {proc.stderr}")

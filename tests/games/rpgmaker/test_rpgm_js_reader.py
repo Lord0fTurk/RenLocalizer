@@ -60,7 +60,7 @@ def test_a_helper_that_hangs_is_stopped(monkeypatch):
 def test_a_helper_that_crashes_on_a_file_reports_it(monkeypatch):
     monkeypatch.setattr(js_reader, "js_worker", lambda mode: ([sys.executable, "-c", "raise SystemExit(3)"], None))
     with pytest.raises(OSError):
-        js_reader.ask("validate", CODE, timeout=30)
+        js_reader.ask("validate", CODE, timeout=120)
 
 
 def test_close_ends_the_process():

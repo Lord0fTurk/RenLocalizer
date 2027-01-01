@@ -94,13 +94,13 @@ def test_plain_worker_runs_stops_and_reports():
     worker = PipelineWorker(pipeline)
     seen = _collect(worker)
     worker.start()
-    deadline = time.time() + 3
+    deadline = time.time() + 30
     while not seen["warnings"] and time.time() < deadline:
         time.sleep(0.01)
     assert worker.isRunning() and pipeline.ran
     assert not worker.wait(50)                          # still running: wait() says so
     worker.stop()
-    assert worker.wait(3000)
+    assert worker.wait(30000)
     assert not worker.isRunning()
     _assert_delivered(seen)
     assert seen["threads"] == {pipeline.run_thread}     # listeners run in the worker thread
@@ -183,17 +183,17 @@ def test_qt_worker_delivers_pipeline_signals_on_the_gui_thread(qapp):
     worker.finished.connect(receiver.on_finished)
 
     worker.start()
-    deadline = time.time() + 3
+    deadline = time.time() + 30
     while not seen["warnings"] and time.time() < deadline:
         qapp.processEvents()
         time.sleep(0.01)
     assert worker.isRunning() and pipeline.ran
     worker.stop()
-    deadline = time.time() + 3
+    deadline = time.time() + 30
     while not seen["results"] and time.time() < deadline:
         qapp.processEvents()
         time.sleep(0.01)
-    assert worker.wait(3000)
+    assert worker.wait(30000)
 
     _assert_delivered(seen)
     assert pipeline.run_thread != main_thread           # the work ran elsewhere

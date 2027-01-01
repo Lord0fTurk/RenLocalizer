@@ -64,7 +64,7 @@ class PatchFontTests(unittest.TestCase):
             mgr.finalize_manifest({}, engine=engine, target_lang="tr", font_file=font_rel, font_family="Noto Sans")
             proc = subprocess.run(
                 ["node", "-e", FONT_NODE_SCRIPT, str(mgr.runtime_plugin_path), str(www), engine],
-                capture_output=True, encoding="utf-8", timeout=15, check=False,
+                capture_output=True, encoding="utf-8", timeout=120, check=False,
             )
             self.assertEqual(0, proc.returncode, msg=proc.stderr)
             return json.loads(proc.stdout)

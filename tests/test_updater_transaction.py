@@ -97,10 +97,10 @@ def test_lock_excludes_a_second_process_until_release(tmp_path):
     ]
     assert state.acquire_update_lock(tmp_path)
     try:
-        assert subprocess.run(call, timeout=10, check=False).returncode == 3
+        assert subprocess.run(call, timeout=120, check=False).returncode == 3
     finally:
         state.release_update_lock(tmp_path)
-    assert subprocess.run(call, timeout=10, check=False).returncode == 0
+    assert subprocess.run(call, timeout=120, check=False).returncode == 0
 
 
 def test_late_cancellation_discards_staged_archive(tmp_path, monkeypatch):

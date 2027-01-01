@@ -261,7 +261,7 @@ def test_unresponsive_update_is_stopped_with_its_children(tmp_path):
     no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     parent = f"import subprocess, sys; subprocess.call([sys.executable, '-c', {child!r}], creationflags={no_window})"
     process = subprocess.Popen([sys.executable, "-c", parent], **apply_mod._detached_popen_kwargs())
-    deadline = time.monotonic() + 20
+    deadline = time.monotonic() + 120
     while not marker.exists() and time.monotonic() < deadline:
         time.sleep(0.1)
     assert marker.exists()

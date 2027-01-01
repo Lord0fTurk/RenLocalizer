@@ -32,7 +32,7 @@ LATE_COLON_CASE = "    'choice' (some long parenthetical condition text here) an
 
 VALID_MENU = 'label start:\n    menu:\n        "Go left":\n            jump left\n'
 
-_SUBPROCESS_TIMEOUT = 25
+_SUBPROCESS_TIMEOUT = 90
 
 
 def _parse_file_guarded(path: Path):

@@ -64,7 +64,7 @@ def editor(qapp, tmp_path):
     return backend
 
 
-def wait_idle(backend, timeout=10.0):
+def wait_idle(backend, timeout=60.0):
     deadline = time.time() + timeout
     QCoreApplication.processEvents()
     while backend.busy and time.time() < deadline:

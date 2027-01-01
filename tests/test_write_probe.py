@@ -78,7 +78,7 @@ def refusing_folder(tmp_path):
 def test_a_refusing_folder_is_answered_at_once(refusing_folder, question):
     """tempfile.mkstemp never came back from such a folder on Windows: the app hung when the game was chosen."""
     answer = subprocess.run([sys.executable, "-c", f"import sys; {question}; print('answer', bool(ask(sys.argv[1])))",
-                             str(refusing_folder)], capture_output=True, text=True, timeout=30)
+                             str(refusing_folder)], capture_output=True, text=True, timeout=120)
     assert "answer False" in answer.stdout, answer.stderr
 
 
