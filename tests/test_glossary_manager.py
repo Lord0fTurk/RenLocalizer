@@ -132,3 +132,10 @@ def test_protect_terms_avoids_nesting_inside_existing_placeholders():
     assert restored == "That's right, [Seorin]. Chaemin agrees with Seorin."
 
 
+
+
+def test_a_name_written_two_ways_keeps_the_spelling_of_the_line():
+    names = {"Man with a Hat": "Man with a Hat", "Man With a Hat": "Man With a Hat"}
+    for glossary in (names, dict(reversed(names.items()))):
+        for name in names:
+            assert GlossaryManager.apply_glossary(name, glossary, original_text=name) == name

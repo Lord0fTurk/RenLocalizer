@@ -44,19 +44,18 @@ def qml_engine():
 
 def test_glossary_add_button_opens_dialog_without_qml_errors(tmp_path: Path, monkeypatch, qml_engine):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
-    monkeypatch.setenv("RENLOCALIZER_SKIP_STARTUP_UPDATE_CHECK", "1")
 
     app = QGuiApplication.instance() or QGuiApplication([])
     warnings = []
     engine = qml_engine
     engine.warnings.connect(lambda ws: warnings.extend([w.toString() for w in ws]))
 
-    backend = AppBackend()
+    backend = AppBackend(parent=app)  # must outlive the engine, see qml_engine
     backend.config.glossary_path = str(tmp_path / "glossary.json")
     backend.config.glossary = {}
     engine.rootContext().setContextProperty("appBackend", backend)
-    engine.rootContext().setContextProperty("editorBackend", EditorBackend(backend))
-    engine.rootContext().setContextProperty("developerBackend", DeveloperBackend(backend))
+    engine.rootContext().setContextProperty("editorBackend", EditorBackend(backend, parent=backend))
+    engine.rootContext().setContextProperty("developerBackend", DeveloperBackend(backend, parent=backend))
     engine.load(QUrl.fromLocalFile(os.path.abspath("src/gui/qml/Main.qml")))
     assert engine.rootObjects()
     root = engine.rootObjects()[0]
@@ -88,7 +87,7 @@ def test_glossary_add_button_opens_dialog_without_qml_errors(tmp_path: Path, mon
 
 def test_glossary_update_fill_and_batch_translate(tmp_path: Path):
     app = QGuiApplication.instance() or QGuiApplication([])
-    backend = AppBackend()
+    backend = AppBackend(parent=app)  # must outlive the engine, see qml_engine
     backend.config.glossary_path = str(tmp_path / "glossary.json")
     backend.config.glossary = {"Knight": "", "Castle": ""}
 
@@ -142,15 +141,14 @@ def test_glossary_update_fill_and_batch_translate(tmp_path: Path):
 
 
 def test_long_glossary_shows_a_scroll_bar(tmp_path: Path, monkeypatch, qml_engine):
-    monkeypatch.setenv("RENLOCALIZER_SKIP_STARTUP_UPDATE_CHECK", "1")
     app = QGuiApplication.instance() or QGuiApplication([])
     engine = qml_engine
-    backend = AppBackend()
+    backend = AppBackend(parent=app)  # must outlive the engine, see qml_engine
     backend.config.glossary_path = str(tmp_path / "glossary.json")
     backend.config.glossary = {f"Term {i}": "" for i in range(60)}
     engine.rootContext().setContextProperty("appBackend", backend)
-    engine.rootContext().setContextProperty("editorBackend", EditorBackend(backend))
-    engine.rootContext().setContextProperty("developerBackend", DeveloperBackend(backend))
+    engine.rootContext().setContextProperty("editorBackend", EditorBackend(backend, parent=backend))
+    engine.rootContext().setContextProperty("developerBackend", DeveloperBackend(backend, parent=backend))
     engine.load(QUrl.fromLocalFile(os.path.abspath("src/gui/qml/Main.qml")))
     root = engine.rootObjects()[0]
     root.setProperty("navIndex", 4)
@@ -168,14 +166,13 @@ def test_long_glossary_shows_a_scroll_bar(tmp_path: Path, monkeypatch, qml_engin
 
 
 def test_dashboard_warns_about_a_translation_made_by_others(tmp_path: Path, monkeypatch, qml_engine):
-    monkeypatch.setenv("RENLOCALIZER_SKIP_STARTUP_UPDATE_CHECK", "1")
     app = QGuiApplication.instance() or QGuiApplication([])
     engine = qml_engine
-    backend = AppBackend()
+    backend = AppBackend(parent=app)  # must outlive the engine, see qml_engine
     monkeypatch.setattr(backend.config, "save_config", lambda *a, **k: True)
     engine.rootContext().setContextProperty("appBackend", backend)
-    engine.rootContext().setContextProperty("editorBackend", EditorBackend(backend))
-    engine.rootContext().setContextProperty("developerBackend", DeveloperBackend(backend))
+    engine.rootContext().setContextProperty("editorBackend", EditorBackend(backend, parent=backend))
+    engine.rootContext().setContextProperty("developerBackend", DeveloperBackend(backend, parent=backend))
     engine.load(QUrl.fromLocalFile(os.path.abspath("src/gui/qml/Main.qml")))
     root = engine.rootObjects()[0]
     items = list(_walk_items(root.contentItem()))

@@ -2,9 +2,12 @@
 Validation module for RPGMLocalizer.
 Ensures translation integrity and safety before saving files.
 """
+import json
 import logging
 from typing import Dict, List, Any, Optional
 from dataclasses import dataclass, field
+
+from src.utils.encoding import dumps_json_bytes
 
 logger = logging.getLogger(__name__)
 
@@ -109,17 +112,16 @@ class Validator:
         """
         Perform a shadow dry-run serialization & deserialization check on translated JSON data.
         Ensures:
-        1. orjson/json can serialize without error.
+        1. JSON can serialize without error.
         2. Deserialized result matches original structure and keys.
         """
-        import orjson
         try:
-            dumped_bytes = orjson.dumps(translated_data)
+            dumped_bytes = dumps_json_bytes(translated_data, indent=None)
         except Exception as exc:
             return ValidationResult.failure([f"JSON serialization failed: {exc}"])
 
         try:
-            reloaded = orjson.loads(dumped_bytes)
+            reloaded = json.loads(dumped_bytes)
         except Exception as exc:
             return ValidationResult.failure([f"JSON deserialization failed: {exc}"])
 

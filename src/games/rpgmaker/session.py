@@ -192,12 +192,28 @@ class RpgMakerSession(GameSession):
             return WriteResult(files_written=0, failed=[], output_path=str(self.project))
         try:
             written = self._write(results, frozenset(laid_out))
+            self._drop_old_overlays(extraction, outcome, results)
             written.totals = self._totals(len(extraction.lines), places, self._failed)
             return written
         except OSError as exc:
             raise RunFailed(self.text("game_write_failed").replace("{error}", str(exc))) from exc
         finally:
             js_reader.close()
+
+    def _drop_old_overlays(self, extraction: Extraction, outcome: TranslationOutcome,
+                           results: Dict[Tuple[str, str], str]) -> None:
+        """An earlier run's copy of a file that has nothing translated now would stay in the game for good.
+
+        It stays while a line of that file has no answer (stopped, or the service failed).
+        """
+        if not self._patches() or self._shadow:
+            return
+        unanswered = outcome.failed | outcome.not_reached
+        waiting = {self.messages[line.id].file for line in extraction.lines
+                   if line.id in unanswered or line.id not in outcome.translations}
+        written = {file for file, _key in results}
+        read = set(self.parsed) | self.shop.files_without_text
+        PatchManager(resolve_mv_mz_web_root(str(self.project))).drop_overlays(read - written - waiting)
 
     def _totals(self, total: int, places: List[List[Tuple[str, str]]], failed: Dict[str, str]) -> Dict[str, int]:
         """What the game really got: the parsers leave out texts that may be file names."""

@@ -1,7 +1,7 @@
 """Manage non-destructive MV/MZ runtime overlay patches on disk."""
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -369,6 +369,19 @@ class PatchManager:
         )
         save_manifest(self.web_root, manifest)
         return manifest
+
+    def drop_overlays(self, files: Iterable[str]) -> list[str]:
+        """Take the patched copies of these game files out of the patch: the game reads its own again."""
+        manifest = load_manifest(self.web_root)
+        if manifest is None:
+            return []
+        gone = {rel.lower() for rel in map(self.to_rel_url, files) if rel}
+        kept = {key: entry for key, entry in manifest.overlay.items() if key.replace("\\", "/").lower() not in gone}
+        if len(kept) == len(manifest.overlay):
+            return []
+        manifest.overlay = kept
+        save_manifest(self.web_root, manifest)
+        return self.prune_unreferenced()
 
     def prune_unreferenced(self) -> list[str]:
         """Delete overlay, UI-string and plugin-parameter files the manifest no longer references."""

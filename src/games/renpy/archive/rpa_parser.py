@@ -19,6 +19,8 @@ import zlib
 import hashlib
 import logging
 import os
+import threading
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterator, List, Tuple, Optional, BinaryIO
@@ -136,7 +138,10 @@ def _archive_index_xor(data: bytes, key: int) -> bytes:
 # Real indexes are a few MB even for 100k files. Anything bigger is a wrong
 # offset (a header we misread) and would otherwise be read and XOR-ed in full.
 MAX_INDEX_BYTES = 64 * 1024 * 1024
-_COPY_CHUNK = 1024 * 1024
+_COPY_CHUNK = 4 * 1024 * 1024
+# Files written side by side: most of the time goes into the disk creating, closing and renaming each
+# file. More than four gained nothing (measured on an NVMe and a USB drive).
+_WRITERS = 4
 ALT1_KEY_MASK = 0xDABE8DF0
 
 
@@ -158,6 +163,43 @@ def _decode_name(name) -> str:
         except UnicodeDecodeError:
             return name.decode("latin-1")
     return name
+
+
+def _is_plain_path(name: str) -> bool:
+    """No part of *name* means anything special to the file system.
+
+    ``..`` leaves the folder, and so does ``.. `` on Windows, which drops trailing dots and spaces;
+    a colon names a drive or a hidden stream. Such a name is resolved in full before it is trusted.
+    """
+    return ":" not in name and all(part and part == part.rstrip(" .") for part in name.split("/"))
+
+
+class _ArchiveCopier:
+    """Copies files out of one archive on a few threads, each reading through a handle of its own."""
+
+    def __init__(self, archive: str):
+        self._archive = archive
+        self._own = threading.local()
+        self._handles: List[BinaryIO] = []
+        self._pool = ThreadPoolExecutor(max_workers=_WRITERS, thread_name_prefix="rpa")
+
+    def __enter__(self) -> "_ArchiveCopier":
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        self._pool.shutdown(wait=True, cancel_futures=True)
+        for handle in self._handles:  # an open handle would keep Windows from deleting the archive
+            handle.close()
+
+    def start(self, out_path: Path, parts: List[Tuple[int, int]], prefix: bytes) -> Future:
+        return self._pool.submit(self._copy, out_path, parts, prefix)
+
+    def _copy(self, out_path: Path, parts: List[Tuple[int, int]], prefix: bytes) -> int:
+        handle = getattr(self._own, "handle", None)
+        if handle is None:
+            handle = self._own.handle = open(self._archive, "rb")
+            self._handles.append(handle)
+        return RPAParser._write_entry(handle, out_path, parts, prefix)
 
 
 class RPAParser:
@@ -319,7 +361,11 @@ class RPAParser:
 
     def _extract_files(self, f: BinaryIO, index: Dict, output_dir: Path, key: int = 0, *,
                        data_end: int, overwrite: bool = False) -> bool:
-        """Extract files from index to output directory."""
+        """Extract files from index to output directory.
+
+        What happens to each file is decided here, one after the other; only the copying of
+        files that are not there yet is handed to ``_WRITERS`` threads.
+        """
         output_dir.mkdir(parents=True, exist_ok=True)
         output_dir_resolved = output_dir.resolve()
         result = ExtractResult()
@@ -332,86 +378,108 @@ class RPAParser:
         updated_keys = set()
         self.last_names = set()
 
-        for filename, data_list in entries:
-            try:
-                filename = _decode_name(filename)
+        folders: Dict[Path, Path] = {}  # each folder is resolved and created once, not for every file
+        made: set = set()
+        copies: Dict[str, Tuple[str, str, int, Future]] = {}  # by lower-case path: name, ledger key, length, copy
 
-                # [(offset, length, prefix)], or several (offset, length) parts that
-                # Ren'Py joins ("Compatibility path" in loader.py).
-                if not data_list or any(len(record) < 2 for record in data_list):
-                    raise ValueError("Incomplete file record")
-                prefix = data_list[0][2] if len(data_list[0]) > 2 else b''
-                parts = [(record[0] ^ key, record[1] ^ key) for record in data_list]
-                length = sum(size for _offset, size in parts)
-
-                # Handle prefix (may be bytes or string)
-                if isinstance(prefix, str):
-                    prefix = prefix.encode('latin-1')
-
-                # Prevent path traversal (Zip Slip vulnerability)
-                clean_filename = Path(filename.replace('\\', '/')).as_posix().lstrip('/')
-                out_path = (output_dir / clean_filename).resolve()
-                if not out_path.is_relative_to(output_dir_resolved):
-                    self.logger.warning(f"Skipping dangerous path traversal file in RPA: {filename}")
-                    result.errors += 1
-                    continue
-
-                # Ren'Py reads the loose file before the archive: keep it.
-                entry_key = ledger.key(out_path.relative_to(output_dir_resolved).as_posix()) if ledger else ""
-                self.last_names.add(entry_key)
-                exists = out_path.is_file()
-                if exists and not overwrite and (not self._compare or entry_key in ledger.claimed):
-                    result.skipped_existing += 1
-                    if ledger:
-                        ledger.claimed.add(entry_key)
-                    continue
-
-                out_path.parent.mkdir(parents=True, exist_ok=True)
-
-                parts[0] = (parts[0][0], parts[0][1] - len(prefix))
-                if parts[0][1] < 0:
-                    self.logger.warning(f"Skipping malformed RPA entry (prefix longer than length): {filename}")
-                    result.errors += 1
-                    continue
-                if any(offset < 0 or size < 0 or offset + size > data_end for offset, size in parts):
-                    raise ValueError("File data extends past the archive body")
-
-                if exists and not overwrite:
-                    ledger.claimed.add(entry_key)
-                    present = file_fingerprint(out_path)
-                    if present == [length, self._entry_crc(f, parts, prefix)]:
-                        ledger.files[entry_key] = present
-                        result.skipped_existing += 1
-                        continue
-                    if not (ledger.is_ours(entry_key, present) or entry_key[:-1] in updated_keys):
-                        result.skipped_existing += 1
-                        result.conflicts.append(out_path.relative_to(output_dir_resolved).as_posix())
-                        continue
-
-                descriptor, temporary_name = new_file(out_path.parent)
-                temp_path = Path(temporary_name)
+        def finish_copies() -> None:
+            for name, copied_key, size, copy in copies.values():
                 try:
-                    crc = zlib.crc32(prefix)
-                    with os.fdopen(descriptor, "wb") as temporary:
-                        temporary.write(prefix)
-                        for chunk in self._read_parts(f, parts):
-                            temporary.write(chunk)
-                            crc = zlib.crc32(chunk, crc)
-                    os.replace(temp_path, out_path)
-                finally:
-                    temp_path.unlink(missing_ok=True)
-
+                    crc = copy.result()
+                except Exception as e:
+                    self.logger.warning(f"Failed to extract {name}: {e}")
+                    result.errors += 1
+                    continue
                 result.extracted += 1
                 if ledger:
-                    ledger.claimed.add(entry_key)
-                    ledger.files[entry_key] = [length, crc]
-                if exists:
+                    ledger.claimed.add(copied_key)
+                    ledger.files[copied_key] = [size, crc]
+            copies.clear()
+
+        with _ArchiveCopier(f.name) as copier:
+            for filename, data_list in entries:
+                try:
+                    filename = _decode_name(filename)
+
+                    # [(offset, length, prefix)], or several (offset, length) parts that
+                    # Ren'Py joins ("Compatibility path" in loader.py).
+                    if not data_list or any(len(record) < 2 for record in data_list):
+                        raise ValueError("Incomplete file record")
+                    prefix = data_list[0][2] if len(data_list[0]) > 2 else b''
+                    parts = [(record[0] ^ key, record[1] ^ key) for record in data_list]
+                    length = sum(size for _offset, size in parts)
+
+                    # Handle prefix (may be bytes or string)
+                    if isinstance(prefix, str):
+                        prefix = prefix.encode('latin-1')
+
+                    # Prevent path traversal (Zip Slip vulnerability)
+                    clean_filename = Path(filename.replace('\\', '/')).as_posix().lstrip('/')
+                    joined = output_dir / clean_filename
+                    if not _is_plain_path(clean_filename):
+                        out_path = joined.resolve()
+                    else:
+                        if joined.parent not in folders:
+                            folders[joined.parent] = joined.parent.resolve()
+                        out_path = folders[joined.parent] / joined.name
+                    if not out_path.is_relative_to(output_dir_resolved):
+                        self.logger.warning(f"Skipping dangerous path traversal file in RPA: {filename}")
+                        result.errors += 1
+                        continue
+
+                    # Ren'Py reads the loose file before the archive: keep it.
+                    entry_key = ledger.key(out_path.relative_to(output_dir_resolved).as_posix()) if ledger else ""
+                    self.last_names.add(entry_key)
+                    path_key = str(out_path).lower()
+                    if path_key in copies:  # the same name twice: the first one has to be there first
+                        finish_copies()
+                    exists = out_path.is_file()
+                    if exists and not overwrite and (not self._compare or entry_key in ledger.claimed):
+                        result.skipped_existing += 1
+                        if ledger:
+                            ledger.claimed.add(entry_key)
+                        continue
+
+                    if out_path.parent not in made:
+                        out_path.parent.mkdir(parents=True, exist_ok=True)
+                        made.add(out_path.parent)
+
+                    parts[0] = (parts[0][0], parts[0][1] - len(prefix))
+                    if parts[0][1] < 0:
+                        self.logger.warning(f"Skipping malformed RPA entry (prefix longer than length): {filename}")
+                        result.errors += 1
+                        continue
+                    if any(offset < 0 or size < 0 or offset + size > data_end for offset, size in parts):
+                        raise ValueError("File data extends past the archive body")
+
+                    if exists and not overwrite:
+                        ledger.claimed.add(entry_key)
+                        present = file_fingerprint(out_path)
+                        if present == [length, self._entry_crc(f, parts, prefix)]:
+                            ledger.files[entry_key] = present
+                            result.skipped_existing += 1
+                            continue
+                        if not (ledger.is_ours(entry_key, present) or entry_key[:-1] in updated_keys):
+                            result.skipped_existing += 1
+                            result.conflicts.append(out_path.relative_to(output_dir_resolved).as_posix())
+                            continue
+
+                    if not exists:
+                        copies[path_key] = (filename, entry_key, length, copier.start(out_path, parts, prefix))
+                        continue
+
+                    crc = self._write_entry(f, out_path, parts, prefix)
+                    result.extracted += 1
+                    if ledger:
+                        ledger.claimed.add(entry_key)
+                        ledger.files[entry_key] = [length, crc]
                     result.updated += 1
                     updated_keys.add(entry_key)
 
-            except Exception as e:
-                self.logger.warning(f"Failed to extract {filename}: {e}")
-                result.errors += 1
+                except Exception as e:
+                    self.logger.warning(f"Failed to extract {filename}: {e}")
+                    result.errors += 1
+            finish_copies()
 
         self.logger.info(
             f"Extracted {result.extracted} files ({result.updated} updated), "
@@ -419,6 +487,24 @@ class RPAParser:
             f"{result.errors} errors"
         )
         return result.errors == 0
+
+    @classmethod
+    def _write_entry(cls, f: BinaryIO, out_path: Path, parts: List[Tuple[int, int]], prefix: bytes) -> int:
+        """Copy one file out of the archive; it appears under its name only when it is complete."""
+        descriptor, temporary_name = new_file(out_path.parent)
+        temp_path = Path(temporary_name)
+        try:
+            crc = zlib.crc32(prefix)
+            with os.fdopen(descriptor, "wb") as temporary:
+                temporary.write(prefix)
+                for chunk in cls._read_parts(f, parts):
+                    temporary.write(chunk)
+                    crc = zlib.crc32(chunk, crc)
+            os.replace(temp_path, out_path)
+        except BaseException:
+            temp_path.unlink(missing_ok=True)
+            raise
+        return crc
 
     @staticmethod
     def _read_parts(f: BinaryIO, parts: List[Tuple[int, int]]) -> Iterator[bytes]:

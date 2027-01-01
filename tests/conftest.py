@@ -46,6 +46,9 @@ def pytest_unconfigure(config):
 # (Windows Credential Manager / Secret Service); see src/utils/secret_store.py.
 os.environ["RENLOCALIZER_NO_KEYRING"] = "1"
 
+# Nor ask GitHub for updates: every window a test opened did, in a thread that outlived the test.
+os.environ["RENLOCALIZER_SKIP_STARTUP_UPDATE_CHECK"] = "1"
+
 # The default target language follows the operating system. Pin it so the suite
 # means the same on every machine; tests of the detection itself override it.
 os.environ["RENLOCALIZER_TARGET_LANG"] = "tr"

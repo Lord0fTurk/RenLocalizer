@@ -9,7 +9,6 @@ import threading
 import time
 from typing import Any, Dict
 
-import orjson
 
 from src.games.rpgmaker.engine_profiler import RpgMakerEngine
 from src.games.rpgmaker.file_ops import read_text_file, safe_write
@@ -18,6 +17,7 @@ from src.games.rpgmaker.parsers.ts_adv_scenario_parser import TS_SCENARIO_EXTENS
 from src.games.rpgmaker.patcher import OverlayFileEntry, PatchManager, load_manifest, resolve_mv_mz_web_root
 from src.games.rpgmaker.patcher.patch_manifest import compute_file_sha256
 from src.games.rpgmaker.validation import Validator
+from src.utils.encoding import dumps_json, dumps_json_bytes
 
 # The settings UI ships 50/38; older builds used 54/44. A slider still sitting on one of
 # these values counts as "untouched" and is replaced by the resolution/font-aware estimate.
@@ -306,7 +306,7 @@ class WriteBackMixin:
                     if orig_json is None and os.path.isfile(fp):
                         try:
                             with open(fp, "rb") as orig_fh:
-                                orig_json = orjson.loads(orig_fh.read())
+                                orig_json = json.loads(orig_fh.read())
                         except Exception:
                             raw_text, _enc = read_text_file(fp)
                             if raw_text:
@@ -322,7 +322,7 @@ class WriteBackMixin:
                     else:
                         prefix_str = getattr(parser, '_js_prefix', "var $plugins = \n")
                         suffix_str = getattr(parser, '_js_suffix', ";\n")
-                        js_to_validate = f"{prefix_str}{orjson.dumps(new_data).decode('utf-8')}{suffix_str}"
+                        js_to_validate = f"{prefix_str}{dumps_json(new_data, indent=None)}{suffix_str}"
                     val_res = Validator.validate_js_syntax(js_to_validate)
                     if not val_res.is_valid:
                         return None, f"Pre-write JS validation failed for {basename}: {', '.join(val_res.errors)}", time.time() - file_start
@@ -358,7 +358,7 @@ class WriteBackMixin:
                                 patch_original_plugins = orig_plugins_list
                                 patch_translated_plugins = new_data
                     elif file_ext == '.json':
-                        payload_bytes = serialized_bytes if serialized_bytes is not None else orjson.dumps(new_data)
+                        payload_bytes = serialized_bytes if serialized_bytes is not None else dumps_json_bytes(new_data, indent=None)
                         entry = patch_mgr.write_overlay_file(fp, payload_bytes, before_replace=check_deadline)
                         with patch_lock:
                             patch_overlay_entries[rel_url] = entry
@@ -386,7 +386,7 @@ class WriteBackMixin:
                 # Write directly using safe_write (temp file + atomic replace)
                 with safe_write(fp, 'wb', before_replace=check_deadline) as f:
                     if file_ext == '.json':
-                        f.write(serialized_bytes if serialized_bytes is not None else orjson.dumps(new_data))
+                        f.write(serialized_bytes if serialized_bytes is not None else dumps_json_bytes(new_data, indent=None))
                     elif file_ext == '.js':
                         if isinstance(new_data, str):
                             f.write(new_data.encode('utf-8'))
@@ -394,7 +394,7 @@ class WriteBackMixin:
                             prefix = getattr(parser, '_js_prefix', "var $plugins = \n").encode('utf-8')
                             suffix = getattr(parser, '_js_suffix', ";\n").encode('utf-8')
                             f.write(prefix)
-                            f.write(orjson.dumps(new_data))
+                            f.write(dumps_json_bytes(new_data, indent=None))
                             f.write(suffix)
                     elif file_ext in ('.txt', '.csv', TS_SCENARIO_EXTENSION):
                         f.write(new_data.encode('utf-8') if isinstance(new_data, str) else new_data)

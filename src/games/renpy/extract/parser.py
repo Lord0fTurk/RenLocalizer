@@ -2745,31 +2745,12 @@ class RenPyParser:
             len(rpy_files),
         )
 
-        if len(rpy_files) <= 2 or max_workers <= 1:
-            for rpy_file in rpy_files:
-                try:
-                    results[rpy_file] = self.extract_translatable_text(rpy_file)
-                except Exception as exc:
-                    self.logger.error("Error processing file %s: %s", rpy_file, exc)
-                    results[rpy_file] = set()
-        else:
-            from concurrent.futures import ThreadPoolExecutor, as_completed
-            workers = min(max_workers, len(rpy_files))
-            with ThreadPoolExecutor(max_workers=workers) as executor:
-                future_to_file = {
-                    executor.submit(self.extract_translatable_text, rpy_file): rpy_file
-                    for rpy_file in rpy_files
-                }
-                for future in as_completed(future_to_file):
-                    rpy_file = future_to_file[future]
-                    try:
-                        results[rpy_file] = future.result()
-                    except Exception as exc:
-                        self.logger.error("Error processing file %s: %s", rpy_file, exc)
-                        results[rpy_file] = set()
-            # as_completed() yields in finish order; keep the discovery order so
-            # first-wins string dedup assigns each UI string to a stable file.
-            results = {f: results[f] for f in rpy_files if f in results}
+        for rpy_file in rpy_files:   # one after the other, see extract_from_directory_with_deep_scan
+            try:
+                results[rpy_file] = self.extract_translatable_text(rpy_file)
+            except Exception as exc:
+                self.logger.error("Error processing file %s: %s", rpy_file, exc)
+                results[rpy_file] = set()
 
         total_texts = sum(len(texts) for texts in results.values())
         self.logger.info(
@@ -4995,40 +4976,19 @@ class RenPyParser:
         )
         
         total_files = len(rpy_files)
-        if total_files <= 2:
-            for index, rpy_file in enumerate(rpy_files, start=1):
+        # One after the other: Python runs one thread at a time, so eight readers were no faster
+        # than one, and the window had to queue behind all of them for every small step.
+        for index, rpy_file in enumerate(rpy_files, start=1):
+            try:
+                results[rpy_file] = self.extract_with_deep_scan(rpy_file, include_deep_scan, include_deep_scan)
+            except Exception as exc:
+                self.logger.exception("Error in deep scan for %s: %s", rpy_file, exc)
+                results[rpy_file] = []
+            if progress_callback is not None:
                 try:
-                    if progress_callback is not None:
-                        progress_callback(index, total_files, rpy_file)
-                    entries = self.extract_with_deep_scan(rpy_file, include_deep_scan, include_ast_scan=include_deep_scan)
-                    results[rpy_file] = entries
+                    progress_callback(index, total_files, rpy_file)
                 except Exception as exc:
-                    self.logger.exception("Error in deep scan for %s: %s", rpy_file, exc)
-                    results[rpy_file] = []
-                if index % 5 == 0:
-                    time.sleep(0.001)
-        else:
-            from concurrent.futures import ThreadPoolExecutor, as_completed
-            workers = min(8, max(2, (os.cpu_count() or 4)))
-            with ThreadPoolExecutor(max_workers=workers) as executor:
-                future_to_file = {
-                    executor.submit(self.extract_with_deep_scan, rpy_file, include_deep_scan, include_deep_scan): rpy_file
-                    for rpy_file in rpy_files
-                }
-                for completed_count, future in enumerate(as_completed(future_to_file), start=1):
-                    rpy_file = future_to_file[future]
-                    try:
-                        results[rpy_file] = future.result()
-                    except Exception as exc:
-                        self.logger.exception("Error in deep scan for %s: %s", rpy_file, exc)
-                        results[rpy_file] = []
-                    if progress_callback is not None:
-                        try:
-                            progress_callback(completed_count, total_files, rpy_file)
-                        except Exception:
-                            pass
-            # Stable file order regardless of which worker finished first.
-            results = {f: results[f] for f in rpy_files if f in results}
+                    self.logger.debug("Progress was not shown: %s", exc)
 
         total_normal = sum(
             len([e for e in entries if not e.get('is_deep_scan')])

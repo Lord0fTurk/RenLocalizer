@@ -375,6 +375,10 @@ def main() -> int:
             Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
         )
 
+        # Reading a game keeps Python busy in another thread, and each small step of the window
+        # waits this long for its turn. With the usual 5 ms a click could freeze it for 20 seconds.
+        sys.setswitchinterval(0.0005)
+
         app = QApplication(sys.argv)
         app.setApplicationName("RenLocalizer")
         app.setApplicationDisplayName("RenLocalizer")

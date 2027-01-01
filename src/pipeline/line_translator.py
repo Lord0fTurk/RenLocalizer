@@ -318,7 +318,7 @@ class LineTranslator:
             and name.lower() not in known and name.lower() not in COMMON_ENGLISH_STOPWORDS
         }
         if names:
-            self.glossary.update({name: name for name in names})
+            self.glossary.update({name: name for name in sorted(names)})
             self.ctx.log("info", f"[AutoProtect] {len(names)} character name(s) protected: {', '.join(sorted(names)[:10])}")
 
     def _pin_names(self, lines: List[Line], sent: List[Line]) -> None:

@@ -9,7 +9,6 @@ requests>=2.32.0
 
 # Text Encoding, Serialization & Language Detection
 charset-normalizer>=3.3.0
-orjson>=3.10.0
 py3langid>=0.2.0
 
 # AI Translation Engines (OpenAI, DeepSeek, LocalLLM)
@@ -41,7 +40,7 @@ openpyxl>=3.1.0
 keyring>=25.0
 
 # Godot games: encrypted packages, compressed resources (built into Python 3.14+)
-cryptography>=46.0.0
+cryptography>=50.0.0
 zstandard>=0.23.0; python_version < "3.14"
 # Arabic, Persian and Hebrew for engines that draw letters as they come
 arabic-reshaper>=3.0.0
@@ -50,7 +49,7 @@ python-bidi>=0.6.0
 # Unity games: asset files (the ttgen extra reads stripped types), font archives,
 # assembly strings, XML patching and the memory check before a large file is read
 UnityPy[ttgen]>=1.25.4,<1.26
-py7zr>=0.22.0
+py7zr>=1.1.5
 
 # RPG Maker and WOLF games
 rubymarshal>=1.2.10,<1.3

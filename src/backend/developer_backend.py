@@ -31,6 +31,7 @@ class DeveloperBackend(QObject):
         self._summary: Dict[str, Any] = {}
         self._all_items: List[Dict[str, Any]] = []
         self._items: List[Dict[str, Any]] = []
+        self._openable: Dict[str, tuple[str, str]] = {}   # thousands of entries name the same few files
 
         if hasattr(app_backend, "translationFinished"):
             app_backend.translationFinished.connect(lambda *_: self.refresh())
@@ -205,6 +206,12 @@ class DeveloperBackend(QObject):
 
     def _resolve_openable_paths(self, raw_path: str, game_dir: str, lang_dir: str) -> tuple[str, str]:
         """Return (source_or_best_path, tl_output_path) for an entry."""
+        if raw_path not in self._openable:
+            self._openable[raw_path] = self._find_openable_paths(raw_path, game_dir, lang_dir)
+        return self._openable[raw_path]
+
+    @staticmethod
+    def _find_openable_paths(raw_path: str, game_dir: str, lang_dir: str) -> tuple[str, str]:
         if not raw_path:
             return ("", "")
         candidate = raw_path if os.path.isabs(raw_path) else os.path.join(game_dir, raw_path)
@@ -231,6 +238,7 @@ class DeveloperBackend(QObject):
         totals = diag_data.get("totals", {}) if isinstance(diag_data, dict) else {}
         prov = diag_data.get("provenance", {}) if isinstance(diag_data, dict) else {}
         items: List[Dict[str, Any]] = []
+        self._openable = {}   # read anew: the files may have changed since
 
         if isinstance(guard_data, dict):
             for sample in guard_data.get("samples", []) or []:

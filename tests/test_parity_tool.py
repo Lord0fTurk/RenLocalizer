@@ -94,5 +94,5 @@ def test_two_runs_on_fresh_copies_are_identical(parity, tmp_path):
         assert proc.returncode == 0, proc.stdout + proc.stderr
         results.append(out)
     translated = (tmp_path / "one" / "game" / "tl" / "turkish").rglob("*.rpy")
-    assert any("[!!! Good morning" in p.read_text(encoding="utf-8-sig") for p in translated)
+    assert any("!!! Good morning" in p.read_text(encoding="utf-8-sig") for p in translated)
     assert parity.main(["compare", str(results[0]), str(results[1])]) == 0

@@ -22,6 +22,23 @@ from typing import List, Tuple
 
 logger = logging.getLogger(__name__)
 
+# A note is read by plugins, so the tag's own name decides, not how its value looks:
+# "<Tags: EnemyAttackSkill>" and "action effect" look like text and break the game when translated.
+_TAG_WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
+_TEXT_WORDS = frozenset({
+    "description", "desc", "message", "msg", "text", "help", "lore", "biography", "bio", "profile", "summary",
+    "flavor", "flavour", "quote", "caption", "subtitle", "title", "nickname", "dialogue", "dialog", "objective",
+})
+# "<Text Color: ...>", "<Message Sound: ...>": about the text, not the text.
+_SETTING_WORDS = frozenset({
+    "color", "colour", "sound", "se", "bgm", "bgs", "me", "font", "size", "width", "height", "x", "y", "speed", "icon",
+    "image", "picture", "file", "filename", "folder", "align", "position", "type", "id", "ids", "num", "number",
+    "switch", "variable", "effect", "key", "tag", "tags", "category", "window", "skin", "style", "delay", "duration",
+})
+_TEXT_CHARACTERS = ("説明", "解説", "メッセージ", "紹介", "テキスト", "描述", "介绍", "설명", "메시지")
+_SHOWN_NAMES = frozenset({"name", "display name", "quest name"})
+_SENTENCE_END = (".", "!", "?", "…", "。", "！", "？")
+
 
 class NoteTagParser:
     """
@@ -241,6 +258,42 @@ class NoteTagParser:
             if is_trans and content and (len(content) > 1 or any(ord(c) > 127 for c in content))
         ]
     
+    def shown_segments(self, note_text: str) -> list[tuple[int, int, int, str, str]]:
+        """``(number, start, end, seg_type, content)`` of what the player reads.
+
+        The numbers are those of ``extract_indexed_segments``: the records of earlier runs use them.
+        """
+        tags = {c_start: note_text[start:c_start] for start, _e, c_start, _ce, _t, _c, _ok in self._collect_spans(note_text)}
+        has_tags = self._SINGLE_TAG.search(note_text) or self._VALUE_TAG.search(note_text)
+        shown = []
+        for number, (c_start, c_end, seg_type, content) in enumerate(self.extract_indexed_segments(note_text)):
+            if seg_type == "free_text":
+                # Between tags, or in a few words ("skill 1023"), it is a reminder for the game's own team.
+                keep = not has_tags and self._is_sentence(content)
+            else:
+                keep = self._names_text(tags[c_start].strip().strip("<>:").strip(), seg_type) or self._is_sentence(content)
+            if keep:
+                shown.append((number, c_start, c_end, seg_type, content))
+        return shown
+
+    def _names_text(self, tag: str, seg_type: str) -> bool:
+        """True when the tag's name says that its value is shown."""
+        words = [word.lower() for word in _TAG_WORD.findall(tag)]
+        if self._is_code_block_tag(tag.lower()) or _SETTING_WORDS.intersection(words):
+            return False
+        if _TEXT_WORDS.intersection(words) or any(mark in tag for mark in _TEXT_CHARACTERS):
+            return True
+        # "<fgName: ...>" is a file; a name on lines of its own, or in a tag that is only a name, is shown.
+        return " ".join(words) in _SHOWN_NAMES or (seg_type == "block_tag" and "name" in words)
+
+    @staticmethod
+    def _is_sentence(content: str) -> bool:
+        """A whole sentence is no command, whatever its tag is called."""
+        lines = [line.strip() for line in content.splitlines() if line.strip()]
+        if not lines or not lines[-1].endswith(_SENTENCE_END) or any(re.match(r"[\w ]+:\s", line) for line in lines):
+            return False
+        return len(content.split()) >= 4 or (len(content) >= 8 and not content.isascii())
+
     def extract_translatable(self, note_text: str) -> List[str]:
         """
         Extract only the translatable text segments from a note field.
@@ -248,7 +301,7 @@ class NoteTagParser:
         Returns:
             List of translatable text strings
         """
-        return [text for _cs, _ce, _seg_type, text in self.extract_indexed_segments(note_text)]
+        return [text for _n, _cs, _ce, _seg_type, text in self.shown_segments(note_text)]
     
     def rebuild_note(self, note_text: str, translations: dict) -> str:
         """
@@ -265,7 +318,7 @@ class NoteTagParser:
             return note_text
 
         replacements: list[tuple[int, int, str]] = []
-        for c_start, c_end, _seg_type, content in self.extract_indexed_segments(note_text):
+        for _n, c_start, c_end, _seg_type, content in self.shown_segments(note_text):
             if content in translations and translations[content]:
                 replacements.append((c_start, c_end, translations[content]))
 

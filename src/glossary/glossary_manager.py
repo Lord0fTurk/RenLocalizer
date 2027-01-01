@@ -242,6 +242,8 @@ class GlossaryManager:
         # 1. Tam eşleşme kontrolü
         if original_text:
             orig_stripped = original_text.strip()
+            if orig_stripped in glossary:      # the same name may be there in two spellings
+                return glossary[orig_stripped]
             for src, dst in glossary.items():
                 if src.lower() == orig_stripped.lower():
                     return dst

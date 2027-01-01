@@ -40,7 +40,7 @@ class PseudoTranslator(BaseTranslator):
     3. Identify untranslated strings (wrapped markers are visible)
 
     Modes:
-    - 'expand': Adds [!!! ... !!!] markers for length testing
+    - 'expand': Adds !!! ... !!! markers for length testing
     - 'accent': Replaces vowels with accented versions
     - 'both': Combines expansion and accenting (default)
     """
@@ -64,15 +64,16 @@ class PseudoTranslator(BaseTranslator):
 
     def _apply_expansion(self, text: str) -> str:
         """Add expansion markers to test UI bounds."""
+        # No brackets: Ren'Py would read them as a variable and stop.
         # ~30% expansion typical for EN->DE/FR, simulate this
-        return f"[!!! {text} !!!]"
+        return f"!!! {text} !!!"
 
     def _pseudo_transform(self, text: str) -> str:
         """
         Transform text based on mode:
-        - expand: [!!! text !!!]
+        - expand: !!! text !!!
         - accent: tëxt wïth àccénts
-        - both: [!!! tëxt wïth àccénts !!!]
+        - both: !!! tëxt wïth àccénts !!!
         """
         if not text or not text.strip():
             return text
@@ -152,7 +153,7 @@ class PseudoTranslator(BaseTranslator):
         """Pseudo-localization works for any language."""
         return {
             "pseudo": "Pseudo-Localization (Test)",
-            "expand": "Expansion Test [!!! !!!]",
+            "expand": "Expansion Test !!! !!!",
             "accent": "Accent Test (àccénts)",
         }
 

@@ -2110,7 +2110,8 @@ class AppBackend(QObject):
     @pyqtSlot(bool)
     def checkForUpdates(self, manual: bool = False) -> None:
         """Yeni güncellemeleri denetler (asenkron)."""
-        if not manual and not self.config.app_settings.check_for_updates:
+        if not manual and (not self.config.app_settings.check_for_updates
+                           or os.environ.get("RENLOCALIZER_SKIP_STARTUP_UPDATE_CHECK")):
             return
 
         msg = self.config.get_ui_text("update_checking", "Checking for updates...")

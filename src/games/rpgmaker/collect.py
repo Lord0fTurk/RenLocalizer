@@ -439,25 +439,17 @@ class CollectMixin:
         files: List[str],
         progress_callback: Optional[Any] = None,
     ) -> Tuple[List[Tuple], Dict, List[Tuple]]:
-        """Extract text from all files using parallel processing."""
+        """Extract text from all files."""
         all_entries = []  # (file, path_key, text)
         all_listed = []  # (file, path_key, text) — uncertain, exported but not auto-translated
         parsed_files = {}  # file -> (parser, entries)
         
         from concurrent.futures import ThreadPoolExecutor, as_completed
         
-        # Determine worker count based on project profile
-        if self._project_profile:
-            max_workers = self._project_profile.suggested_worker_count
-        else:
-            max_workers = os.cpu_count() or 4
-        # Large map JSON files are fully materialized while being parsed. Keep
-        # concurrent copies bounded so a busy game cannot exhaust desktop RAM.
-        max_workers = max(1, min(max_workers, 4))
-        if any(os.path.getsize(path) >= 4 * 1024 * 1024 for path in files):
-            max_workers = min(max_workers, 2)
-        
+        # One reader, in a thread of its own only for the time limit below. Python runs one thread
+        # at a time: four readers took nearly twice as long as one and kept the window waiting.
         extraction_failures: list[str] = []
+        self.files_without_text: set[str] = set()     # read well, nothing to translate in them
 
         def process_file(file_path):
             if self.should_stop:
@@ -495,6 +487,7 @@ class CollectMixin:
                     self.logger.debug(f"[extract] done: {filename} in {elapsed:.2f}s ({len(filtered)} entries, {len(listed)} listed)")
                     return file_path, parser, filtered, listed, getattr(parser, '_last_loaded_data', None)
                 self.logger.debug(f"[extract] done (empty): {filename} in {elapsed:.2f}s")
+                self.files_without_text.add(os.path.normpath(file_path))
                 return None
             except Exception as e:
                 elapsed = time.monotonic() - t_extract
@@ -503,12 +496,12 @@ class CollectMixin:
                 extraction_failures.append(f"{filename} ({e})")
                 return None
 
-        self.log_message.emit("info", f"Starting parallel extraction with {max_workers} workers...")
+        self.log_message.emit("info", f"Reading {len(files)} files...")
 
         _EXTRACT_PER_FILE_SEC = 30
         _EXTRACT_TOTAL_SEC = min(_EXTRACT_PER_FILE_SEC * max(len(files), 1), 300)
 
-        _extract_executor = ThreadPoolExecutor(max_workers=max_workers)
+        _extract_executor = ThreadPoolExecutor(max_workers=1)
         results = []
         completed_count = 0
         total_files = len(files)

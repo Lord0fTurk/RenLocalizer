@@ -2,7 +2,7 @@
 Encoding helpers to read/write text defensively without crashing on bad bytes.
 """
 
-import json as _json_std
+import json
 import logging
 import os
 import time
@@ -20,44 +20,20 @@ except ImportError:
     import chardet as _chardet
     _detect_encoding = _chardet.detect
 
-# orjson > json (Rust tabanlı, ~15x hızlı)
-try:
-    import orjson
+# The standard json, not orjson: its published memory faults are unfixed, and a game's files are
+# untrusted input (https://blog.trailofbits.com/2026/12/10/unpatched-critical-vulnerabilities-in-orjson).
+def dumps_json(obj: Any, indent: Optional[int] = 2) -> str:
+    """JSON text; *indent* None writes no spaces at all."""
+    return json.dumps(obj, ensure_ascii=False, indent=indent, separators=None if indent else (",", ":"))
 
-    def dumps_json(obj: Any, indent: int = 2) -> str:
-        """Fast JSON string dump using orjson."""
-        option = orjson.OPT_NON_STR_KEYS
-        if indent == 2:
-            option |= orjson.OPT_INDENT_2
-        return orjson.dumps(obj, option=option).decode("utf-8")
 
-    def loads_json(data: Union[str, bytes]) -> Any:
-        """Fast JSON load using orjson."""
-        if isinstance(data, str):
-            data = data.encode("utf-8")
-        return orjson.loads(data)
+def loads_json(data: Union[str, bytes]) -> Any:
+    return json.loads(data)
 
-    def dumps_json_bytes(obj: Any, indent: int = 2) -> bytes:
-        """Fast JSON binary dump using orjson."""
-        option = orjson.OPT_NON_STR_KEYS
-        if indent == 2:
-            option |= orjson.OPT_INDENT_2
-        return orjson.dumps(obj, option=option)
 
-except ImportError:
-    import json
-
-    def dumps_json(obj: Any, indent: int = 2) -> str:
-        """Fallback standard library JSON dump."""
-        return json.dumps(obj, ensure_ascii=False, indent=indent)
-
-    def loads_json(data: Union[str, bytes]) -> Any:
-        """Fallback standard library JSON load."""
-        return json.loads(data)
-
-    def dumps_json_bytes(obj: Any, indent: int = 2) -> bytes:
-        """Fallback standard library JSON binary dump."""
-        return json.dumps(obj, ensure_ascii=False, indent=indent).encode("utf-8")
+def dumps_json_bytes(obj: Any, indent: Optional[int] = 2) -> bytes:
+    """As ``dumps_json``, in UTF-8. Raises UnicodeEncodeError for half characters."""
+    return dumps_json(obj, indent).encode("utf-8")
 
 
 def _decode_mostly_utf8(raw: bytes) -> Optional[str]:
@@ -193,7 +169,7 @@ def normalize_to_utf8_sig(path: Path) -> bool:
 
 def save_json_safely(path: Union[str, Path], obj: Any, indent: int = 2) -> bool:
     """
-    Atomic write for JSON payloads with orjson/json fallback and Windows lock retry.
+    Atomic write for JSON payloads with Windows lock retry.
     """
     path_obj = Path(path)
     parent = path_obj.parent
@@ -203,11 +179,11 @@ def save_json_safely(path: Union[str, Path], obj: Any, indent: int = 2) -> bool:
     try:
         payload = dumps_json_bytes(obj, indent=indent)
     except (TypeError, ValueError, UnicodeEncodeError) as exc:
-        # orjson rejects lone surrogates (e.g. text unpickled from .rpyc);
+        # UTF-8 has no lone surrogates (e.g. text unpickled from .rpyc);
         # keep the file valid UTF-8 by replacing them instead of losing it.
         _logger.warning("JSON fast path failed for %s (%s); using lossy fallback", path_obj.name, exc)
         try:
-            payload = _json_std.dumps(obj, ensure_ascii=False, indent=indent).encode("utf-8", "replace")
+            payload = json.dumps(obj, ensure_ascii=False, indent=indent).encode("utf-8", "replace")
         except Exception as exc2:
             _logger.error("Could not serialise JSON for %s: %s", path_obj, exc2)
             return False
@@ -249,7 +225,7 @@ def save_json_safely(path: Union[str, Path], obj: Any, indent: int = 2) -> bool:
 
 def read_json_safely(path: Union[str, Path]) -> Optional[Any]:
     """
-    Fast and safe JSON load from file with orjson/json fallback.
+    Fast and safe JSON load from file.
     Returns None on missing file or read/parse error.
     """
     try:

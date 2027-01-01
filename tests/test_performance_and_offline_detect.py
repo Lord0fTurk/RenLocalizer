@@ -1,15 +1,16 @@
 """
-Unit tests for orjson-accelerated serialization, multicore parsing, and py3langid offline language detection.
+Unit tests for JSON reading and writing, multicore parsing, and py3langid offline language detection.
 """
 
+import re
 import tempfile
 from pathlib import Path
-from src.utils.encoding import save_json_safely, read_json_safely, dumps_json, loads_json
+from src.utils.encoding import save_json_safely, read_json_safely, dumps_json, dumps_json_bytes, loads_json
 from src.games.renpy.extract.parser import RenPyParser
 from src.utils.config import ConfigManager
 
 
-def test_orjson_roundtrip_and_speed():
+def test_json_roundtrip():
     """Verify that save_json_safely and read_json_safely roundtrip data accurately."""
     with tempfile.TemporaryDirectory() as tmpdir:
         json_file = Path(tmpdir) / "test_cache.json"
@@ -40,6 +41,22 @@ def test_dumps_and_loads_json():
     assert isinstance(dumped, str)
     loaded = loads_json(dumped)
     assert loaded == payload
+
+
+def test_compact_json_is_what_a_game_expects():
+    game = {"list": ["\u00d6\u00e7 \u65e5\u672c", 1, 2.5, None, True, [[1, [2]]]]}
+    raw = dumps_json_bytes(game, indent=None)
+    assert raw == '{"list":["\u00d6\u00e7 \u65e5\u672c",1,2.5,null,true,[[1,[2]]]]}'.encode()
+    assert loads_json(raw) == game
+
+
+def test_orjson_is_not_used():
+    """Published memory faults without a fix; a game's files are untrusted input."""
+    root = Path(__file__).resolve().parents[1]
+    files = [*root.glob("src/**/*.py"), root / "requirements.txt",
+             root / "build" / "constraints-release.txt", root / "build" / "RenLocalizer.spec"]
+    pattern = re.compile(r"^\s*(import orjson|from orjson|orjson[=><])|['\"]orjson['\"]", re.M)
+    assert [str(f) for f in files if pattern.search(f.read_text(encoding="utf-8"))] == []
 
 
 def test_offline_language_detection_py3langid():

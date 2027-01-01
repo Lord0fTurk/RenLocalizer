@@ -200,6 +200,16 @@ def repair_renpy_tag_order(original: str, translated: str) -> str:
     return repaired
 
 
+def _opens_more_brackets(original: str, translated: str) -> bool:
+    """A "[" the original does not have starts a variable, whatever follows it:
+    "[Note: he agreed]" or a lone "[" stops the game when the line is shown."""
+    allowed = original.count('[')
+    hotkey = HOTKEY_SOURCE_RE.match(original.strip())
+    if hotkey and translated.strip().upper().endswith(f"[{hotkey.group('hotkey').upper()}]"):
+        allowed += 1
+    return translated.count('[') > allowed
+
+
 def classify_translation_corruption(original: str, translated: str) -> Optional[str]:
     orig = (original or '').strip()
     trans = (translated or '').strip()
@@ -223,6 +233,8 @@ def classify_translation_corruption(original: str, translated: str) -> Optional[
     if not validate_placeholders(original=orig_vars, translated=trans_vars):
         return 'placeholder_set_mismatch'
     if extract_validation_placeholders(orig_vars) != extract_validation_placeholders(trans_vars, source_text=orig_vars):
+        return 'placeholder_set_mismatch'
+    if _opens_more_brackets(orig_vars, trans_vars):
         return 'placeholder_set_mismatch'
     if '\u27e6' not in orig and '\u27e7' not in orig:
         if sorted(RENPY_TAG_RE.findall(orig)) != sorted(RENPY_TAG_RE.findall(trans)):

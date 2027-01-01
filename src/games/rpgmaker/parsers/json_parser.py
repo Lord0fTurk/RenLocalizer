@@ -1156,10 +1156,10 @@ class JsonParser(BaseParser):
         if not isinstance(note, str) or not note.strip():
             return []
         results: List[Tuple[str, str]] = []
-        for idx, (_c_start, _c_end, _seg_type, content) in enumerate(
-            self._note_tag_parser.extract_indexed_segments(note)
-        ):
+        for idx, _c_start, _c_end, seg_type, content in self._note_tag_parser.shown_segments(note):
             if self._contains_asset_reference(content):
+                continue
+            if seg_type == "value_tag" and self._matches_known_asset_identifier(content):
                 continue
             if self.blacklist_patterns and any(p.search(content) for p in self.blacklist_patterns):
                 continue
@@ -1170,15 +1170,15 @@ class JsonParser(BaseParser):
         note = self._get_value_at_path(data, base_path)
         if not isinstance(note, str):
             return
-        segments = self._note_tag_parser.extract_indexed_segments(note)
+        segments = {number: (start, end) for number, start, end, _type, _text in self._note_tag_parser.shown_segments(note)}
         if not segments:
             return
 
         replacements: List[Tuple[int, int, str]] = []
         for idx, trans_text in updates:
-            if idx is None or idx < 0 or idx >= len(segments) or not trans_text:
+            if idx not in segments or not trans_text:
                 continue
-            c_start, c_end, _seg_type, _orig = segments[idx]
+            c_start, c_end = segments[idx]
             replacements.append((c_start, c_end, trans_text))
 
         if not replacements:

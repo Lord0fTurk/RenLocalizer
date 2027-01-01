@@ -94,7 +94,6 @@ hidden_imports += ['cryptography.hazmat.primitives.ciphers', 'cryptography.hazma
 for _codec in ('compression.zstd', 'zstandard'):
     if importlib.util.find_spec(_codec.split('.')[0]):
         hidden_imports.append(_codec)
-hidden_imports += ['orjson']  # fast JSON serializer (imported inside try/except in encoding.py)
 # Credential store (src/utils/secret_store.py). The backend is imported by name
 # at runtime, and its platform libraries are imported lazily inside keyring.
 hidden_imports += ['keyring.backends.Windows', 'keyring.backends.SecretService']

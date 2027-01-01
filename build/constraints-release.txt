@@ -10,7 +10,6 @@ rpycdec==0.2.0
 rich==14.3.4
 PyYAML==6.0.3
 fonttools==4.62.1
-orjson==3.13.0
 py3langid==0.4.0
 openpyxl==3.1.5
 et_xmlfile==2.0.0
@@ -23,7 +22,7 @@ more-itertools==11.2.1
 pywin32-ctypes==0.2.3
 SecretStorage==3.5.0
 jeepney==0.9.0
-cryptography==46.0.7
+cryptography==51.0.1
 cffi==2.1.1
 pycparser==3.0
 zstandard==0.26.0
@@ -52,7 +51,7 @@ multivolumefile==0.2.3
 pefile==2024.8.26
 pillow==13.0.0
 psutil==7.2.2
-py7zr==1.1.4
+py7zr==1.1.5
 pybcj==1.0.8
 pycryptodomex==3.24.2
 pyfmodex==0.7.2

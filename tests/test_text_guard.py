@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from src.editor.checks import find_problem
 from src.games.guard import NoGuard
 from src.games.renpy import syntax_guard as sg
 from src.games.renpy.guard import RENPY_GUARD
@@ -117,3 +118,25 @@ def test_editor_uses_the_guard_of_its_game():
 
     assert find_problem("Hi [name]", "Selam", RENPY_GUARD) == "placeholder_set_mismatch"
     assert find_problem("Hi [name]", "Selam", NoGuard()) is None
+
+
+@pytest.mark.parametrize("original, translated", [
+    ("Start", "[!!! Start !!!]"),
+    ("Start", "Başla ["),
+    ("He nodded.", "Başını salladı. [Not: onayladı]"),
+    ("Hi [name]", "Selam [name] [çevirmen notu]"),
+])
+def test_a_bracket_the_original_does_not_have_is_refused(original, translated):
+    """Ren'Py reads "[" as the start of a variable and stops the game when it cannot."""
+    assert find_problem(original, translated, RENPY_GUARD) == "placeholder_set_mismatch"
+
+
+@pytest.mark.parametrize("original, translated", [
+    ("[Press Enter]", "[Enter'a bas]"),
+    ("Hi [name]", "Selam [name]"),
+    ("[items[0]] found", "[items[0]] bulundu"),
+    ("[[SHOUTING LOUD]", "[[ÇOK BAĞIRIYOR]"),
+    ("Save / S", "Kaydet [S]"),
+])
+def test_brackets_of_the_original_are_accepted(original, translated):
+    assert find_problem(original, translated, RENPY_GUARD) is None

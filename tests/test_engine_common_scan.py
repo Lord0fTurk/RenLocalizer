@@ -46,7 +46,6 @@ def test_scan_engine_common_defaults_false():
 
 def test_app_backend_scan_engine_common_property_round_trips(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
-    monkeypatch.setenv("RENLOCALIZER_SKIP_STARTUP_UPDATE_CHECK", "1")
     monkeypatch.setattr(AppBackend, "_init_system_tray", lambda self: None)
     QGuiApplication.instance() or QGuiApplication([])
     backend = AppBackend()

@@ -827,7 +827,7 @@ class TranslationManager:
             # Dizini kontrol et
             os.makedirs(os.path.dirname(file_path), exist_ok=True)
 
-            # Atomik Yazma: orjson / json fallback ile güvenli atomik kayıt
+            # Atomik yazma
             from src.utils.encoding import save_json_safely
             success = save_json_safely(file_path, data, indent=2)
             if success:
