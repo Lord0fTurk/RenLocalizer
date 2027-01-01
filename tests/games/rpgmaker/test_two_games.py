@@ -1,7 +1,9 @@
 """What is kept of one game never reaches another one, and an original stays the original."""
 from __future__ import annotations
 
+import os
 import shutil
+from pathlib import Path
 
 import pytest
 
@@ -35,6 +37,19 @@ def test_a_second_run_with_other_words_still_gives_the_original_back(tmp_path, m
     before = {path: path.read_bytes() for path in game.rglob("*") if path.is_file()}
     for word in ("Birinci ", "İkinci ", "Üçüncü "):
         shutil.rmtree(tmp_path / "data" / "cache", ignore_errors=True)
+        assert run_rpg(game, lambda text, word=word: word + text[:5], config).success
+    RPGMAKER.revert(game, config)
+    assert {path for path, content in before.items() if path.read_bytes() != content} == set()
+
+
+@pytest.mark.parametrize("make", [wolf, lambda path: ruby(path, ".rxdata")])
+def test_a_second_run_keeps_the_original_where_letter_case_does_not_matter(tmp_path, make, monkeypatch):
+    """On a Mac "data" opens the folder "Data", and resolve() keeps the spelling it was given."""
+    monkeypatch.setattr(Path, "resolve", lambda self, strict=False: Path(os.path.abspath(self)))
+    config = make_config(tmp_path / "data")
+    game = make(tmp_path / "Game")
+    before = {path: path.read_bytes() for path in game.rglob("*") if path.is_file()}
+    for word in ("Birinci ", "İkinci "):
         assert run_rpg(game, lambda text, word=word: word + text[:5], config).success
     RPGMAKER.revert(game, config)
     assert {path for path, content in before.items() if path.read_bytes() != content} == set()

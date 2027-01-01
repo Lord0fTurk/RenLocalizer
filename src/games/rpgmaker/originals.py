@@ -30,6 +30,22 @@ def digest(path: Path) -> str:
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
+def _as_on_disk(project: Path, relative: Path) -> str:
+    """*relative* as the folders really spell it.
+
+    Where letter case does not matter, "data/Map001" opens "Data/Map001" too. Under two names the
+    original kept by the first run was not found by the second one, and our translation replaced it.
+    """
+    folder, parts = project, []
+    for part in relative.parts:
+        names = os.listdir(folder)
+        if part not in names:
+            part = next((name for name in names if name.casefold() == part.casefold()), part)
+        parts.append(part)
+        folder = folder / part
+    return "/".join(parts)
+
+
 class Originals:
     def __init__(self, config: Any, project: Path, kind: str = "originals") -> None:
         self.project = project
@@ -83,7 +99,7 @@ class Originals:
         files: Dict[str, str] = dict(data.get("files") or {})
         count = 0
         for game_file, before in changed:
-            relative = game_file.relative_to(self.project).as_posix()
+            relative = _as_on_disk(self.project, game_file.relative_to(self.project))
             kept = self.folder / "files" / relative
             # What we wrote last time is not the original; the one kept from the first run is.
             if files.get(relative) != digest(before) or not kept.is_file():
